@@ -1,0 +1,39 @@
+{
+  "schema": "offmenu-callback-source-verification/1",
+  "atUtc": "2026-10-14T11:42:02.681242+00:00",
+  "baseline": "9b31f7d4de21dd30add0c49b038e5ac31413ec5d",
+  "originalMockFilesUnchanged": 16,
+  "callbackSourceContract": "offmenu-synthetic-sdk-callback-source/1",
+  "api": "offmenu-mocks/1",
+  "identitySemantics": "offmenu-identity-session/2",
+  "unitTests": {
+    "passed": 133,
+    "failed": 0,
+    "newFocusedTests": 5,
+    "log": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/callback-source-unit-20261014.log",
+    "sha256": "bf5e86c65fba53efb5d99ab4f7ee0c78ef35bfbf6115d88e0c0a890d63a5b1d3"
+  },
+  "sourceFiles": {
+    "callback-source-contract.mjs": "916ac88a4ba4cbd27af77b534e62dc7e27dbaf2d5c53d506a871a8418c616e39",
+    "callback-source-contract.test.mjs": "4312cdea16f450f6f40d44982079cdf57503add1b31ea95a8eb719c7be55def0",
+    "callback-source-contract.md": "0abccb31882089657ee298c097fb9dcbf469808ed03c6b73d753e245e93442aa"
+  },
+  "nativeOAuthAuthorizeCallbackStill501": true,
+  "newHttpEndpoints": 0,
+  "newRuntimeStartedForMock": false,
+  "runtime19076Owner": "Worker05",
+  "callbackFragmentGuardOwner": "Worker04",
+  "realProviderAcceptance": false,
+  "consentAndLinking": "unknown",
+  "independentAcceptance": "pending12/58; owner05freshruntime required",
+  "catalogueAuxiliary": {
+    "snapshot": "8f23c3d5026cb40d769bed42ad0b06ed0eb2d68d",
+    "freezeReceipt": "/home/user/src/offmenu-data/worker-06-private-catalogue-20261014/freeze-receipt.json",
+    "url": "http://127.0.0.1:19166",
+    "pid": 959569,
+    "birthTicks": "2455715",
+    "records": 25135,
+    "indexCorpusDependencyCopied": false
+  },
+  "sharedMainIndexUnchanged": true
+}
