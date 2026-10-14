@@ -1,5 +1,6 @@
 {
   "schemaVersion": 1,
+  "contractVersion": "offmenu-mocks/1",
   "sourceCommit": "65805762cf398202a765d1dc9d8ec26cfe035348",
   "scenarios": ["success", "empty", "error", "timeout", "rate-limit", "auth", "unknown-barcode"],
   "http": [

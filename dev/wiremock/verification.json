@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "disposition": "ready-for-review; not accepted or integrated",
+  "checkedAt": "2026-10-14T05:38:05.758226+00:00",
+  "sessionId": "01a138a5-afff-7282-acd3-3a457bb91d24",
+  "branch": "worker/06/mock-services-20261014",
+  "baseHead": "84c4732af985965c3e5b00383acaa662bdd52ea6",
+  "contractVersion": "offmenu-mocks/1",
+  "unit": {
+    "command": "node --test dev/wiremock/validation.test.mjs",
+    "passed": 127,
+    "failed": 0,
+    "receipt": {
+      "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/final-unit-validation.log",
+      "bytes": 5040,
+      "sha256": "bd8f1b45c404e2aacd7f34c8f9480b92cd8508e3e98902cdcb0c257f34bf771d"
+    }
+  },
+  "wiremock": {
+    "version": "3.13.2",
+    "jarSha512": "1d6f6bb0511058dc1a912b43e320e871e8c9515ba691f6de1cc003cdead6b1f89ca03249450a0cda1b3de91f08ee1ec716eddb22a0e38d3de13365b003cb19ee",
+    "downloadedBytes": 19530671,
+    "passedRepresentativeScenarios": 119,
+    "port": 19066,
+    "bootId": "2d41e7a9-0baa-4e0c-afc8-c6966a8b6f5d",
+    "pid": 68879,
+    "birthTicks": "306718",
+    "statusResetAuditShutdownPassed": true,
+    "processAbsentAfterStop": true,
+    "immutableEvidenceRetainedAfterStop": true,
+    "validationReceipt": {
+      "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/validation-9863bc28-64f1-434f-ba1a-813aefa92435.json",
+      "bytes": 13287,
+      "sha256": "cd9d1b65f53821e2c035ce2d28f47662ab35eb0b7d4da49efef685e018ea67b8"
+    },
+    "logReceipt": {
+      "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/validation-9863bc28-64f1-434f-ba1a-813aefa92435.log",
+      "bytes": 2968,
+      "sha256": "b43f449b12fd3922200c28646a2632a71486b57e9ddf3015706868fbc56bf91f"
+    },
+    "runtimeReceipts": [
+      {
+        "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/run-19066-b4c68d85-efdf-4ab3-8460-14b7837e312e/audit-7ca9bdad-1ade-4431-b73c-0882b72a2c61.json",
+        "bytes": 6719,
+        "sha256": "fb707516a45fe556116f15b2e273e9e0da1e3306ddcacb6c64fe952c277d02f2"
+      },
+      {
+        "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/run-19066-b4c68d85-efdf-4ab3-8460-14b7837e312e/audit-8fdc7a7c-03a7-4ff9-a15b-ea1d41fc9b6a.json",
+        "bytes": 12460,
+        "sha256": "bc7476afbf9bea32c61ccf9cfc84c86368e6fc57d6d7d41afa578f22dfecad24"
+      },
+      {
+        "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/run-19066-b4c68d85-efdf-4ab3-8460-14b7837e312e/audit-98e952ce-0efb-4fdd-ba6d-bf23ad4e65f8.json",
+        "bytes": 457034,
+        "sha256": "3cad16c35b61b0ab9b7bb93f9c374bc0ff9a3371cd26a15db2783ae99822d7e2"
+      },
+      {
+        "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/run-19066-b4c68d85-efdf-4ab3-8460-14b7837e312e/audit-a9cfa4f9-ec0c-4f9c-951e-f527f1923a1b.json",
+        "bytes": 462776,
+        "sha256": "0ec88469154d21c7921bfe0c2b8f7677ceba158a296efaa6d5056f8425e57a2d"
+      },
+      {
+        "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/run-19066-b4c68d85-efdf-4ab3-8460-14b7837e312e/custody.json",
+        "bytes": 768,
+        "sha256": "abcedb7e1764e0258ea92443639317d45ab124c12cf1b48311d2004e44ee039d"
+      },
+      {
+        "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/run-19066-b4c68d85-efdf-4ab3-8460-14b7837e312e/exit-b71c2301-8a1f-4bbd-8d33-a6461e3d40d0.json",
+        "bytes": 947,
+        "sha256": "304bc5b36f4ceaa8aceac742fd20d8c606fbed44081ce24da5a7f7b3074f112a"
+      },
+      {
+        "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/run-19066-b4c68d85-efdf-4ab3-8460-14b7837e312e/reset-03871de3-2883-4df5-91b3-e06c20df5f8c.json",
+        "bytes": 1230,
+        "sha256": "2d824dbf3aabb6fa40356be6d0b895b1b5ea05c3c5589312a4405be2da121416"
+      },
+      {
+        "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/run-19066-b4c68d85-efdf-4ab3-8460-14b7837e312e/status-0856d01e-f8dd-4c82-b8ea-0b40c854349d.json",
+        "bytes": 1058,
+        "sha256": "3ef711dad3504444e73d5057c15af7f647635c5bf73dbef2072591de3146942b"
+      },
+      {
+        "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/run-19066-b4c68d85-efdf-4ab3-8460-14b7837e312e/stop-f6930ac8-ef56-4233-83b4-1881442a5ab6.json",
+        "bytes": 1329,
+        "sha256": "e8a9e726dcef22647ad1cff26e12e28dedcd69905850a1735ea14a9a222b26bf"
+      }
+    ]
+  },
+  "scope": "dev/wiremock only; no provider/production calls or other owner source edits",
+  "acceptanceGates": [
+    "Worker 04 auth QA/token alignment; fixed Alice signup, form tokens, 501 update/OAuth boundaries remain explicit",
+    "Worker 05 development composition adapter",
+    "Worker 07 common corpus transport; unseeded common-data blocked",
+    "Worker 08 full cross-component/browser acceptance; caller must block service workers",
+    "Representative coverage is not exhaustive method/path/actor coverage"
+  ],
+  "ledgerReadback": "Supplied /home/user/Documents/Codex/2026-10-14/task-2/offmenu-deliverable-ledger.json was absent; no ledger modification attempted"
+}

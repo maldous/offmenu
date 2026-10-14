@@ -2,14 +2,15 @@ import {Response as WorkerResponse} from 'miniflare';
 import {CONTRACTS} from './mappings.mjs';
 import {ACTORS} from './fixtures.mjs';
 export function loopbackOrigin(value){const u=new URL(value);if(u.protocol!=='http:'||!['127.0.0.1','[::1]'].includes(u.hostname)||!u.port||u.username||u.password||u.pathname!=='/'||u.search||u.hash)throw Error('WireMock must use an explicit loopback HTTP origin/port.');return u.origin;}
-export function contractFor(url,method){const u=new URL(url);return CONTRACTS.http.find(c=>(c.hosts?.includes(u.hostname)||c.hostPattern&&new RegExp(c.hostPattern).test(u.hostname))&&c.methods.includes(method.toUpperCase())&&c.paths.some(p=>new RegExp(p).test(u.pathname)));}
+export function contractFor(url,method){const u=new URL(url);if(u.protocol!=='https:'||u.username||u.password||(u.port&&u.port!=='443'))return undefined;return CONTRACTS.http.find(c=>(c.hosts?.includes(u.hostname)||c.hostPattern&&new RegExp(c.hostPattern).test(u.hostname))&&c.methods.includes(method.toUpperCase())&&c.paths.some(p=>new RegExp(p).test(u.pathname)));}
 function syntheticOnly(url,headers,body,contract){
+ if(headers.has('cookie')||headers.has('proxy-authorization'))throw Error('Ambient credentials refused.');
  const expected={api_key:'fixture-usda',app_id:'fixture-edamam-id',app_key:'fixture-edamam-key'};
  for(const [name,value] of url.searchParams)if(/key|token|secret|password/i.test(name)&&value!==expected[name])throw Error('Non-fixture query credential refused.');
  const auth=headers.get('authorization');if(auth&&!Object.values(ACTORS).some(a=>auth==='Bearer '+a.token)&&auth!=='Bearer fixture-ai'&&auth!=='Bearer fixture-invalid')throw Error('Non-fixture authorization refused.');
  if(headers.has('api-key')&&headers.get('api-key')!=='fixture-brevo')throw Error('Non-fixture email key refused.');
  if(headers.has('x-api-key'))throw Error('Uncontracted credential header refused.');
- const sentry=headers.get('x-sentry-auth');if(sentry&&!/sentry_key=0{32}(?:,|$)/.test(sentry))throw Error('Non-fixture diagnostics key refused.');
+ const sentry=headers.get('x-sentry-auth');if(sentry&&(!/(?:^|,\s*)sentry_key=0{32}(?:,|$)/.test(sentry)||sentry.split(',').filter(v=>v.trim().startsWith('sentry_key=')).length!==1))throw Error('Non-fixture diagnostics key refused.');
  if(contract.id==='identity'&&body){const type=headers.get('content-type')||'';let data;if(type.includes('json')){data=JSON.parse(body);}else data=Object.fromEntries(new URLSearchParams(body));for(const name of ['email','username'])if(data[name]&&!/^(alice|bob|admin)@example\.test$/.test(data[name]))throw Error('Identity accepts synthetic actors only.');if(data.password&&data.password!=='fixture-password')throw Error('Identity accepts fixture-password only.');if(data.refresh_token&&!Object.values(ACTORS).some(a=>a.refreshToken===data.refresh_token))throw Error('Non-fixture refresh token refused.');}
  if(contract.id==='brevo'&&body){const payload=JSON.parse(body);const addresses=[payload.sender,...(payload.to||[])];if(addresses.some(x=>!x?.email?.endsWith('@example.test')))throw Error('Email accepts synthetic recipients only.');}
 }
@@ -23,14 +24,18 @@ export function createOutboundAdapter({wiremockOrigin,scenario='success',overrid
    const local=new URL(u.pathname+u.search,origin);const forwarded=new Headers();for(const name of ['content-type','accept','authorization','api-key','x-api-version','x-sentry-auth'])if(headers.has(name))forwarded.set(name,headers.get(name));
    forwarded.set('X-OffMenu-Upstream-Host',u.hostname);forwarded.set('X-OffMenu-Scenario',overrides[contract.id]||scenario);
    const response=await fetch(local,{method:request.method,headers:forwarded,body,redirect:'manual',signal:AbortSignal.timeout(timeoutMs)});
-   if(response.status===404&&!response.headers.get('X-OffMenu-Dev-Mock'))throw Error('Known dependency has no seeded WireMock mapping.');
+   if(response.headers.get('X-OffMenu-Dev-Mock')!=='wiremock')throw Error('Known dependency has no seeded WireMock mapping.');
+   if(response.status>=300&&response.status<400)throw Error('Mock redirects refused.');
    onEvent({...event,status:response.status,blocked:false});return new WorkerResponse(await response.arrayBuffer(),{status:response.status,headers:response.headers});
   }catch(error){onEvent({...event,status:502,blocked:true,error:error.message});return WorkerResponse.json({error:'Development mock failure: '+error.message},{status:502,headers:{'X-OffMenu-Dev-Mock':'blocked','Cache-Control':'no-store'}});}
  };
 }
 // Playwright BrowserContext adapter: install before any navigation.
 export async function installBrowserAudit(context,{appOrigin,wiremockOrigin,scenario='success',onEvent=()=>{}}){
- const app=new URL(appOrigin);if(!['127.0.0.1','localhost','[::1]'].includes(app.hostname))throw Error('Browser audit requires a local app.');
+ const app=new URL(appOrigin);if(app.protocol!=='http:'||app.username||app.password||!app.port||app.pathname!=='/'||app.search||app.hash||!['127.0.0.1','[::1]'].includes(app.hostname))throw Error('Browser audit requires a local app.');
+ if(context.serviceWorkers?.().length)throw Error('Existing service workers bypass browser audit; create context with serviceWorkers: block.');
+ if(typeof context.routeWebSocket!=='function')throw Error('Browser audit requires WebSocket routing support.');
+ await context.routeWebSocket('**/*',socket=>{onEvent({blocked:true,error:'Development WebSocket blocked'});socket.close();});
  const adapter=createOutboundAdapter({wiremockOrigin,scenario,onEvent});
  await context.route('**/*',async route=>{
   const r=route.request(),u=new URL(r.url());if(u.origin===app.origin)return route.continue();

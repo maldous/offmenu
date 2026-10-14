@@ -3,9 +3,9 @@ import {gzipSync} from 'node:zlib';
 import {readFileSync} from 'node:fs';
 import {ACTORS,publicActor,identityToken,RESPONSES,EMPTY,BROWSER_SCRIPTS} from './fixtures.mjs';
 export const CONTRACTS=JSON.parse(readFileSync(new URL('./contracts.json',import.meta.url),'utf8'));
-const stableId=value=>{const s=createHash('sha256').update(value).digest('hex');return `${s.slice(0,8)}-${s.slice(8,12)}-4${s.slice(13,16)}-8${s.slice(17,20)}-${s.slice(20,32)}`;};
+const stableId=value=>{const s=createHash('sha256').update(CONTRACTS.contractVersion+'\0'+value).digest('hex');return `${s.slice(0,8)}-${s.slice(8,12)}-4${s.slice(13,16)}-8${s.slice(17,20)}-${s.slice(20,32)}`;};
 const json=(body,status=200)=>({status,jsonBody:body,headers:{'Content-Type':'application/json','X-OffMenu-Dev-Mock':'wiremock'}});
-const scenarioResponse=(normal,id,scenario)=>scenario==='error'?json({error:'Synthetic provider failure'},503):scenario==='rate-limit'?{...json({error:'Synthetic rate limit'},429),headers:{'Content-Type':'application/json','Retry-After':'1'}}:scenario==='auth'?json({error:'Synthetic rejected credentials'},401):scenario==='timeout'?{...normal,fixedDelayMilliseconds:5000}:scenario==='empty'?json(EMPTY[id]||{}):scenario==='unknown-barcode'&&id==='off'?json(EMPTY.off):normal;
+const scenarioResponse=(normal,id,scenario)=>scenario==='error'?json({error:'Synthetic provider failure'},503):scenario==='rate-limit'?{...json({error:'Synthetic rate limit'},429),headers:{'Content-Type':'application/json','Retry-After':'1','X-OffMenu-Dev-Mock':'wiremock'}}:scenario==='auth'?json({error:'Synthetic rejected credentials'},401):scenario==='timeout'?{...normal,fixedDelayMilliseconds:5000}:scenario==='empty'?json(EMPTY[id]||{}):scenario==='unknown-barcode'&&id==='off'?json(EMPTY.off):normal;
 function request(contract,path,method,scenario){return {method,urlPathPattern:path,headers:{'X-OffMenu-Upstream-Host':contract.hostPattern?{matches:contract.hostPattern}:{equalTo:contract.hosts[0]},'X-OffMenu-Scenario':{equalTo:scenario}}};}
 export function createMappings(){
  const mappings=[{id:stableId('health'),metadata:{offmenuDevelopment:true},request:{method:'GET',urlPath:'/__offmenu_fixture_health'},response:json({kind:'offmenu-local-wiremock',schemaVersion:1})}];
@@ -54,7 +54,7 @@ export function createMappings(){
  const empty={...manifest,sources:{},files:[]};
  for(const s of CONTRACTS.scenarios){
   for(const p of ['/manifest\\.json','/recipes/manifest\\.json'])add('corpus-'+p+'-'+s,request(corpus,p,'GET',s),scenarioResponse(json(s==='empty'?empty:manifest),'corpus',s));
-  for(const [name,bytes] of blobs)add('corpus-'+name+'-'+s,request(corpus,'/releases/fixture-wiremock/'+name.replaceAll('.','\\.'),'GET',s),scenarioResponse({status:200,base64Body:bytes.toString('base64'),headers:{'Content-Type':'application/octet-stream'}},'corpus',s));
+  for(const [name,bytes] of blobs)add('corpus-'+name+'-'+s,request(corpus,'/releases/fixture-wiremock/'+name.replaceAll('.','\\.'),'GET',s),scenarioResponse({status:200,base64Body:bytes.toString('base64'),headers:{'Content-Type':'application/octet-stream','X-OffMenu-Dev-Mock':'wiremock'}},'corpus',s));
  }
  return mappings;
 }
