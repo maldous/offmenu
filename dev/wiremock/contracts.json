@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "contractVersion": "offmenu-mocks/1",
+  "identitySemanticsVersion": "offmenu-identity-session/2",
+  "identitySemantics": "Form token requests require unique exact grant-specific fixture fields. Logout revokes only its actor across all scenarios; user and refresh deny revoked actors, valid password login revives. Only success/unknown-barcode responses change session state; reset restores Started. Logout success remains HTTP200; repeated/unknown logout HTTP401.",
   "sourceCommit": "65805762cf398202a765d1dc9d8ec26cfe035348",
   "scenarios": ["success", "empty", "error", "timeout", "rate-limit", "auth", "unknown-barcode"],
   "http": [

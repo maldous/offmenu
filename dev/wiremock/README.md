@@ -52,3 +52,14 @@ Worker 05 owns composition of the app fetch seam; Worker 07 owns common corpus t
 Browser integration requires a fresh Playwright context with `serviceWorkers: 'block'`, WebSocket routing support, and audit installation before navigation. Only the explicit local app origin continues directly. Contracted browser dependencies route through mocks; WebSockets close. The adapter cannot prove the caller's context option, and full browser acceptance remains a gate.
 
 D1, local storage/cache resets, scheduled cleanup, devices, Google consent and provider dashboards remain owner boundaries listed in `contracts.json`. No production or vendor acceptance is implied.
+
+
+## Identity fidelity correction: W10-F2/F3
+
+`offmenu-identity-session/2` supplements API `offmenu-mocks/1`. Token grants require form encoding, unique exact grant-specific fields, and fixture credentials. Missing/empty/wrong credentials and missing/unknown grants return 401; duplicate keys, mixed grants/credentials, extra fields and non-form bodies return 400 before transport. Successful mappings independently match every complete required field, not a username substring; malformed direct WireMock forms fall back to marked 401 and never issue tokens. Valid fields are canonicalized, so reordered/percent-encoded input remains usable through the adapter.
+
+Each actor has a WireMock Started/Revoked scenario shared across fixture response scenarios. Fixtures initially have usable fixed tokens. Successful logout revokes only the authenticated actor: both user lookup and refresh become 401; other actors remain valid. Repeated or unknown logout is 401. Only a valid successful password login revives that actor. Error/auth/rate-limit/empty/timeout fixtures do not change session state. Owned reset restores initial session state after preserving the journal. This models fixed-token, per-actor revocation, not token rotation, generations, per-device sessions or provider acceptance.
+
+Confirmed shared guarantee with Worker 04 candidate `5102bc7`: exact grant credentials and unique fields, actor-scoped logout revocation, other-actor preservation, password re-login. Deliberate differences: 06 refuses extra fields/non-form token requests; 04 permits unique unused form keys. 06 successful logout is 200, 04 is 204; both are SDK-compatible 2xx. 04 has synthetic same-origin authorize revival; 06 authorize/callback remain 501. Existing signup/recover/verify fixtures are not shared 04 capabilities.
+
+`identity-validation.mjs` adds real Java checks for all three actors, direct malformed WireMock grants, adapter rejection, logout/user/refresh denial, invalid-login non-revival, other actors, error-scenario non-revival, password revival, and reset restoration. See `identity-verification.json` for immutable regression receipt hashes. Historical `verification.json` and all prior native runtime/custody/audit files remain unchanged.

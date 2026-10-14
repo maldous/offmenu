@@ -1,8 +1,9 @@
 {
   "contractVersion": "offmenu-mocks/1",
+  "identitySemanticsVersion": "offmenu-identity-session/2",
   "sourceCommit": "65805762cf398202a765d1dc9d8ec26cfe035348",
-  "mappingCount": 289,
-  "mappingsSha256": "c240336318691083f4133a3947db3ef61d81af800d670f48b81d75f212db7dcb",
+  "mappingCount": 310,
+  "mappingsSha256": "8a07a0146cfae01317ae761582bb0718cbdf84cb265a03835f79b2aa4734e1b6",
   "validation": {
     "command": "node --test dev/wiremock/validation.test.mjs",
     "transport": "synthetic loopback HTTP test server; NOT WireMock",
@@ -412,7 +413,7 @@
   "gaps": [
     "Complete method/path/actor coverage and full application integration remain separate acceptance gates.",
     "Identity update returns 501; Google authorize/callback return 501; coordinate IDP interface separately.",
-    "Identity token fixtures cover form-encoded password/refresh only; signup is fixed Alice fixture.",
+    "Identity token fixtures cover strict form-encoded password/refresh with actor-scoped revocation; signup is fixed Alice fixture.",
     "Unseeded corpus common-data/release paths fail closed; coordinate exact fixture interfaces with Dataset/Dev owners.",
     "Browser audit requires fresh Playwright context with serviceWorkers: block, WebSocket routing support, and installation before navigation. No full browser execution acceptance yet.",
     "Coverage matrix does not qualify application integration, devices, storage/reset, OAuth or production."

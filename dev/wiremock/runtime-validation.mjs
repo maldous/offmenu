@@ -3,7 +3,8 @@ import {writeFile,readFile,mkdir} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import assert from 'node:assert/strict';
-import {CONTRACTS} from './mappings.mjs';
+import {CONTRACTS,createMappings} from './mappings.mjs';
+import {validateIdentityRuntime,validateIdentityReset} from './identity-validation.mjs';
 import {createOutboundAdapter} from './adapter.mjs';
 import {req,samples} from './probes.mjs';
 import {operate,birth,bootId} from './runtime.mjs';
@@ -36,11 +37,13 @@ try{
  assert.equal((await adapter(new Request('https://offmenu-corpus.netlify.app/common-data/unseeded'))).status,502);
  const manifest=await (await adapter(new Request(samples.corpus))).json();
  for(const file of manifest.files){const r=await adapter(new Request('https://offmenu-corpus.netlify.app/releases/fixture-wiremock/'+file.key));const bytes=Buffer.from(await r.arrayBuffer());assert.equal(bytes.length,file.bytes);assert.equal(createHash('sha256').update(bytes).digest('hex'),file.sha256);}
+ const identity=await validateIdentityRuntime('http://127.0.0.1:19066');
  const before=await operate('audit',custody);assert.ok(before.unmatched.length>0);
- const reset=await operate('reset',custody);assert.equal(reset.mappings,289);
+ const reset=await operate('reset',custody);assert.equal(reset.mappings,createMappings().length);
+ const identityReset=await validateIdentityReset('http://127.0.0.1:19066');
  const after=await operate('audit',custody);assert.equal(after.unmatched.length,0);
  assert.deepEqual(await readFile(custody),original);
- result={status:'passed',transport:'Java WireMock 3.13.2 bound to 127.0.0.1:19066',probes,corpusFiles:manifest.files.length,reset,preResetAudit:{receipt:before.receipt,sha256:before.sha256},postResetAudit:{receipt:after.receipt,sha256:after.sha256},custody,bootId:record.bootId,pid:record.pid,birthTicks:record.birthTicks};
+ result={status:'passed',transport:'Java WireMock 3.13.2 bound to 127.0.0.1:19066',probes,corpusFiles:manifest.files.length,identity,identityReset,reset,preResetAudit:{receipt:before.receipt,sha256:before.sha256},postResetAudit:{receipt:after.receipt,sha256:after.sha256},custody,bootId:record.bootId,pid:record.pid,birthTicks:record.birthTicks};
 }catch(e){failure=e;result={status:'failed',error:e.message,custody};}
 finally{
  clearTimeout(timer);

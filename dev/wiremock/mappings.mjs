@@ -7,6 +7,13 @@ const stableId=value=>{const s=createHash('sha256').update(CONTRACTS.contractVer
 const json=(body,status=200)=>({status,jsonBody:body,headers:{'Content-Type':'application/json','X-OffMenu-Dev-Mock':'wiremock'}});
 const scenarioResponse=(normal,id,scenario)=>scenario==='error'?json({error:'Synthetic provider failure'},503):scenario==='rate-limit'?{...json({error:'Synthetic rate limit'},429),headers:{'Content-Type':'application/json','Retry-After':'1','X-OffMenu-Dev-Mock':'wiremock'}}:scenario==='auth'?json({error:'Synthetic rejected credentials'},401):scenario==='timeout'?{...normal,fixedDelayMilliseconds:5000}:scenario==='empty'?json(EMPTY[id]||{}):scenario==='unknown-barcode'&&id==='off'?json(EMPTY.off):normal;
 function request(contract,path,method,scenario){return {method,urlPathPattern:path,headers:{'X-OffMenu-Upstream-Host':contract.hostPattern?{matches:contract.hostPattern}:{equalTo:contract.hosts[0]},'X-OffMenu-Scenario':{equalTo:scenario}}};}
+// Match complete form fields in any order, with no duplicates or extra parameters.
+function formPattern(fields){
+ const entries=Object.entries(fields).map(([k,v])=>new URLSearchParams([[k,v]]).toString());
+ const permutations=a=>a.length===1?[a]:a.flatMap((v,i)=>permutations(a.filter((_,j)=>i!==j)).map(rest=>[v,...rest]));
+ const escape=v=>v.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+ return {matches:'^(?:'+permutations(entries).map(a=>escape(a.join('&'))).join('|')+')$'};
+}
 export function createMappings(){
  const mappings=[{id:stableId('health'),metadata:{offmenuDevelopment:true},request:{method:'GET',urlPath:'/__offmenu_fixture_health'},response:json({kind:'offmenu-local-wiremock',schemaVersion:1})}];
  const add=(name,req,response,priority=10)=>mappings.push({id:stableId(name),name,priority,metadata:{offmenuDevelopment:true},request:req,response});
@@ -17,17 +24,27 @@ export function createMappings(){
     const settings=json({external:{email:true,google:true},disable_signup:false,autoconfirm:false});
     add('identity-settings-'+s,request(c,'/\\.netlify/identity/settings','GET',s),scenarioResponse(settings,c.id,s));
     for(const [id,actor] of Object.entries(ACTORS)){
+     const scenarioName='identity-session-'+id;
+     const stateful=(name,req,response,{revive=false,revoke=false}={})=>{
+      add(name,req,response,5);const m=mappings.at(-1);m.scenarioName=scenarioName;
+      if(!revive)m.requiredScenarioState='Started';
+      if(['success','unknown-barcode'].includes(s))m.newScenarioState=revoke?'Revoked':'Started';
+     };
      const req=request(c,'/\\.netlify/identity/user','GET',s);req.headers.Authorization={equalTo:'Bearer '+actor.token};
-     add('identity-user-'+id+'-'+s,req,scenarioResponse(json(publicActor(actor)),c.id,s),5);
+     stateful('identity-user-'+id+'-'+s,req,scenarioResponse(json(publicActor(actor)),c.id,s));
      for(const kind of ['password','refresh_token']){
       const login=request(c,'/\\.netlify/identity/token','POST',s);
-      login.bodyPatterns=[{contains:kind==='password'?'username='+encodeURIComponent(actor.email):'refresh_token='+actor.refreshToken}];
-      add('identity-token-'+id+'-'+kind+'-'+s,login,scenarioResponse(json(identityToken(id)),c.id,s),5);
+      login.headers['Content-Type']={matches:'(?i)application/x-www-form-urlencoded(?:;.*)?'};
+      login.bodyPatterns=[formPattern(kind==='password'?{grant_type:'password',username:actor.email,password:'fixture-password'}:{grant_type:'refresh_token',refresh_token:actor.refreshToken})];
+      stateful('identity-token-'+id+'-'+kind+'-'+s,login,scenarioResponse(json(identityToken(id)),c.id,s),{revive:kind==='password'});
      }
+     const logout=request(c,'/\\.netlify/identity/logout','POST',s);logout.headers.Authorization={equalTo:'Bearer '+actor.token};
+     stateful('identity-logout-'+id+'-'+s,logout,scenarioResponse(json({}),c.id,s),{revoke:true});
     }
     add('identity-no-user-'+s,request(c,'/\\.netlify/identity/user','GET',s),json({error:'Unknown synthetic token'},401),20);
     add('identity-no-token-'+s,request(c,'/\\.netlify/identity/token','POST',s),json({error:'Unknown synthetic actor'},401),20);
-    for(const path of ['logout','recover','verify'])add('identity-'+path+'-'+s,request(c,'/\\.netlify/identity/'+path,'POST',s),scenarioResponse(json({}),c.id,s));
+    add('identity-no-logout-'+s,request(c,'/\\.netlify/identity/logout','POST',s),json({error:'Unknown or revoked synthetic token'},401),20);
+    for(const path of ['recover','verify'])add('identity-'+path+'-'+s,request(c,'/\\.netlify/identity/'+path,'POST',s),scenarioResponse(json({}),c.id,s));
     add('identity-signup-'+s,request(c,'/\\.netlify/identity/signup','POST',s),scenarioResponse(json(publicActor(ACTORS.alice),201),c.id,s));
     add('identity-update-'+s,request(c,'/\\.netlify/identity/user','PUT',s),json({error:'Synthetic profile update not yet agreed with Google IDP owner'},501));
     for(const path of ['authorize','callback'])add('identity-'+path+'-'+s,request(c,'/\\.netlify/identity/'+path,'GET',s),json({error:'Google browser OAuth is owned by IDP; this is not a Google login mock'},501));

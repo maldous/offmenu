@@ -1,0 +1,99 @@
+{
+  "schema": "offmenu-identity-fidelity-verification/1",
+  "status": "ready-for-Morgan-review; not accepted or integrated",
+  "baseCandidate": "fe0764e6ad7a8f234a86cf6396d1271c754580dd",
+  "checkedAt": "2026-10-14T06:27:48.351728+00:00",
+  "findings": [
+    "W10-F2",
+    "W10-F3"
+  ],
+  "semanticsVersion": "offmenu-identity-session/2",
+  "sourceFileSha256": {
+    "adapter.mjs": "0eb13d25f5c80e59df3f5afac28e8ecb252ef67bed6e93effed89b98ad6da9b9",
+    "mappings.mjs": "3e4a65a2889fa05dbf730ffec66910e54e047969d2a7bd98b61254538a482813",
+    "contracts.json": "682b54f6ec9cdb2ed00a6482c33762d64dc1d21b34bdd0a1b75fb502d05797cb",
+    "identity-validation.mjs": "8aeac76c3c6ed051cf77a56343ae97e781352bd57a9575ca5862404b730923ad",
+    "runtime-validation.mjs": "7f0eac8f8263fa18703f2606fc770a7161b90cf8386ee0b83bd91c429add9fb3",
+    "validation.test.mjs": "d79b9104d736bb2e8aaa583e7b8eceb1608703c6690c62aaaa7ded112a8caef5",
+    "coverage.mjs": "381eaed95258686b06c77bf78be7ef630c08b53d805baf1c71828219ae01839e",
+    "coverage.json": "70d48ee70fa760a75b8bbd0df5a2941303f6d1eb9706a674847c43036a31fb74",
+    "README.md": "97cb3ed21568a282d4bc2b2056a6f1cf5ad114e8b47b56fa2d187270a4cc1f78"
+  },
+  "unit": {
+    "passed": 128,
+    "failed": 0,
+    "receipt": {
+      "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/identity-unit-final.log",
+      "sha256": "e4c054ddfb7ae553041eacf206624dee595f882d9fbcce8d45ff61a9b07933dd",
+      "bytes": 5145
+    }
+  },
+  "java": {
+    "representativeScenariosPassed": 119,
+    "identity": {
+      "aliceRevokedForReset": true,
+      "semanticsVersion": "offmenu-identity-session/2",
+      "actors": [
+        "alice",
+        "bob",
+        "admin"
+      ],
+      "assertions": 176,
+      "malformedGrantCasesPerActor": 13,
+      "transports": [
+        "adapter",
+        "direct Java WireMock"
+      ],
+      "logoutRevocation": true,
+      "otherActorPreservation": true,
+      "passwordRevival": true
+    },
+    "identityReset": {
+      "assertions": 2,
+      "resetRestoresRevokedActor": true
+    },
+    "version": "3.13.2",
+    "jarSha512": "1d6f6bb0511058dc1a912b43e320e871e8c9515ba691f6de1cc003cdead6b1f89ca03249450a0cda1b3de91f08ee1ec716eddb22a0e38d3de13365b003cb19ee",
+    "result": {
+      "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/validation-4a600ad1-917a-4864-b685-68faecce7672.json",
+      "sha256": "2e8257b19713fea35fa13ef59c0e87f98eb1525f5adabd9a3302b427811811d4",
+      "bytes": 13777
+    },
+    "custody": {
+      "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/run-19066-a06b1e60-ec81-4f86-87ba-0d79fbcf9e82/custody.json",
+      "sha256": "b7db1e148eea95e58c06ede28ed06f79ce14c83532048001d8114c10c5990f6e",
+      "bytes": 769
+    },
+    "stop": {
+      "path": "/home/user/src/offmenu-workers/worker-06/dev/wiremock/.runtime/run-19066-a06b1e60-ec81-4f86-87ba-0d79fbcf9e82/stop-7963af92-a00d-4d6c-883a-472491afab3f.json",
+      "sha256": "7ea35aa0cae9a1ab0f200bb4a6ebbb3ba488627ac1c1dac76d4e440a191777a0",
+      "bytes": 1331
+    },
+    "processIdentity": {
+      "pid": 187861,
+      "bootId": "2d41e7a9-0baa-4e0c-afc8-c6966a8b6f5d",
+      "birthTicks": "608068",
+      "port": 19066
+    },
+    "processAbsentAfterStop": true,
+    "evidenceRetainedAfterStop": true
+  },
+  "previousEvidence": {
+    "originalVerificationUnchanged": true,
+    "priorPinnedArtifactsHashVerified": 14
+  },
+  "parity": {
+    "worker04Pin": "5102bc7a42d7eab37522301705335acdf75c7b13",
+    "ownerConfirmedSharedSemantics": true,
+    "reported04FocusedChecks": 52,
+    "reported04ExistingTests": 19,
+    "differences": [
+      "06 refuses unique extra fields/non-form token bodies,04 permits unique unused fields",
+      "06 logout200 vs04 logout204",
+      "06 authorize/callback501;04 synthetic authorize revival",
+      "Signup/recover/verify fixtures not shared04 capabilities",
+      "Fixed token reuse is per-actor fixture revocation, not rotation or provider certification"
+    ]
+  },
+  "liveReceiptGate": "Runtime stopped after qualification. Worker05 must pin a NEW Morgan-selected result before a fresh bounded live runtime is issued; existing fe0764e6 pins/receipts preserved."
+}

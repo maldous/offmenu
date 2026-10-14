@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {createMappings,CONTRACTS} from './mappings.mjs';
-import {createOutboundAdapter,contractFor,loopbackOrigin,installBrowserAudit} from './adapter.mjs';
+import {createOutboundAdapter,contractFor,loopbackOrigin,installBrowserAudit,validateIdentityTokenForm} from './adapter.mjs';
 import {portNumber,verifyJar,birth,bootId,assertOwner} from './runtime.mjs';
 
 import {req} from './probes.mjs';
@@ -63,4 +63,14 @@ test('unmarked success and redirects fail closed',async()=>{
 });
 test('browser rejects contexts lacking WebSocket audit',async()=>{
  await assert.rejects(installBrowserAudit({},{appOrigin:'http://127.0.0.1:9091',wiremockOrigin:'http://127.0.0.1:9090'}),/WebSocket/);
+});
+
+import {invalidForms} from './identity-validation.mjs';
+import {ACTORS} from './fixtures.mjs';
+test('W10-F2 strict grants reject malformed fields for every actor before transport',()=>{
+ for(const actor of Object.values(ACTORS)){
+  for(const invalid of invalidForms(actor))assert.throws(()=>validateIdentityTokenForm(invalid.body,'application/x-www-form-urlencoded'),e=>e.identityStatus===invalid.status);
+  assert.equal(validateIdentityTokenForm(new URLSearchParams({password:'fixture-password',username:actor.email,grant_type:'password'}).toString(),'application/x-www-form-urlencoded'),new URLSearchParams({grant_type:'password',username:actor.email,password:'fixture-password'}).toString());
+ }
+ assert.throws(()=>validateIdentityTokenForm('{}','application/json'),e=>e.identityStatus===400);
 });
