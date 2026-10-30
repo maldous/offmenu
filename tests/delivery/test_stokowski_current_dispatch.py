@@ -199,6 +199,200 @@ class CurrentDispatchTests(unittest.TestCase):
             snapshot=snapshot,decision=decision,validation_receipt=receipt)
         return issue,runtime,owner,client,packet,journal,key
 
+    def continuation_fixture(self):
+        import stokowski_operations as operations
+        import stokowski_stage as stage
+        import stokowski_mcp as mcp
+        for module in (operations, stage, mcp):
+            shutil.copyfile(module.__file__, self.source/'tools/delivery'/Path(module.__file__).name)
+        self.stack.enter_context(patch.object(mcp, 'configured_headers', side_effect=AssertionError('offline')))
+        self.stack.enter_context(patch('socket.socket.connect', side_effect=AssertionError('offline')))
+        # Control only upstream scheduling; the installed wrapper, stage and Journal are real.
+        import stokowski.orchestrator as native
+        upstream = self.stack.enter_context(patch.object(native.Orchestrator, '_tick', new_callable=AsyncMock))
+        issue, runtime, owner, client, packet, journal, old_key = self.review_fixture()
+        spec, _ = journal.read(old_key)
+        spec.update(head='a'*40, runner_sha256=adapter.file_sha(self.source/'tools/delivery/windmill_runner.py'),
+                    executor_sha256=adapter.file_sha(operations.__file__))
+        self.stack.enter_context(patch.object(operations, 'POLICY', self.source/'tools/delivery/capacity-policy.json'))
+        key = journal.prepare(spec)
+        _, state = journal.read(key)
+        state['status'] = 'submit-intent'
+        journal.save(key, state, 'synthetic-lost-reply')
+        bindings = json.loads((runtime/'validation-bindings.json').read_text())
+        bindings.update(history=[])
+        bindings['issues'][issue.identifier].update(operation_key=key, source_head=spec['head'], derivation_reason=None)
+        self.write(runtime/'validation-bindings.json', bindings)
+        for name in spec['outputs']:
+            target = self.source/name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((runtime/'workspaces'/issue.identifier/name).read_bytes())
+        remote = SimpleNamespace(inspect=AsyncMock(return_value=None), submit=AsyncMock(), close=AsyncMock())
+        factory = self.stack.enter_context(patch.object(stage, 'WindmillMCP', return_value=remote))
+        return issue, runtime, owner, journal, key, spec, remote, factory, upstream
+
+    def test_normal_tick_continues_original_intent_and_reopen(self):
+        issue, runtime, owner, journal, key, spec, remote, factory, upstream = self.continuation_fixture()
+        asyncio.run(owner._tick())
+        self.assertEqual(remote.inspect.await_count, 1, 'NORMAL_CURRENT_VALIDATION_JOURNAL_NOT_CONTINUED')
+        self.assertEqual(journal.read(key)[1]['status'], 'unknown')
+        self.current = adapter.CurrentWork(self.runtime)
+        # New adapter and owner lifetime, same durable operation and original UUID.
+        import stokowski.orchestrator as native
+        native.Orchestrator._tick = upstream
+        native, _, _ = self.adapted()
+        owner = native.Orchestrator(self.runtime/'workflow.yaml')
+        asyncio.run(owner._tick())
+        self.assertEqual(remote.inspect.await_count, 2)
+        self.assertEqual(remote.inspect.await_args_list[0], remote.inspect.await_args_list[1])
+        remote.submit.assert_not_awaited()
+        self.assertEqual(upstream.await_count, 2)
+
+    def test_normal_tick_observes_queued_then_completed_without_resubmit(self):
+        from stokowski_operations import bridge_arguments, BRIDGE
+        issue, runtime, owner, journal, key, spec, remote, factory, upstream = self.continuation_fixture()
+        _, state = journal.read(key)
+        job = dict(id=state['windmill_job_id'], workspace_id='offmenu', script_path=BRIDGE,
+                   args=bridge_arguments(spec), type='QueuedJob', running=False)
+        remote.inspect.return_value = job
+        asyncio.run(owner._tick())
+        self.assertEqual(journal.read(key)[1]['status'], 'queued')
+        receipt = dict(status='succeeded', job_id=state['logical_job_id'], exit_code=0,
+            child_tree_gone=True, reconcile_required=False, runner_sha256=spec['runner_sha256'],
+            capacity_policy_sha256=spec['policy_sha256'],
+            command_sha256=hashlib.sha256(bridge_arguments(spec)['command'].encode()).hexdigest())
+        remote.inspect.return_value = dict(job, type='CompletedJob', success=True,
+            result=dict(job_id=state['logical_job_id'], job_succeeded=True, receipt=receipt))
+        asyncio.run(owner._tick())
+        self.assertEqual(journal.read(key)[1]['status'], 'succeeded')
+        self.assertEqual(json.loads((runtime/'validation-stage.json').read_text())['issues'][issue.identifier]['status'], 'succeeded')
+        asyncio.run(owner._tick())  # Terminal progress is reused, never replayed.
+        self.assertEqual(remote.inspect.await_count, 2)
+        remote.submit.assert_not_awaited()
+        self.assertEqual(self.current.state['tasks'][issue.identifier]['unit_gate']['disposition'], 'waiting')
+
+    def test_normal_tick_rejects_invalid_validation_before_transport(self):
+        issue, runtime, owner, journal, key, spec, remote, factory, upstream = self.continuation_fixture()
+        path = runtime/'validation-bindings.json'
+        bindings = json.loads(path.read_text())
+        original_receipt = (runtime/'attempts'/issue.identifier/'receipt.json').read_bytes()
+        original_output = (self.source/'tests/task230.py').read_bytes()
+        bad_specs = [dict(spec, **{field:value}) for field,value in (
+            ('issue_id','00000000-0000-4000-8000-000000000999'), ('owner','foreign'),
+            ('head','f'*40), ('policy_sha256','f'*64), ('executor_sha256','f'*64),
+            ('runner_sha256','f'*64), ('acceptance_sha256','f'*64), ('outputs',{'tests/task230.py':'f'*64}))]
+        for bad in bad_specs:
+            with self.subTest(spec=next(k for k in spec if spec[k] != bad[k])):
+                with journal.db() as db:
+                    db.execute('UPDATE operations SET spec=? WHERE key=?',(json.dumps(bad,sort_keys=True),key))
+                asyncio.run(owner._tick())
+                factory.assert_not_called()
+        with journal.db() as db:
+            db.execute('UPDATE operations SET spec=? WHERE key=?',(json.dumps(spec,sort_keys=True),key))
+        for bad in ({}, dict(bindings,version=2), dict(bindings,issues={**bindings['issues'],'UIF-999':bindings['issues'][issue.identifier]}),
+                    dict(bindings,history=[dict(issue='UIF-999')]),
+                    *(dict(bindings,issues={issue.identifier:dict(bindings['issues'][issue.identifier],**{field:value})})
+                      for field,value in (('operation_key','f'*64), ('source_head','f'*40),
+                        ('native_receipt_sha256','f'*64), ('native_output_sha256',{}),
+                        ('derivation',{'unsupported':'derivation'})))):
+            with self.subTest(binding=bad):
+                self.write(path,bad)
+                asyncio.run(owner._tick())
+                factory.assert_not_called()
+        self.write(path,bindings)
+        for target in (runtime/'requests'/(issue.identifier+'.json'),
+                       runtime/'attempts'/issue.identifier/'receipt.json', self.source/'tests/task230.py'):
+            original = target.read_bytes()
+            target.write_text('{}')
+            asyncio.run(owner._tick())
+            factory.assert_not_called()
+            target.write_bytes(original)
+        path.unlink()
+        asyncio.run(owner._tick())
+        factory.assert_not_called()  # Completed coding never creates validation authority.
+        self.assertEqual((runtime/'attempts'/issue.identifier/'receipt.json').read_bytes(),original_receipt)
+        self.assertEqual((self.source/'tests/task230.py').read_bytes(),original_output)
+
+    def test_unbound_current_tick_never_creates_journal(self):
+        import stokowski.orchestrator as native
+        import stokowski_stage as stage
+        self.stack.enter_context(patch.object(native.Orchestrator,'_tick',new_callable=AsyncMock))
+        issue, runtime, owner, client = self.bound_gate(239)
+        with patch.object(stage,'WindmillMCP',side_effect=AssertionError('unqualified')):
+            asyncio.run(owner._tick())
+        self.assertFalse((runtime/'operations').exists())
+
+    def test_validation_identity_drift_after_observation_holds(self):
+        issue, runtime, owner, journal, key, spec, remote, factory, upstream = self.continuation_fixture()
+        asyncio.run(owner._tick())
+        path = runtime/'validation-bindings.json'
+        # Semantically same JSON with changed original bytes is still drift.
+        path.write_text(json.dumps(json.loads(path.read_text()), indent=2))
+        asyncio.run(owner._tick())
+        self.assertEqual(remote.inspect.await_count,1)
+        self.assertEqual(self.current.state['tasks'][issue.identifier]['validation']['status'],'held')
+
+    def test_run_current_entrypoint_consumes_stage_and_cancels(self):
+        from stokowski.linear import LinearClient
+        from stokowski.config import ProjectConfig
+        import stokowski.orchestrator as native
+        issue, runtime, owner, journal, key, spec, remote, factory, upstream = self.continuation_fixture()
+        native.Orchestrator._tick = upstream
+        async def start():
+            actual = native.Orchestrator(self.runtime/'workflow.yaml')
+            await actual._tick()
+            self.write(self.runtime/'cancel.json',{})
+        coordinator = SimpleNamespace(orchestrators={}, start=start, stop=AsyncMock())
+        with patch.object(native,'MultiOrchestrator',return_value=coordinator), \
+             patch.object(ProjectConfig,'resolved_api_key',return_value='memory-only'), \
+             patch.object(adapter,'credential',return_value='memory-only'), \
+             patch.object(LinearClient,'fetch_candidate_issues',new=AsyncMock(return_value=[])):
+            asyncio.run(adapter.run(self.runtime,1,current_mode=True))
+        self.assertEqual(remote.inspect.await_count,1)
+        remote.submit.assert_not_awaited()
+        coordinator.stop.assert_awaited_once()
+        self.assertTrue(json.loads((self.runtime/'current-owner.json').read_text())['stopped'])
+
+    def test_qualified_prepared_submits_once_and_refusal_retains_identity(self):
+        from stokowski_operations import RequestRefused
+        issue, runtime, owner, journal, key, spec, remote, factory, upstream = self.continuation_fixture()
+        _, state = journal.read(key)
+        state['status'] = 'prepared'
+        journal.save(key,state,'synthetic-unexecuted')
+        asyncio.run(owner._tick())
+        self.assertEqual(journal.read(key)[1]['status'],'submitted')
+        asyncio.run(owner._tick())
+        self.assertEqual(journal.read(key)[1]['status'],'unknown')
+        remote.submit.assert_awaited_once()
+        remote.inspect.side_effect = RequestRefused('synthetic refusal')
+        asyncio.run(owner._tick())
+        self.assertEqual(journal.read(key)[1]['status'],'unknown')
+        self.assertEqual(journal.read(key)[1]['windmill_job_id'],state['windmill_job_id'])
+        remote.submit.assert_awaited_once()
+
+    def test_validation_state_identity_drift_and_cancel_flag_preserved(self):
+        issue, runtime, owner, journal, key, spec, remote, factory, upstream = self.continuation_fixture()
+        _, state = journal.read(key)
+        for field in ('windmill_job_id','cancel_job_id','logical_job_id'):
+            journal.save(key,dict(state,**{field:'foreign'}),'synthetic-conflict')
+            asyncio.run(owner._tick())
+            factory.assert_not_called()
+        state['cancel_requested'] = True
+        journal.save(key,state,'synthetic-cancel-request')
+        asyncio.run(owner._tick())
+        self.assertEqual(journal.read(key)[1]['status'],'unknown')
+        self.assertTrue(journal.read(key)[1]['cancel_requested'])
+        remote.submit.assert_not_awaited()
+
+    def test_validation_phase_cancellation_propagates(self):
+        issue, runtime, owner, journal, key, spec, remote, factory, upstream = self.continuation_fixture()
+        remote.inspect.side_effect = asyncio.CancelledError()
+        with self.assertRaises(asyncio.CancelledError):
+            asyncio.run(owner._tick())
+        remote.close.assert_awaited_once()
+        remote.submit.assert_not_awaited()
+        upstream.assert_not_awaited()
+
     def test_transport_v2_byte_oracle_and_domain(self):
         import stokowski_unit_review as transport
         from symphony_capacity import digest
