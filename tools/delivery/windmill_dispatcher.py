@@ -13,7 +13,7 @@ import os
 import re
 import shlex
 from pathlib import Path, PurePosixPath
-from uuid import UUID
+from uuid import UUID, NAMESPACE_URL, uuid5
 
 BRIDGE = 'u/admin/foo_jobs_20261027'
 
@@ -206,6 +206,7 @@ def _reviewed_command(command, logical_id):
             ("assert hashlib.sha256(archive).hexdigest()=="+repr(spec['control_sha256'])+", 'control source drift'",'CONTROL')])
         if check_hash != REVIEWED_CHECK_SHA256 or oracle_hash != REVIEWED_ORACLE_SHA256:
             raise ValueError('Unreviewed Python body')
+        return key
     except (AttributeError,IndexError,KeyError,TypeError,SyntaxError,RecursionError) as error:
         raise ValueError('Invalid reviewed command') from error
 
@@ -363,6 +364,11 @@ def dispatch(client,action,job_id,request=None):
     if action != 'submit':
         raise ValueError('Only typed submit/inspect are supported')
     request = validate_request(request)
+    if (request['action'] == 'run'
+        and not request['command'].startswith('cd /offmenu && export PYTHONPATH=/offmenu/src ')):
+        key = _reviewed_command(request['command'],request['job_id'])
+        if job_id != str(uuid5(NAMESPACE_URL,'offmenu:run:'+key)):
+            raise ValueError('Conflicting reserved Windmill job UUID')
     response = client.post('/w/offmenu/jobs/run/p/'+BRIDGE,
                            params={'job_id':job_id},json=request,raise_for_status=False)
     if response.status_code in (200,201):

@@ -144,6 +144,21 @@ class ReviewedEnvelopeTests(unittest.TestCase):
                                    separators=(',', ':')).encode(),request_bytes)
         self.assertEqual(hashlib.sha256(request['command'].encode()).hexdigest(),command_hash)
 
+    def test_generated_v3_mismatched_reserved_uuid_refuses_before_post(self):
+        request = self.request()
+        spec = json.loads(ast.literal_eval(ast.parse(shlex.split(request['command'])[10]).body[1].value.args[0]))
+        reserved = str(uuid5(NAMESPACE_URL,'offmenu:run:'+operations.operation_key(spec)))
+        self.assertNotEqual(self.job_id,reserved)
+        calls = []
+        def post(*args,**kwargs):
+            calls.append((args,kwargs))
+            return Response(201,text=self.job_id)
+        try:
+            with self.assertRaises(ValueError):
+                dispatcher.dispatch(SimpleNamespace(post=post),'submit',self.job_id,request)
+        finally:
+            self.assertEqual(len(calls),0)
+
     def test_invalid_v3_envelopes_refuse_before_post(self):
         request = self.request()
         root = '/offmenu/data/.offmenu-platform/workspaces/synthetic-reviewed-source'
@@ -286,14 +301,16 @@ class ReviewedEnvelopeTests(unittest.TestCase):
         for status in (400,409):
             calls = []
             request = self.request()
+            spec = json.loads(ast.literal_eval(ast.parse(shlex.split(request['command'])[10]).body[1].value.args[0]))
+            reserved = str(uuid5(NAMESPACE_URL,'offmenu:run:'+operations.operation_key(spec)))
             def post(*args,**kwargs):
                 calls.append(kwargs)
                 return Response(status,text='duplicate')
-            result = dispatcher.dispatch(SimpleNamespace(post=post),'submit',self.job_id,request)
+            result = dispatcher.dispatch(SimpleNamespace(post=post),'submit',reserved,request)
             self.assertEqual(result['error'],'reconcile')
-            self.assertEqual(result['job_id'],self.job_id)
+            self.assertEqual(result['job_id'],reserved)
             self.assertEqual(len(calls),1)
-            self.assertEqual(calls[0]['params'],{'job_id':self.job_id})
+            self.assertEqual(calls[0]['params'],{'job_id':reserved})
             self.assertIs(calls[0]['json'],request)
 
 
