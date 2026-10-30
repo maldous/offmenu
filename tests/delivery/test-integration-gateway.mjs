@@ -93,6 +93,7 @@ if (process.argv[2] === '--local-review-fixture') test('fixed gateway process, t
   writeFileSync(artifact,'changed');
   await assert.rejects(advance(args()));
   writeFileSync(artifact,output);
+});
 test('failed unit review publication records known nonexecution before propagating',async()=>{
   for(const error of [Error('publication failed'),Object.assign(Error('transport refused'),{knownRefused:true})]){
     const f=fixture();Object.assign(f.decision,{merge_effect:'pending',qualification_sha256:'e'.repeat(64)});
@@ -100,6 +101,37 @@ test('failed unit review publication records known nonexecution before propagati
     f.unitReviewWriter=async()=>{throw error};
     f.github.getPullRequest=async()=>assert.fail('preflight must not run after writer failure');
     await assert.rejects(advanceIntegration(f),value=>value===error);
+    assert.deepEqual(f.calls,[['outcome','merge','not-issued']]);
+  }
+});
+
+test('actual unit review factory refusal records nonexecution before preflight',async()=>{
+  const f=fixture();Object.assign(f.decision,{merge_effect:'pending',qualification_sha256:'e'.repeat(64)});
+  f.observe=async()=>({review:{verdict:'accept',findings:[]}});
+  f.reviewedCurrentUnit={python_sha256:'0'.repeat(64)};
+  f.github.getPullRequest=async()=>assert.fail('preflight must not run after factory refusal');
+  await assert.rejects(advanceIntegration(f),{message:'local_review_refused'});
+  assert.deepEqual(f.calls,[['outcome','merge','not-issued']]);
+});
+
+test('unqualified decisions never construct the actual unit review factory',async()=>{
+  for(const change of [{status:'awaiting-validation'},{status:'awaiting-review'},
+    {status:'repair-required'},{status:'cancelled'},{merge_effect:'uncertain'},
+    {qualification_sha256:null}]){
+    const f=fixture();Object.assign(f.decision,{merge_effect:'pending',qualification_sha256:'e'.repeat(64)},change);
+    f.decision.action=null;
+    f.observe=async()=>({review:{verdict:'accept',findings:[]}});
+    f.reviewedCurrentUnit={python_sha256:'0'.repeat(64)};
+    await advanceIntegration(f);
+    assert.deepEqual(f.calls,[]);
+  }
+  for(const snapshot of [{cancel_requested:true},{unresolved_findings:['open']},
+    {review:{verdict:'changes-requested'}},{review:{verdict:'accept',findings:['open']}}]){
+    const f=fixture();Object.assign(f.decision,{merge_effect:'pending',qualification_sha256:'e'.repeat(64)});
+    f.observe=async()=>({review:{verdict:'accept',findings:[]},...snapshot});
+    f.reviewedCurrentUnit={python_sha256:'0'.repeat(64)};
+    f.github.getPullRequest=async()=>null;
+    await advanceIntegration(f);
     assert.deepEqual(f.calls,[['outcome','merge','not-issued']]);
   }
 });

@@ -100,16 +100,16 @@ async function fixedUnitReviewWriter(context) {
 export async function advanceIntegration({controller, github, linear, observe, unitReviewWriter, reviewedCurrentUnit}) {
   let snapshot = await observe();
   let decision = await controller.step(snapshot);
-  // Reviewed production context binds the actual fixed process directly.
-  if (reviewedCurrentUnit) unitReviewWriter = await fixedUnitReviewWriter(reviewedCurrentUnit);
   // Only the fresh controller qualification may cross this seam; repair and
   // reconciliation decisions never become unit verdicts. Normal flow is unchanged.
-  if (unitReviewWriter && decision.status === 'merge-intent' &&
+  if ((reviewedCurrentUnit || unitReviewWriter) && decision.status === 'merge-intent' &&
       decision.action?.kind === 'merge-pr' && decision.merge_effect === 'pending' &&
       decision.qualification_sha256 && !snapshot.cancel_requested &&
       !snapshot.unresolved_findings?.length && snapshot.review?.verdict === 'accept' &&
       !snapshot.review?.findings?.length) {
     try {
+      // Reviewed production context binds the actual fixed process directly.
+      if (reviewedCurrentUnit) unitReviewWriter = await fixedUnitReviewWriter(reviewedCurrentUnit);
       await unitReviewWriter(structuredClone({snapshot, decision}));
     } catch (error) {
       // Publication can fail, but no GitHub mutation has been attempted.
