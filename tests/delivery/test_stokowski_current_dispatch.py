@@ -72,10 +72,22 @@ class CurrentDispatchTests(unittest.TestCase):
         path.write_text(json.dumps(value))
 
     def git_read(self, args, **kwargs):
+        if args[3] == 'merge-base':
+            if args[4:] == ['--is-ancestor', 'b'*40, 'c'*40]:
+                return ''
+            raise subprocess.CalledProcessError(1, args)
         if args[3] == 'show':
-            return (self.source/args[4].split(':',1)[1]).read_bytes()
+            head, name = args[4].split(':',1)
+            if head == 'c'*40:
+                try:
+                    return self.candidate_objects[name]
+                except KeyError:
+                    raise subprocess.CalledProcessError(128, args)
+            if head != 'a'*40:
+                raise subprocess.CalledProcessError(128, args)
+            return (self.source/name).read_bytes()
         if args[-2:] == ['branch','--show-current']:
-            return 'feature/test-current\n'
+            return ('feature/test-current' if args[2] == str(self.source) else getattr(self,'task_branch','feature/test-current'))+'\n'
         return ('a'*40 if args[2] == str(self.source) else 'b'*40)+'\n'
 
     def prepare_current(self):
@@ -93,7 +105,7 @@ class CurrentDispatchTests(unittest.TestCase):
         for name in ('workspaces','requests','attempts'):
             (runtime/name).mkdir()
         manifest = {'version':1,'project_id':adapter.PROJECT,'label':f'test-{number}',
-            'branch':'feature/test-current','base_revision':getattr(self,'task_head','b'*40),'tasks':{issue.identifier:{
+            'branch':getattr(self,'task_branch','feature/test-current'),'base_revision':getattr(self,'task_head','b'*40),'tasks':{issue.identifier:{
                 'issue_id':issue.id,'owner':'existing-owner','purpose':'test fixture',
                 'allowed_paths':[f'tests/task{number}.py'],'acceptance':['Independent output check'],
                 'resources':self.policy['symphony']['default_resources'],'attempt_limit':1}}}
@@ -145,15 +157,15 @@ class CurrentDispatchTests(unittest.TestCase):
     def select(self, issue, client=None):
         return asyncio.run(self.current.candidates(client or self.client(issue), [issue]))
 
-    def review_fixture(self):
+    def review_fixture(self, number=230):
         from symphony_capacity import digest
         from stokowski_operations import Journal, operation_key, bridge_arguments
-        issue, runtime, owner, client = self.bound_gate(230)
+        issue, runtime, owner, client = self.bound_gate(number)
         directory = runtime/'attempts'/issue.identifier
         native = json.loads((directory/'receipt.json').read_text())
         output = b'independent immutable output\n'
-        outputs = {'tests/task230.py':hashlib.sha256(output).hexdigest()}
-        target = runtime/'workspaces'/issue.identifier/'tests/task230.py'
+        outputs = {f'tests/task{number}.py':hashlib.sha256(output).hexdigest()}
+        target = runtime/'workspaces'/issue.identifier/f'tests/task{number}.py'
         target.parent.mkdir(parents=True)
         target.write_bytes(output)
         native.update(source_head=getattr(self,'task_head','b'*40), output_sha256=outputs, scope_violations=[])
@@ -199,7 +211,7 @@ class CurrentDispatchTests(unittest.TestCase):
             snapshot=snapshot,decision=decision,validation_receipt=receipt)
         return issue,runtime,owner,client,packet,journal,key
 
-    def continuation_fixture(self):
+    def continuation_fixture(self, number=230):
         import stokowski_operations as operations
         import stokowski_stage as stage
         import stokowski_mcp as mcp
@@ -210,9 +222,10 @@ class CurrentDispatchTests(unittest.TestCase):
         # Control only upstream scheduling; the installed wrapper, stage and Journal are real.
         import stokowski.orchestrator as native
         upstream = self.stack.enter_context(patch.object(native.Orchestrator, '_tick', new_callable=AsyncMock))
-        issue, runtime, owner, client, packet, journal, old_key = self.review_fixture()
+        self.task_branch = 'feature/independent-candidate'
+        issue, runtime, owner, client, packet, journal, old_key = self.review_fixture(number)
         spec, _ = journal.read(old_key)
-        spec.update(head='a'*40, runner_sha256=adapter.file_sha(self.source/'tools/delivery/windmill_runner.py'),
+        spec.update(branch=self.task_branch, runner_sha256=adapter.file_sha(self.source/'tools/delivery/windmill_runner.py'),
                     executor_sha256=adapter.file_sha(operations.__file__))
         self.stack.enter_context(patch.object(operations, 'POLICY', self.source/'tools/delivery/capacity-policy.json'))
         key = journal.prepare(spec)
@@ -223,13 +236,65 @@ class CurrentDispatchTests(unittest.TestCase):
         bindings.update(history=[])
         bindings['issues'][issue.identifier].update(operation_key=key, source_head=spec['head'], derivation_reason=None)
         self.write(runtime/'validation-bindings.json', bindings)
+        self.candidate_objects = getattr(self, 'candidate_objects', {})
         for name in spec['outputs']:
-            target = self.source/name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes((runtime/'workspaces'/issue.identifier/name).read_bytes())
+            self.candidate_objects[name] = (runtime/'workspaces'/issue.identifier/name).read_bytes()
         remote = SimpleNamespace(inspect=AsyncMock(return_value=None), submit=AsyncMock(), close=AsyncMock())
         factory = self.stack.enter_context(patch.object(stage, 'WindmillMCP', return_value=remote))
         return issue, runtime, owner, journal, key, spec, remote, factory, upstream
+
+    def test_independent_candidate_ignores_control_output_disk(self):
+        issue, runtime, owner, journal, key, spec, remote, factory, upstream = self.continuation_fixture()
+        self.assertNotEqual(spec['head'], self.current.config['source_head'])
+        self.assertNotEqual(spec['branch'], 'feature/test-current')
+        target = self.source/'tests/task230.py'
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b'unrelated coordinator output')
+        asyncio.run(owner._tick())
+        remote.inspect.assert_awaited_once()
+        remote.submit.assert_not_awaited()
+
+    def test_candidate_committed_output_and_ancestry_hold_before_transport(self):
+        issue, runtime, owner, journal, key, spec, remote, factory, upstream = self.continuation_fixture()
+        name = next(iter(spec['outputs']))
+        original = self.candidate_objects[name]
+        for contents in (None, b'wrong committed bytes'):
+            if contents is None:
+                del self.candidate_objects[name]
+            else:
+                self.candidate_objects[name] = contents
+            asyncio.run(owner._tick())
+            factory.assert_not_called()
+        self.candidate_objects[name] = original
+        original_git = self.git.side_effect
+        def reject_ancestry(args, **kwargs):
+            if args[3] == 'merge-base':
+                raise subprocess.CalledProcessError(1, args)
+            return original_git(args, **kwargs)
+        self.git.side_effect = reject_ancestry
+        asyncio.run(owner._tick())
+        factory.assert_not_called()
+
+    def test_validation_phase_rotates_after_slow_effect_and_reopen(self):
+        first = self.continuation_fixture()
+        second = self.continuation_fixture(231)
+        clock = [0.0]
+        async def slow_unknown(*args, **kwargs):
+            clock[0] += 11
+            raise asyncio.TimeoutError()
+        first[6].inspect.side_effect = slow_unknown
+        second[7].side_effect = [first[6], second[6]]
+        with patch.object(adapter.time, 'monotonic', side_effect=lambda: clock[0]):
+            asyncio.run(self.current.continue_validation())
+            first[6].inspect.assert_awaited_once()
+            second[6].inspect.assert_not_awaited()
+            self.current = adapter.CurrentWork(self.runtime)
+            asyncio.run(self.current.continue_validation())
+        second[6].inspect.assert_awaited_once()
+        self.assertEqual(second[6].inspect.await_args.args[0],
+                         second[3].read(second[4])[1]['windmill_job_id'])
+        first[6].submit.assert_not_awaited()
+        second[6].submit.assert_not_awaited()
 
     def test_normal_tick_continues_original_intent_and_reopen(self):
         issue, runtime, owner, journal, key, spec, remote, factory, upstream = self.continuation_fixture()
@@ -276,10 +341,10 @@ class CurrentDispatchTests(unittest.TestCase):
         path = runtime/'validation-bindings.json'
         bindings = json.loads(path.read_text())
         original_receipt = (runtime/'attempts'/issue.identifier/'receipt.json').read_bytes()
-        original_output = (self.source/'tests/task230.py').read_bytes()
+        original_output = (runtime/'workspaces'/issue.identifier/'tests/task230.py').read_bytes()
         bad_specs = [dict(spec, **{field:value}) for field,value in (
             ('issue_id','00000000-0000-4000-8000-000000000999'), ('owner','foreign'),
-            ('head','f'*40), ('policy_sha256','f'*64), ('executor_sha256','f'*64),
+            ('head','f'*40), ('branch','feature/wrong-candidate'), ('base','f'*40), ('policy_sha256','f'*64), ('executor_sha256','f'*64),
             ('runner_sha256','f'*64), ('acceptance_sha256','f'*64), ('outputs',{'tests/task230.py':'f'*64}))]
         for bad in bad_specs:
             with self.subTest(spec=next(k for k in spec if spec[k] != bad[k])):
@@ -301,7 +366,7 @@ class CurrentDispatchTests(unittest.TestCase):
                 factory.assert_not_called()
         self.write(path,bindings)
         for target in (runtime/'requests'/(issue.identifier+'.json'),
-                       runtime/'attempts'/issue.identifier/'receipt.json', self.source/'tests/task230.py'):
+                       runtime/'attempts'/issue.identifier/'receipt.json', runtime/'workspaces'/issue.identifier/'tests/task230.py'):
             original = target.read_bytes()
             target.write_text('{}')
             asyncio.run(owner._tick())
@@ -311,7 +376,7 @@ class CurrentDispatchTests(unittest.TestCase):
         asyncio.run(owner._tick())
         factory.assert_not_called()  # Completed coding never creates validation authority.
         self.assertEqual((runtime/'attempts'/issue.identifier/'receipt.json').read_bytes(),original_receipt)
-        self.assertEqual((self.source/'tests/task230.py').read_bytes(),original_output)
+        self.assertEqual((runtime/'workspaces'/issue.identifier/'tests/task230.py').read_bytes(),original_output)
 
     def test_unbound_current_tick_never_creates_journal(self):
         import stokowski.orchestrator as native

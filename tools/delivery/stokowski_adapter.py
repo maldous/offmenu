@@ -353,7 +353,7 @@ class CurrentWork:
         import stokowski_operations as operations
         import stokowski_stage as stage
         import stokowski_mcp as mcp
-        runtime, manifest, _ = self.context(issue, review=True)
+        runtime, manifest, source = self.context(issue, review=True)
         unit = self.gate_binding(SimpleNamespace(identifier=issue, id=entry['issue_id']))
         for module in (operations, stage, mcp):
             name = 'tools/delivery/'+Path(module.__file__).name
@@ -361,8 +361,6 @@ class CurrentWork:
                                                self.config['source_head']+':'+name])
             if hashlib.sha256(accepted).hexdigest() != file_sha(module.__file__):
                 raise AdmissionError('current_validation_executor_drift')
-        if subprocess.check_output(['git','-C',str(SOURCE),'branch','--show-current'], text=True).strip() != manifest['branch']:
-            raise AdmissionError('current_validation_candidate_branch')
         path = runtime/'validation-bindings.json'
         database = runtime/'operations/operations.sqlite'
         for item in (path, database):
@@ -405,7 +403,7 @@ class CurrentWork:
             or spec['issue'] != issue or spec['issue_id'] != entry['issue_id']
             or spec['owner'] != self.config['owner'] or task['owner'] != self.config['owner']
             or spec.get('branch','feature/langgraph-delivery-standardization') != manifest['branch']
-            or selected['source_head'] != spec['head'] or spec['head'] != self.config['source_head']
+            or selected['source_head'] != spec['head']
             or spec['base'] != manifest['base_revision']
             or spec['policy_sha256'] != self.config['policy_sha256']
             or spec['executor_sha256'] != file_sha(operations.__file__)
@@ -430,12 +428,24 @@ class CurrentWork:
                                (['branch','--show-current'], manifest['branch'])):
             if subprocess.check_output(['git','-C',str(workspace),*args], text=True).strip() != expected:
                 raise AdmissionError('current_validation_workspace')
+        # Candidate objects belong to the task binding, independently of the
+        # immutable coordinator checkout's branch, HEAD and working tree.
+        candidate_repo = None
+        for repository in dict.fromkeys((SOURCE, source)):
+            try:
+                subprocess.check_output(['git','-C',str(repository),'merge-base','--is-ancestor',
+                                         spec['base'],spec['head']], stderr=subprocess.DEVNULL)
+            except subprocess.CalledProcessError:
+                continue
+            candidate_repo = repository
+            break
+        if candidate_repo is None:
+            raise AdmissionError('current_validation_candidate_ancestry')
         for name, sha in original.items():
-            for root in (workspace, SOURCE):
-                output = root/name
-                if output != output.resolve() or file_sha(output) != sha:
-                    raise AdmissionError('current_validation_output')
-            committed = subprocess.check_output(['git','-C',str(SOURCE),'show',spec['head']+':'+name])
+            output = workspace/name
+            if output != output.resolve() or file_sha(output) != sha:
+                raise AdmissionError('current_validation_output')
+            committed = subprocess.check_output(['git','-C',str(candidate_repo),'show',spec['head']+':'+name])
             if hashlib.sha256(committed).hexdigest() != sha:
                 raise AdmissionError('current_validation_candidate_output')
         return runtime, digest(dict(unit=unit, selected=selected, spec=spec, bindings_sha256=file_sha(path)))
@@ -444,9 +454,18 @@ class CurrentWork:
         """One bounded phase under the existing coordinator and operation locks."""
         import stokowski_stage as stage
         deadline = time.monotonic()+10
-        for issue, entry in self.entries.items():
+        entries = list(self.entries.items())
+        cursor = self.state.get('validation_cursor')
+        if cursor in self.entries:
+            offset = next(i for i, (issue, _) in enumerate(entries) if issue == cursor)
+            entries = entries[offset:]+entries[:offset]
+        for index, (issue, entry) in enumerate(entries):
             if self.stopping or time.monotonic() >= deadline:
                 return
+            # Persist the next position before any effect, including a timeout
+            # or cancellation, so a slow operation cannot monopolize reentry.
+            self.state['validation_cursor'] = entries[(index+1) % len(entries)][0]
+            self.save()
             task = self.state['tasks'].setdefault(issue, {})
             try:
                 runtime, identity = self.validation_binding(issue, entry)
