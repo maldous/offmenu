@@ -45,3 +45,52 @@ test('unit writer never receives repair, unqualified, cancelled or uncertain dec
     f.unitReviewWriter=async()=>assert.fail('held writer');await advanceIntegration(f);
   }
 });
+
+// Invoked by the Python private fixture with actual committed transport source.
+// The owner/controller here are fixture-controlled, not production authenticated.
+if (process.argv[2] === '--local-review-fixture') test('fixed gateway process, timeout reconciliation, duplicate and refusals', async () => {
+  const {readFileSync,statSync,writeFileSync} = await import('node:fs');
+  const {pathToFileURL} = await import('node:url');
+  const {context,packet} = JSON.parse(readFileSync(process.argv[3]));
+  const {advanceIntegration:advance} = await import(pathToFileURL(process.argv[4]));
+  const incoming = `${context.runtime}/unit-review-${context.issue}.json`;
+  const args = () => ({reviewedCurrentUnit:context,observe:async()=>packet.snapshot,
+    controller:{step:async()=>packet.decision,outcome:async()=>({status:'stopped'})},
+    github:{getPullRequest:async()=>null},linear:{}});
+  await advance(args());
+  const first=readFileSync(incoming), stat=statSync(incoming);
+  await advance(args());
+  assert.deepEqual(readFileSync(incoming),first);
+  assert.equal(statSync(incoming).ino,stat.ino);
+  assert.equal(statSync(incoming).mtimeMs,stat.mtimeMs);
+  for (const mutate of [
+    c=>{c.actor_uid++;}, c=>{c.python_sha256='0'.repeat(64);},
+    c=>{c.source_sha256['tools/delivery/stokowski_adapter.py']='0'.repeat(64);},
+    c=>{c.workspace_roots=[context.runtime];},c=>{c.unit_binding.request_sha256='0'.repeat(64);},
+    c=>{c.validation_receipt.child_tree_gone=false;},
+    c=>{c.controller_directory=context.runtime;}
+  ]) {
+    const call=args();call.reviewedCurrentUnit=structuredClone(context);mutate(call.reviewedCurrentUnit);
+    await assert.rejects(advance(call));
+    assert.deepEqual(readFileSync(incoming),first);
+  }
+  const altered=args();altered.observe=async()=>{
+    const s=structuredClone(packet.snapshot);s.review.reviewer=s.review.author;return s;
+  };
+  await assert.rejects(advance(altered));
+  const statePath=`${context.controller_directory}/state.json`;
+  const original=readFileSync(statePath);
+  writeFileSync(statePath,JSON.stringify({...packet.decision,status:'repair-required'}));
+  await assert.rejects(advance(args()));
+  writeFileSync(statePath,original);
+  const claimPath=`${context.claim_root}/repository-claim.json`;
+  const claim=readFileSync(claimPath);
+  writeFileSync(claimPath,JSON.stringify({binding_sha256:'0'.repeat(64),directory:context.controller_directory,owner:'existing-owner'}));
+  await assert.rejects(advance(args()));
+  writeFileSync(claimPath,claim);
+  const artifact=`${context.runtime_root}/task-230/workspaces/${context.issue}/tests/task230.py`;
+  const output=readFileSync(artifact);
+  writeFileSync(artifact,'changed');
+  await assert.rejects(advance(args()));
+  writeFileSync(artifact,output);
+});
