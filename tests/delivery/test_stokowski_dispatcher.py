@@ -11,6 +11,7 @@ import unittest
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools/delivery'))
 import windmill_dispatcher as dispatcher
 import stokowski_mcp as mcp
+import stokowski_operations as operations
 
 
 class Response:
@@ -87,6 +88,97 @@ class DispatcherBoundaryTests(unittest.TestCase):
         self.assertEqual(mcp.tool_value(result),{'found':False})
         with self.assertRaises(mcp.OperationError):
             mcp.tool_value({'content':[{'type':'text','text':'Job queued, not completed'}]})
+
+
+class ReviewedEnvelopeTests(unittest.TestCase):
+    job_id = DispatcherBoundaryTests.job_id
+
+    def request(self):
+        # Synthetic lineage and pins, passed through the real profile validator
+        # and command generator; no source checkout, receipts or SDK needed.
+        outputs = {'tools/delivery/example.py':'a'*64}
+        spec = dict(version=3,issue='UIF-119',
+            issue_id='00000000-0000-5000-8000-000000000119',stage='validate',
+            owner='synthetic-owner',branch='feature/synthetic-reviewed',
+            head='b'*40,base='c'*40,policy_sha256='d'*64,
+            acceptance_sha256='e'*64,runner_sha256='f'*64,executor_sha256='1'*64,
+            control_sha256='2'*64,profile=operations.REVIEWED_PROFILE,outputs=outputs,
+            workspace='/offmenu/data/.offmenu-platform/workspaces/synthetic-reviewed-source',
+            local_source_root='/synthetic/source',
+            execution=dict(task_fit='deterministic reviewed source validation',
+                requested_model=None,requested_effort=None,provider_route='none',
+                resolved_model=None,resolution_status='not-applicable'),
+            origin=dict(kind='reviewed-source-v1',admission_sha256='e'*64,
+                review_sha256='3'*64,author='synthetic-author',authors=['synthetic-author'],
+                provenance=[dict(path='/synthetic/provenance.json',sha256='4'*64,
+                    author='synthetic-author',owner='synthetic-author',session='synthetic-session',
+                    source_head='5'*40,contribution_head='6'*40,outputs=outputs,
+                    path_mapping={name:name for name in outputs},derivation=None)]))
+        return operations.bridge_arguments(operations.validated(spec))
+
+    def test_generated_v3_preserves_exact_request_command_and_reserved_uuid(self):
+        request = self.request()
+        original = copy.deepcopy(request)
+        command_hash = hashlib.sha256(request['command'].encode()).hexdigest()
+        self.assertIs(dispatcher.validate_request(request),request)
+        calls = []
+        def post(*args,**kwargs):
+            calls.append((args,kwargs))
+            return Response(201,text=self.job_id)
+        result = dispatcher.dispatch(SimpleNamespace(post=post),'submit',self.job_id,request)
+        self.assertTrue(result['submitted'])
+        self.assertEqual(len(calls),1)
+        self.assertEqual(calls[0],(('/w/offmenu/jobs/run/p/'+dispatcher.BRIDGE,),
+            dict(params={'job_id':self.job_id},json=original,raise_for_status=False)))
+        self.assertIs(calls[0][1]['json'],request)
+        self.assertEqual(request,original)
+        self.assertEqual(hashlib.sha256(request['command'].encode()).hexdigest(),command_hash)
+
+    def test_invalid_v3_envelopes_refuse_before_post(self):
+        request = self.request()
+        root = '/offmenu/data/.offmenu-platform/workspaces/synthetic-reviewed-source'
+        command = request['command']
+        commands = []
+        for bad_root in ('/tmp/synthetic-reviewed-source', root+'/../other',root+'/./alias',
+                         root+'//alias',root+'/link/../alias',root+';id',root+'$(id)',
+                         root+'`id`',root+'\nother',root+'*',root+'.suffix',
+                         root.rsplit('/',1)[0]+'/_invalid',
+                         root.rsplit('/',1)[0]+'/'+ 'a'*81):
+            commands.append(command.replace(root,bad_root))
+        commands.extend([
+            command.replace(root+'/src',root+'-other/src',1),
+            command.replace('PYTHONDONTWRITEBYTECODE=1','PYTHONDONTWRITEBYTECODE=0',1),
+            command.replace('GIT_OPTIONAL_LOCKS=0 ','',1),
+            command.replace('GIT_OPTIONAL_LOCKS=0 ','GIT_OPTIONAL_LOCKS=0 EXTRA=1 ',1),
+            command.replace('export PYTHONDONTWRITEBYTECODE=1 ','',1),
+            command.replace(' && /offmenu/.venv-delivery/bin/python',
+                            ' EXTRA=1 && /offmenu/.venv-delivery/bin/python',1),
+            command+'x'*32000,command+'\0',command+'é'*16000])
+        invalid = [dict(request,command=value) for value in commands]
+        invalid.extend([dict(request,mode='write'),dict(request,timeout_seconds=181)])
+        for name,value in [('workers',2),('write_roots',['/offmenu']),
+                           ('read_roots',['/tmp']),('output_bytes',1)]:
+            invalid.append(dict(request,resources=dict(request['resources'],**{name:value})))
+        for index,value in enumerate(invalid):
+            with self.subTest(case=index):
+                def post(*args,**kwargs):
+                    self.fail('Rejected envelope reached SDK post')
+                with self.assertRaises(ValueError):
+                    dispatcher.dispatch(SimpleNamespace(post=post),'submit',self.job_id,value)
+
+    def test_v3_duplicate_responses_keep_uuid_and_require_reconciliation(self):
+        for status in (400,409):
+            calls = []
+            request = self.request()
+            def post(*args,**kwargs):
+                calls.append(kwargs)
+                return Response(status,text='duplicate')
+            result = dispatcher.dispatch(SimpleNamespace(post=post),'submit',self.job_id,request)
+            self.assertEqual(result['error'],'reconcile')
+            self.assertEqual(result['job_id'],self.job_id)
+            self.assertEqual(len(calls),1)
+            self.assertEqual(calls[0]['params'],{'job_id':self.job_id})
+            self.assertIs(calls[0]['json'],request)
 
 
 class CompactObservationTests(unittest.TestCase):

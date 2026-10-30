@@ -14,6 +14,18 @@ from uuid import UUID
 
 BRIDGE = 'u/admin/foo_jobs_20261027'
 
+# Match the generator's canonical workspace slug and fixed exports verbatim.
+# Backreferences bind both candidate import paths to the exact cd target.
+REVIEWED_SOURCE_PREFIX = re.compile(
+    r'cd (?P<workspace>/offmenu/data/\.offmenu-platform/workspaces/'
+    r'[A-Za-z0-9][A-Za-z0-9_-]{0,79}) && '
+    r'export PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 PYTHONPATH='
+    r'(?P=workspace)/tools/delivery:(?P=workspace)/src:'
+    r'/offmenu/\.delivery/stokowski/venv/lib/python3\.12/site-packages'
+    r' && /offmenu/\.venv-delivery/bin/python -c '
+)
+
+
 
 def validate_request(value):
     if not isinstance(value,dict) or value.get('action') not in ('run','status','cancel'):
@@ -29,7 +41,8 @@ def validate_request(value):
     if value['mode'] != 'read' or value['timeout_seconds'] != 180:
         raise ValueError('Unreviewed mode or timeout')
     command = value['command']
-    if (not isinstance(command,str) or not command.startswith('cd /offmenu && export PYTHONPATH=/offmenu/src ')
+    if (not isinstance(command,str) or (not command.startswith('cd /offmenu && export PYTHONPATH=/offmenu/src ')
+            and REVIEWED_SOURCE_PREFIX.match(command) is None)
         or '\0' in command or len(command.encode()) > 32000):
         raise ValueError('Unreviewed command envelope')
     expected = {'workers':1,'overhead_processes':8,'cpu_millis':1000,
