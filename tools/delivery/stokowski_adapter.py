@@ -726,7 +726,8 @@ class CurrentWork:
             not review.get('reviewer') or not review.get('author') or
             review['reviewer'] == review['author'] or
             review['author'] != (admission['author'] if reviewed else manifest['tasks'][issue]['owner']) or
-            (reviewed and review['reviewer'] in admission['authors']) or
+            (reviewed and (review['reviewer'] in admission['authors'] or
+                          review['reviewer'] in {ref['owner'] for ref in admission['provenance']})) or
             not review.get('model') or not review.get('provider') or
             review.get('head') != b['head'] or review.get('base') != b['base'] or
             review.get('outputs') != b['outputs']):

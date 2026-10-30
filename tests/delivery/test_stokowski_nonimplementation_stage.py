@@ -243,7 +243,7 @@ class TypedStageTests(unittest.TestCase):
         self.assertEqual((runtime/'manifest.json').read_bytes(),raw)
 
 
-def reviewed_records(case, candidate, base, head, outputs, issue_name="UIF-106", issue_id="00000000-0000-4000-8000-000000000106"):
+def reviewed_records(case, candidate, base, head, outputs, issue_name="UIF-106", issue_id="00000000-0000-4000-8000-000000000106", prior_reviewer="independent-prior-reviewer"):
     """SYNTHETIC owner inputs and manual provenance; no real acceptance claim."""
     import hashlib
     import subprocess
@@ -259,9 +259,9 @@ def reviewed_records(case, candidate, base, head, outputs, issue_name="UIF-106",
             parent_binding=parent,binding_sha256=digest(parent),lease='synthetic-old-lease-'+str(index),
             output_sha256=outputs)
         path=evidence/(str(index)+'.json'); case.write(path,receipt)
-        refs.append(dict(path=str(path),sha256=adapter.file_sha(path),author=author,owner=author,
+        refs.append(dict(path=str(path),sha256=adapter.file_sha(path),author=author,owner=parent['owner'],
             session=receipt['session_id'],source_head=base,outputs=outputs))
-    review=dict(reviewer='independent-prior-reviewer',decision='accepted',head=head,base=base,outputs=outputs)
+    review=dict(reviewer=prior_reviewer,decision='accepted',head=head,base=base,outputs=outputs)
     path=evidence/'accepted-review.json'; case.write(path,review)
     review.update(path=str(path),sha256=adapter.file_sha(path))
     files=['tests/delivery/'+n+'.py' for n in operations.REVIEWED_TESTS]
@@ -290,7 +290,7 @@ def reviewed_records(case, candidate, base, head, outputs, issue_name="UIF-106",
 
 class ReviewedSourceTests(TypedStageTests):
     # Inherit the native regression checks, plus exercise the new actual callers.
-    def new_fixture(self, stage_name='validation'):
+    def new_fixture(self, stage_name='validation', **record_options):
         import subprocess
         import hashlib
         import stokowski_operations as operations
@@ -315,7 +315,7 @@ class ReviewedSourceTests(TypedStageTests):
         git('add','.');head=commit('synthetic manual source')
         outputs={'tools/delivery/manual.py':hashlib.sha256(target.read_bytes()).hexdigest()}
         self.stack.enter_context(patch.object(operations,'POLICY',self.source/'tools/delivery/capacity-policy.json'))
-        runtime,spec,key,binding=reviewed_records(self,candidate,base,head,outputs)
+        runtime,spec,key,binding=reviewed_records(self,candidate,base,head,outputs,**record_options)
         self.stage_task.update(stage_binding=binding,input_paths=list(outputs))
         return issue,runtime,owner,Journal(runtime/'operations'),key,spec,remote,factory
 
@@ -352,6 +352,32 @@ class ReviewedSourceTests(TypedStageTests):
         self.assertEqual(self.current.state['tasks']['UIF-106']['unit_gate']['disposition'],'approved')
         self.assertFalse(self.current.state['accepted_delivery'])
         self.assertFalse((selected/'attempts/UIF-106').exists())
+
+    def test_new_origin_prior_review_rejects_retained_owner_before_prepare(self):
+        import stokowski_operations as operations
+        with patch.object(operations.Journal, 'prepare', autospec=True,
+                          side_effect=operations.Journal.prepare) as prepare_operation:
+            with self.assertRaisesRegex(operations.OperationError, 'Independent accepted exact-head review required'):
+                self.new_fixture(prior_reviewer='manual-author-one')
+            self.assertFalse(any(call.args[1]['version']==3 for call in prepare_operation.call_args_list))
+
+    def test_new_origin_later_review_rejects_all_retained_owners(self):
+        issue,runtime,owner,journal,key,spec,remote,factory=self.new_fixture('review')
+        self.publish_stage()
+        packet=self.independent_packet(issue,journal,key,spec)
+        for ref in spec['origin']['provenance']:
+            receipt=json.loads(Path(ref['path']).read_text())
+            reviewer=receipt['parent_binding']['owner']
+            self.assertEqual(ref['owner'],reviewer)
+            self.assertNotEqual(reviewer,'independent-prior-reviewer')
+            changed=copy.deepcopy(packet)
+            review=changed['snapshot']['review']
+            review.update(author=spec['origin']['author'],reviewer=reviewer)
+            review['evidence_sha256']=digest({k:v for k,v in review.items() if k!='evidence_sha256'})
+            b=changed['integration_binding']
+            changed['decision']['qualification_sha256']=digest(dict(validation=changed['snapshot']['validation'],review=review,tree=b['tree'],policy=b['policy_sha256']))
+            with self.subTest(reviewer=reviewer),self.assertRaisesRegex(AdmissionError,'unit_review_qualification'):
+                self.current.unit_review_writer(lambda value:changed)(changed)
 
     def test_new_origin_exact_negatives_and_cancellation(self):
         import stokowski_stage as stage

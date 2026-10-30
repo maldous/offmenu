@@ -207,7 +207,9 @@ def qualify_reviewed_source(spec, admission_path, candidate_root=None):
             raise OperationError('Manual lineage drift')
     review = admission['review']
     if (set(review) != {'path','sha256','reviewer','decision','head','base','outputs'}
-        or review['reviewer'] in admission['authors'] or not review['reviewer']
+        or review['reviewer'] in admission['authors']
+        or review['reviewer'] in {ref['owner'] for ref in admission['provenance']}
+        or not review['reviewer']
         or review['decision'] != 'accepted' or any(review[k] != spec[k] for k in ('head','base','outputs'))
         or digest(review) != spec['origin']['review_sha256']):
         raise OperationError('Independent accepted exact-head review required')
