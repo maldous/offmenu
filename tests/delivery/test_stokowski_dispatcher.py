@@ -3,6 +3,10 @@ import asyncio
 import copy
 import hashlib
 import json
+import ast
+import shlex
+import subprocess
+from uuid import NAMESPACE_URL, uuid5
 from pathlib import Path
 import sys
 from types import SimpleNamespace
@@ -93,7 +97,7 @@ class DispatcherBoundaryTests(unittest.TestCase):
 class ReviewedEnvelopeTests(unittest.TestCase):
     job_id = DispatcherBoundaryTests.job_id
 
-    def request(self):
+    def request(self, **changes):
         # Synthetic lineage and pins, passed through the real profile validator
         # and command generator; no source checkout, receipts or SDK needed.
         outputs = {'tools/delivery/example.py':'a'*64}
@@ -114,24 +118,30 @@ class ReviewedEnvelopeTests(unittest.TestCase):
                     author='synthetic-author',owner='synthetic-author',session='synthetic-session',
                     source_head='5'*40,contribution_head='6'*40,outputs=outputs,
                     path_mapping={name:name for name in outputs},derivation=None)]))
+        spec.update(changes)
         return operations.bridge_arguments(operations.validated(spec))
 
     def test_generated_v3_preserves_exact_request_command_and_reserved_uuid(self):
         request = self.request()
         original = copy.deepcopy(request)
         command_hash = hashlib.sha256(request['command'].encode()).hexdigest()
+        request_bytes = json.dumps(request,sort_keys=True,separators=(',', ':')).encode()
         self.assertIs(dispatcher.validate_request(request),request)
         calls = []
         def post(*args,**kwargs):
             calls.append((args,kwargs))
-            return Response(201,text=self.job_id)
-        result = dispatcher.dispatch(SimpleNamespace(post=post),'submit',self.job_id,request)
+            return Response(201,text=reserved)
+        spec = json.loads(ast.literal_eval(ast.parse(shlex.split(request['command'])[10]).body[1].value.args[0]))
+        reserved = str(uuid5(NAMESPACE_URL,'offmenu:run:'+operations.operation_key(spec)))
+        result = dispatcher.dispatch(SimpleNamespace(post=post),'submit',reserved,request)
         self.assertTrue(result['submitted'])
         self.assertEqual(len(calls),1)
         self.assertEqual(calls[0],(('/w/offmenu/jobs/run/p/'+dispatcher.BRIDGE,),
-            dict(params={'job_id':self.job_id},json=original,raise_for_status=False)))
+            dict(params={'job_id':reserved},json=original,raise_for_status=False)))
         self.assertIs(calls[0][1]['json'],request)
         self.assertEqual(request,original)
+        self.assertEqual(json.dumps(calls[0][1]['json'],sort_keys=True,
+                                   separators=(',', ':')).encode(),request_bytes)
         self.assertEqual(hashlib.sha256(request['command'].encode()).hexdigest(),command_hash)
 
     def test_invalid_v3_envelopes_refuse_before_post(self):
@@ -165,6 +175,112 @@ class ReviewedEnvelopeTests(unittest.TestCase):
                     self.fail('Rejected envelope reached SDK post')
                 with self.assertRaises(ValueError):
                     dispatcher.dispatch(SimpleNamespace(post=post),'submit',self.job_id,value)
+
+    def assert_rejected(self, request):
+        def post(*args,**kwargs):
+            self.fail('Rejected command reached SDK post')
+        with self.assertRaises(ValueError):
+            dispatcher.dispatch(SimpleNamespace(post=post),'submit',self.job_id,request)
+
+    def test_exact_prefix_bypass_and_shell_tails_are_rejected(self):
+        request = self.request()
+        prefix = request['command'][:request['command'].index(' -c ')+4]
+        for command in (prefix+shlex.quote('print(1)'),
+                        prefix+shlex.quote('print(1)')+' && /bin/true',
+                        request['command']+' && /bin/true'):
+            with self.subTest(command=command[-50:]):
+                self.assert_rejected(dict(request,command=command))
+
+    def test_each_candidate_body_and_complete_template_are_pinned(self):
+        request = self.request()
+        body = shlex.split(request['command'])[10]
+        for changed in (body+'print(1)\n',
+                        body.replace("assert root.resolve()==root", "assert True or root.resolve()==root"),
+                        body.replace("assert git('rev-parse','HEAD').decode().strip()==spec['head'], 'head drift'\n",'')):
+            for position in ('first','last','both'):
+                quoted,new = shlex.quote(body),shlex.quote(changed)
+                command = request['command']
+                if position == 'last':
+                    command = new.join(command.rsplit(quoted,1))
+                else:
+                    command = command.replace(quoted,new,1 if position == 'first' else 2)
+                with self.subTest(position=position,change=changed[-30:]):
+                    self.assert_rejected(dict(request,command=command))
+
+    def test_complete_oracle_profile_is_pinned(self):
+        request = self.request()
+        body = shlex.split(request['command'])[14]
+        for changed in (body+'print(1)\n',
+                        body.replace('result.testsRun>0','result.testsRun>=0'),
+                        body.replace("root=pathlib.Path(","root=pathlib.PurePath("),
+                        body.replace(repr('c'*40),repr('9'*40)),
+                        body.replace(repr('2'*64),repr('9'*64)),
+                        body.replace(' and not result.skipped',''),
+                        body.replace('test_normal_tick_continues_original_intent_and_reopen',
+                                     'test_other_profile'),
+                        body.replace("assert hashlib.sha256(archive).hexdigest()==",'assert True or hashlib.sha256(archive).hexdigest()==')):
+            with self.subTest(change=changed[-50:]):
+                self.assert_rejected(dict(request,command=request['command'].replace(
+                    shlex.quote(body),shlex.quote(changed))))
+
+    def test_embedded_spec_is_qualified_and_bound_to_workspace_and_digest(self):
+        request = self.request()
+        body = shlex.split(request['command'])[10]
+        original = json.loads(ast.literal_eval(ast.parse(body).body[1].value.args[0]))
+        for changes in ({'workspace':original['workspace']+'-other'}, {'head':'9'*40},
+                        {'version':1}, {'version':True}, {'profile':'arbitrary'},
+                        {'control_sha256':'bad'}, {'execution':{}},
+                        {'origin':dict(original['origin'],admission_sha256='0'*64)}):
+            spec = dict(original,**changes)
+            changed = operations.reviewed_check_code(spec,original['workspace'])
+            command = request['command'].replace(shlex.quote(body),shlex.quote(changed))
+            # Recompute digest for malformed specs too, isolating qualification.
+            key = operations.digest({k:v for k,v in spec.items() if k != 'owner'})
+            logical_id = request['job_id'] if 'head' in changes else 'offmenu-'+key[:48]
+            with self.subTest(changes=changes):
+                self.assert_rejected(dict(request,command=command,job_id=logical_id))
+        self.assert_rejected(dict(request,job_id='offmenu-'+'0'*48))
+
+    def test_embedded_json_duplicates_and_nonliteral_python_are_rejected(self):
+        request = self.request()
+        body = shlex.split(request['command'])[10]
+        literal = ast.literal_eval(ast.parse(body).body[1].value.args[0])
+        assignment = 'spec=json.loads('+repr(literal)+')'
+        for replacement in ('spec=json.loads('+repr('{"version": 3, '+literal[1:])+')',
+                            "spec=json.loads(__import__('os').getcwd())"):
+            changed = body.replace(assignment,replacement)
+            self.assert_rejected(dict(request,command=request['command'].replace(
+                shlex.quote(body),shlex.quote(changed))))
+
+    def test_equivalent_shell_requoting_and_reframing_are_rejected(self):
+        request = self.request()
+        root = shlex.split(request['command'])[1]
+        for command in (request['command'].replace('cd '+root,'cd "'+root+'"',1),
+                        request['command'].replace(' && ','  && ',1),
+                        '('+request['command']+')',request['command']+'\n',
+                        request['command']+"'",request['command']+'\\'):
+            self.assert_rejected(dict(request,command=command))
+
+    def test_fixed_templates_accept_multiple_synthetic_spec_variants(self):
+        for changes in ({},dict(workspace='/offmenu/data/.offmenu-platform/workspaces/Other_42',
+                                head='7'*40,base='8'*40,control_sha256='9'*64,
+                                owner='other synthetic owner',branch='bugfix/other-synthetic'),
+                        dict(issue='UIF-120',issue_id='00000000-0000-5000-8000-000000000120',
+                             local_source_root='/another/synthetic/source')):
+            request = self.request(**changes)
+            original = copy.deepcopy(request)
+            self.assertIs(dispatcher.validate_request(request),request)
+            self.assertEqual(request,original)
+
+    def test_standalone_deployed_script_needs_no_checkout_imports(self):
+        script = ("import json,runpy,sys; "
+                  "module=runpy.run_path(sys.argv[1]); "
+                  "request=json.load(sys.stdin); "
+                  "assert module['validate_request'](request) is request; "
+                  "assert 'stokowski_operations' not in sys.modules")
+        result = subprocess.run([sys.executable,'-I','-c',script,dispatcher.__file__],
+            input=json.dumps(self.request()),text=True,capture_output=True)
+        self.assertEqual(result.returncode,0,result.stderr)
 
     def test_v3_duplicate_responses_keep_uuid_and_require_reconciliation(self):
         for status in (400,409):
