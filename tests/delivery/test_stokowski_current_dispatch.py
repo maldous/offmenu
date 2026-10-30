@@ -127,7 +127,8 @@ class CurrentDispatchTests(unittest.TestCase):
                    (config.ProjectConfig,'resolved_api_key'),(config.ServiceConfig,'resolved_api_key'),
                    (linear.LinearClient,'fetch_candidate_issues'),(workspace,'run_hook')]
         targets += [(obj,name) for obj in (workspace,native) for name in ('ensure_workspace','remove_workspace')]
-        targets += [(native.Orchestrator,name) for name in ('stop','start','_tick','_safe_transition','_publish_run_report')]
+        targets += [(native.Orchestrator,name) for name in ('stop','start','_tick','_safe_transition','_publish_run_report','_transition','_enter_gate',
+            '_handle_gate_responses','_rebuild_gates_from_linear','_resolve_current_state')]
         targets += [(native,'run_turn')]
         for obj,name in targets:
             self.stack.enter_context(patch.object(obj,name,getattr(obj,name)))
@@ -142,6 +143,170 @@ class CurrentDispatchTests(unittest.TestCase):
 
     def select(self, issue, client=None):
         return asyncio.run(self.current.candidates(client or self.client(issue), [issue]))
+
+    def test_partial_gate_never_closes_parent(self):
+        issue, _ = self.qualify(219)
+        native, _, _ = self.adapted()
+        owner = native.Orchestrator(self.runtime/'workflow.yaml')
+        self.assertEqual(owner._load_workflow(), [])
+        client = self.client(issue)
+        client.update_issue_state = AsyncMock(return_value=True)
+        client.post_comment = AsyncMock()
+        owner._linear = client
+        owner.ledger.record_terminal = unittest.mock.Mock()
+        owner._issue_current_state[issue.id] = 'evidence-pending'
+        asyncio.run(owner._transition(issue, 'approve'))
+        client.update_issue_state.assert_not_awaited()
+        owner.ledger.record_terminal.assert_not_called()
+
+    def test_historical_native_gates_are_never_consumed(self):
+        from stokowski.tracking import make_gate_comment
+        issue, _ = self.qualify(220)
+        native, _, _ = self.adapted()
+        owner = native.Orchestrator(self.runtime/'workflow.yaml')
+        owner._load_workflow()
+        client = self.client(issue)
+        client.fetch_issues_by_states = AsyncMock(return_value=[issue])
+        client.fetch_comments = AsyncMock(return_value=[{'body':make_gate_comment('evidence-pending','waiting')}])
+        client.post_comment = AsyncMock()
+        client.update_issue_state = AsyncMock(return_value=True)
+        owner._linear = client
+        asyncio.run(owner._rebuild_gates_from_linear())
+        asyncio.run(owner._handle_gate_responses())
+        client.post_comment.assert_not_awaited()
+        client.update_issue_state.assert_not_awaited()
+        client.fetch_comments.assert_not_awaited()
+        self.assertEqual(owner._pending_gates, {})
+
+    def bound_gate(self, number=221):
+        from symphony_capacity import digest
+        issue, runtime = self.qualify(number)
+        manifest = json.loads((runtime/'manifest.json').read_text())
+        request = json.loads((runtime/'requests'/(issue.identifier+'.json')).read_text())
+        task = manifest['tasks'][issue.identifier]
+        binding = dict(branch=manifest['branch'], head=manifest['base_revision'],
+            owner=task['owner'], write_roots=task['allowed_paths'], resources=task['resources'],
+            task_sha256=digest(dict(runtime=str(runtime), manifest=manifest, request=request)))
+        lease = runtime_lease_ids(runtime, manifest)[issue.identifier]
+        directory = runtime/'attempts'/issue.identifier
+        self.write(directory/'intent.json', {'binding':binding,'lease':lease})
+        self.write(directory/'dispatch-intent.json', {
+            'entry_sha256':digest(self.entries[-1]), 'owner':self.current.config['owner'],
+            'request_sha256':adapter.file_sha(runtime/'requests'/(issue.identifier+'.json')),
+            'manifest_sha256':adapter.file_sha(runtime/'manifest.json'), 'expected_lease':lease})
+        self.write(directory/'receipt.json', {'issue':issue.identifier,'lease':lease,
+            'binding_sha256':digest(binding),'status':'succeeded','child_tree_gone':True,'accepted_delivery':False})
+        native, _, _ = self.adapted()
+        owner = native.Orchestrator(self.runtime/'workflow.yaml')
+        self.assertEqual(owner._load_workflow(), [])
+        client = self.client(issue)
+        client.update_issue_state = AsyncMock()
+        client.fetch_comments = AsyncMock()
+        client.fetch_issues_by_states = AsyncMock()
+        client.post_comment = AsyncMock()
+        owner._linear = client
+        owner._schedule_retry = unittest.mock.Mock()
+        owner.ledger.record_terminal = unittest.mock.Mock()
+        asyncio.run(owner._enter_gate(issue,'evidence-pending'))
+        return issue, runtime, owner, client
+
+    def test_exact_unit_verdict_is_durable_once_and_rebuild_uses_local_binding(self):
+        issue, runtime, owner, client = self.bound_gate()
+        gate = self.current.state['tasks'][issue.identifier]['unit_gate']
+        owner._pending_gates.clear()
+        asyncio.run(owner._rebuild_gates_from_linear())
+        self.assertEqual(owner._pending_gates, {issue.id:'evidence-pending'})
+        gate['disposition'] = 'approved'
+        self.current.save()
+        asyncio.run(owner._handle_gate_responses())
+        saved = self.current.state_path.read_bytes()
+        asyncio.run(owner._handle_gate_responses())
+        self.assertEqual(self.current.state_path.read_bytes(),saved)
+        reopened = adapter.CurrentWork(self.runtime)
+        self.assertEqual(reopened.state['tasks'][issue.identifier]['unit_gate']['unit_review'],'approved')
+        self.assertFalse(reopened.state['accepted_delivery'])
+        self.assertEqual(self.select(issue),[])
+        client.update_issue_state.assert_not_awaited()
+        client.post_comment.assert_not_awaited()
+        client.fetch_comments.assert_not_awaited()
+        owner.ledger.record_terminal.assert_not_called()
+        owner._schedule_retry.assert_not_called()
+
+    def test_old_or_missing_gate_operation_bindings_never_consume(self):
+        issue, runtime, owner, client = self.bound_gate()
+        task = self.current.state['tasks'][issue.identifier]
+        original = json.loads(json.dumps(task['unit_gate']))
+        for field in original['binding']:
+            with self.subTest(field=field):
+                task['unit_gate'] = json.loads(json.dumps(original))
+                task['unit_gate']['disposition'] = 'approved'
+                task['unit_gate']['binding'][field] = 'old-operation'
+                self.current.save()
+                owner._pending_gates[issue.id] = 'evidence-pending'
+                asyncio.run(owner._handle_gate_responses())
+                self.assertNotIn('handled',task['unit_gate'])
+        task.pop('unit_gate')
+        self.current.save()
+        asyncio.run(owner._handle_gate_responses())
+        self.assertNotIn('unit_gate',task)
+        client.update_issue_state.assert_not_awaited()
+        client.post_comment.assert_not_awaited()
+        client.fetch_comments.assert_not_awaited()
+
+    def test_native_evidence_drift_defers_even_with_matching_local_gate(self):
+        issue, runtime, owner, client = self.bound_gate()
+        gate = self.current.state['tasks'][issue.identifier]['unit_gate']
+        gate['disposition'] = 'approved'
+        self.current.save()
+        directory = runtime/'attempts'/issue.identifier
+        for name in ('intent.json','dispatch-intent.json','receipt.json'):
+            path = directory/name
+            original = path.read_bytes()
+            self.write(path, {'old_operation':True})
+            asyncio.run(owner._handle_gate_responses())
+            self.assertNotIn('handled',gate)
+            path.write_bytes(original)
+        client.update_issue_state.assert_not_awaited()
+
+    def test_rework_records_unit_only_and_cannot_retry_completed_operation(self):
+        issue, runtime, owner, client = self.bound_gate()
+        gate = self.current.state['tasks'][issue.identifier]['unit_gate']
+        gate['disposition'] = 'rework'
+        self.current.save()
+        asyncio.run(owner._handle_gate_responses())
+        asyncio.run(owner._handle_gate_responses())
+        self.assertEqual(gate['unit_review'],'rework')
+        self.assertEqual(self.select(issue),[])
+        owner._schedule_retry.assert_not_called()
+        client.update_issue_state.assert_not_awaited()
+        client.post_comment.assert_not_awaited()
+
+    def test_current_guard_blocks_supplied_terminal_workflow_independently(self):
+        issue, runtime, owner, client = self.bound_gate()
+        owner._states_for(issue)['evidence-pending'].transitions['approve'] = 'accepted'
+        owner._issue_current_state[issue.id] = 'evidence-pending'
+        asyncio.run(owner._transition(issue,'approve'))
+        client.update_issue_state.assert_not_awaited()
+        owner.ledger.record_terminal.assert_not_called()
+
+    def test_finite_native_gate_still_consumes_legacy_comments_and_closes_parent(self):
+        from stokowski.tracking import make_gate_comment
+        issue, _ = self.qualify(222)
+        native, _, _ = self.adapted(current=False)
+        owner = native.Orchestrator(self.runtime/'workflow.yaml')
+        owner._load_workflow()
+        owner._states_for(issue)['evidence-pending'].transitions['approve'] = 'accepted'
+        client = self.client(issue)
+        client.fetch_issues_by_states = AsyncMock(side_effect=[[issue],[]])
+        client.fetch_comments = AsyncMock(return_value=[{'body':make_gate_comment('evidence-pending','waiting')}])
+        client.post_comment = AsyncMock()
+        client.update_issue_state = AsyncMock(return_value=True)
+        owner._linear = client
+        owner.ledger.record_terminal = unittest.mock.Mock()
+        owner.ledger.record_gate = unittest.mock.Mock()
+        asyncio.run(owner._handle_gate_responses())
+        client.update_issue_state.assert_awaited_once_with(issue.id,'Done')
+        owner.ledger.record_terminal.assert_called_once()
 
     def test_native_tick_refreshes_after_completion_and_dependency_boundary(self):
         from stokowski.models import BlockerRef

@@ -208,7 +208,7 @@ class CurrentWork:
         self.state['tasks'].setdefault(issue, {})['defer'] = reason
         self.save()
 
-    def context(self, issue):
+    def context(self, issue, *, review=False):
         self.guard()
         entry = self.entries[issue]
         runtime = self.private(entry['runtime'])
@@ -271,15 +271,53 @@ class CurrentWork:
         if self.stopping or (self.runtime/'cancel.json').exists() or (runtime/'cancel.json').exists():
             raise AdmissionError('current_task_cancelled')
         self.observe(issue)
-        if any(k in self.state['tasks'][issue] for k in ('dispatch-intent.json','intent.json','receipt.json')):
+        if not review and any(k in self.state['tasks'][issue] for k in ('dispatch-intent.json','intent.json','receipt.json')):
             raise AdmissionError('current_retained_effect_requires_reconciliation')
         lease = runtime_lease_ids(runtime, manifest)[issue]
         database = Path(policy['symphony']['pool_path'])/'state.sqlite'
-        if database.exists():
+        if not review and database.exists():
             with sqlite3.connect(database.as_uri()+'?mode=ro', uri=True) as db:
                 if db.execute('SELECT 1 FROM leases WHERE id=?', (lease,)).fetchone():
                     raise AdmissionError('current_retained_lease_requires_reconciliation')
         return runtime, manifest, source
+
+    def gate_binding(self, issue):
+        """Validate native evidence, never infer unit review from parent status.
+
+        unit_gate in current-owner.json is the local pending record. Its binding
+        must be retained unchanged by the owner when setting disposition to
+        approved/rework. No Linear comment or status is a unit disposition.
+        """
+        entry = self.entries.get(issue.identifier)
+        if not entry or issue.id != entry['issue_id']:
+            raise AdmissionError('current_gate_identity')
+        runtime, manifest, _ = self.context(issue.identifier, review=True)
+        task = manifest['tasks'][issue.identifier]
+        request = read_record(runtime/'requests'/(issue.identifier+'.json'))
+        binding = dict(branch=manifest['branch'], head=manifest['base_revision'],
+                       owner=task['owner'], write_roots=task['allowed_paths'],
+                       resources=task['resources'],
+                       task_sha256=digest(dict(runtime=str(runtime), manifest=manifest, request=request)))
+        directory = runtime/'attempts'/issue.identifier
+        intent = read_record(directory/'intent.json')
+        dispatch = read_record(directory/'dispatch-intent.json')
+        receipt = read_record(directory/'receipt.json')
+        lease = runtime_lease_ids(runtime, manifest)[issue.identifier]
+        if (intent.get('binding') != binding or intent.get('lease') != lease
+            or dispatch.get('entry_sha256') != digest(entry)
+            or dispatch.get('request_sha256') != file_sha(runtime/'requests'/(issue.identifier+'.json'))
+            or dispatch.get('manifest_sha256') != file_sha(runtime/'manifest.json')
+            or dispatch.get('expected_lease') != lease
+            or dispatch.get('owner') != self.config['owner']
+            or receipt.get('binding_sha256') != digest(binding)
+            or receipt.get('lease') != lease or receipt.get('issue') != issue.identifier
+            or receipt.get('status') != 'succeeded' or receipt.get('child_tree_gone') is not True
+            or receipt.get('accepted_delivery') is not False):
+            raise AdmissionError('current_gate_native_binding')
+        return dict(project_id=manifest['project_id'], issue_id=issue.id,
+                    admission_sha256=entry['admission_sha256'], operation_sha256=digest(binding),
+                    request_sha256=file_sha(runtime/'requests'/(issue.identifier+'.json')),
+                    native_receipt_sha256=file_sha(directory/'receipt.json'))
 
     async def candidates(self, client, issues):
         self.refresh()
@@ -376,6 +414,82 @@ def install_adapters(runtime, manifest, key, current=None):
             current.refresh()  # Before upstream config reload can skip candidate fetching.
             return await original_tick(owner)
         orchestration.Orchestrator._tick = current_tick
+
+    if current:
+        async def unit_enter_gate(owner, issue, state_name):
+            if state_name != 'evidence-pending':
+                return
+            try:
+                binding = current.gate_binding(issue)
+            except (AdmissionError, OSError, ValueError, KeyError):
+                return  # Missing evidence is a hold, never historical recovery.
+            task = current.state['tasks'][issue.identifier]
+            task.setdefault('unit_gate', {'binding':binding, 'disposition':'waiting'})
+            if task['unit_gate'].get('binding') != binding:
+                return
+            current.save()
+            owner._pending_gates[issue.id] = state_name
+            owner._issue_current_state[issue.id] = state_name
+            owner.claimed.discard(issue.id)
+
+        async def unit_gate_responses(owner):
+            current.refresh()
+            # Deliberately do not call the project-wide native status/comment
+            # recovery path: those markers have no operation/admission binding.
+            for identifier, entry in current.entries.items():
+                from stokowski.models import Issue
+                issue = Issue(id=entry['issue_id'], identifier=identifier, title='', state='In Review')
+                task = current.state['tasks'].get(identifier, {})
+                gate = task.get('unit_gate', {})
+                if gate.get('handled') or gate.get('disposition') not in ('approved','rework'):
+                    continue
+                try:
+                    binding = current.gate_binding(issue)
+                except (AdmissionError, OSError, ValueError, KeyError):
+                    continue
+                if gate.get('binding') != binding:
+                    continue
+                # Persist the unit verdict before clearing transient tracking.
+                # Rework requires fresh owner admission, never a coding retry.
+                gate.update(handled=True, unit_review=gate['disposition'], accepted_delivery=False)
+                current.save()
+                owner._pending_gates.pop(issue.id, None)
+                owner._issue_current_state.pop(issue.id, None)
+                owner.claimed.discard(issue.id)
+
+        async def unit_rebuild(owner):
+            current.refresh()
+            # Recovery is local and exact-bound; no Linear historical fallback.
+            for identifier, entry in current.entries.items():
+                from stokowski.models import Issue
+                issue = Issue(id=entry['issue_id'], identifier=identifier, title='', state='In Review')
+                gate = current.state['tasks'].get(identifier, {}).get('unit_gate', {})
+                if not gate or gate.get('handled'):
+                    continue
+                try:
+                    if gate.get('binding') != current.gate_binding(issue):
+                        continue
+                except (AdmissionError, OSError, ValueError, KeyError):
+                    continue
+                owner._pending_gates[issue.id] = 'evidence-pending'
+                owner._issue_current_state[issue.id] = 'evidence-pending'
+
+        async def unit_resolve(owner, issue):
+            # Native comments cannot select a current unit's workflow or gate.
+            current.context(issue.identifier)
+            return 'implement', 1
+
+        async def unit_transition(owner, issue, transition_name):
+            # Independent guard: even a supplied terminal workflow cannot close
+            # a parent. Native coding completion only creates a pending unit gate.
+            if transition_name == 'complete':
+                await unit_enter_gate(owner, issue, 'evidence-pending')
+
+        orchestration.Orchestrator._enter_gate = unit_enter_gate
+        orchestration.Orchestrator._transition = unit_transition
+        orchestration.Orchestrator._handle_gate_responses = unit_gate_responses
+        orchestration.Orchestrator._rebuild_gates_from_linear = unit_rebuild
+        orchestration.Orchestrator._resolve_current_state = unit_resolve
 
     original_start = orchestration.Orchestrator.start
     original_transition = orchestration.Orchestrator._safe_transition

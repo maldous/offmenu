@@ -61,6 +61,12 @@ def main():
             'accepted':{'type':'terminal','linear_state':'terminal'}},
         'server':{'host':'127.0.0.1'}
     }
+    if args.current:
+        # A qualified unit is only part of its parent outcome. Parent acceptance
+        # remains with the existing integration/full-parent contract.
+        workflow['states']['evidence-pending']['transitions'] = {'approve':'evidence-pending'}
+        # The pinned schema requires a terminal definition; it is unreachable
+        # in current mode, and the adapter independently blocks terminal effects.
     # JSON is a YAML subset, avoiding an unpinned dependency in this preparer.
     (runtime/'workflow.yaml').write_text(json.dumps(workflow,indent=2)+'\n')
     if args.current:
