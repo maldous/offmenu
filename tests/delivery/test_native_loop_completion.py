@@ -123,6 +123,24 @@ class NativeLoopCompletionTests(unittest.TestCase):
         refresh.assert_not_called()
         self.assertEqual(f.current.state_path.read_bytes(), before)
 
+    def test_normal_owner_qualification_can_finish_within_transport_budget(self):
+        f = self.fixture()
+        native = f.native_harness_fixture()
+        actual_wait = asyncio.wait_for
+        async def scaled_wait(awaitable, timeout):
+            return await actual_wait(awaitable, timeout=timeout / 100)
+        async def qualification(*args, **kwargs):
+            # Scale only elapsed time; keep the real consumer, original unit,
+            # authorization, single effect and ephemeral refill checks.
+            await asyncio.sleep(0.2)
+            return native.factory(*args, **kwargs)
+        with patch.object(adapter.asyncio, 'wait_for', new=scaled_wait):
+            asyncio.run(f.current.continue_native_harness(qualification))
+        result = f.current.state['tasks'][native.issue.identifier]['native_harness']
+        self.assertEqual(result['projection']['effect']['status'], 'verified')
+        self.assertEqual(native.step.call_count, 1)
+        self.assertIsNone(f.current._native_harness_refill)
+
 
 if __name__ == '__main__':
     unittest.main()

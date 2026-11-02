@@ -2638,7 +2638,9 @@ class CurrentWork:
                     integration_acceptance=acceptance, prepare_unit=preparation)
                 result = await module.consume_boundary(self, issue, binding=binding, adapters=trusted)
                 return result, authorize
-            result, authorize = await asyncio.wait_for(consume(), timeout=10)
+            # The fixed publisher transport has its own 25-second bound. Leave
+            # room for the original owner proofs before entering that transport.
+            result, authorize = await asyncio.wait_for(consume(), timeout=60)
             state.update(status=result['status'], projection=result)
             effect = result.get('effect', {})
             if (result.get('operation_id') == binding.operation_id
