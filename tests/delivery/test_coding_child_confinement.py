@@ -192,8 +192,8 @@ class GuardContracts(unittest.TestCase):
     def tearDownClass(cls):
         cls.temporary.cleanup()
 
-    def evaluate(self, nr, family=0, arch=0xc000003e):
-        data = struct.pack('<iIQQQQQQQ',nr,arch,0,family,0,0,0,0,0)
+    def evaluate(self, nr, family=0, arch=0xc000003e, kind=0, protocol=0):
+        data = struct.pack('<iIQQQQQQQ',nr,arch,0,family,kind,protocol,0,0,0)
         pc = 0
         a = 0
         while True:
@@ -207,6 +207,8 @@ class GuardContracts(unittest.TestCase):
                 pc += jt if a >= k else jf
             elif code == 0x45:
                 pc += jt if a & k else jf
+            elif code == 0x54:
+                a &= k
             elif code == 0x06:
                 return k
             else:
@@ -234,6 +236,12 @@ class GuardContracts(unittest.TestCase):
             self.assertEqual(self.evaluate(41,family), 0x50001)
         for family in (socket.AF_INET, socket.AF_INET6):
             self.assertEqual(self.evaluate(41,family), 0x7fff0000)
+        for flags in (0,socket.SOCK_CLOEXEC,socket.SOCK_NONBLOCK,socket.SOCK_CLOEXEC|socket.SOCK_NONBLOCK):
+            self.assertEqual(self.evaluate(53,socket.AF_UNIX,kind=socket.SOCK_STREAM|flags),0x7fff0000)
+        for kind in (socket.SOCK_DGRAM,socket.SOCK_SEQPACKET,socket.SOCK_STREAM|0x100):
+            self.assertEqual(self.evaluate(53,socket.AF_UNIX,kind=kind),0x50001)
+        self.assertEqual(self.evaluate(53,socket.AF_INET,kind=socket.SOCK_STREAM),0x50001)
+        self.assertEqual(self.evaluate(53,socket.AF_UNIX,kind=socket.SOCK_STREAM,protocol=1),0x50001)
         self.assertEqual(self.evaluate(42), 0x7fff0000)
 
     def test_production_guard_rejects_current_bad_context_before_mutation(self):

@@ -419,15 +419,15 @@ def base_review_lease(runtime, issue, policy):
 def review_directory(runtime, issue, policy, lease):
     name='review-'+issue
     if lease!=base_review_lease(runtime,issue,policy):
-        name+='-prelaunch-'+lease[-12:]
+        name+=('-startup-' if lease.startswith('review-startup-') else '-prelaunch-')+lease[-12:]
     return Path(runtime)/'attempts'/name
 
 
 def review_attempt(runtime, issue, request, policy, binding, *, current=None):
-    """One deterministic successor for a proven terminal no-child refusal.
+    """Finite typed recovery: one no-child, then one exact startup failure.
 
-    The original Pool row/receipt never changes. A successor is never derived
-    from an uncertain launch, an actual provider child, or another successor.
+    Failed/unknown leases are never reused. A startup successor is terminal:
+    its own outcome cannot produce another ID or imply no provider activity.
     """
     base=base_review_lease(runtime,issue,policy)
     directory=review_directory(runtime,issue,policy,base)
@@ -438,7 +438,13 @@ def review_attempt(runtime, issue, request, policy, binding, *, current=None):
     if current is None:
         raise AdmissionError('native_review_prelaunch_owner')
     pending=current.state['tasks'][issue].get('native_review',{})
-    previous=pending.get('previous_attempt')
+    earlier=pending.get('earlier_attempts',[])
+    if not isinstance(earlier,list) or len(earlier)>1:
+        raise AdmissionError('native_review_predecessor_chain')
+    history=earlier+([pending['previous_attempt']] if pending.get('previous_attempt') else [])
+    if any(not isinstance(item,dict) for item in history):
+        raise AdmissionError('native_review_predecessor_chain')
+    previous=next((item for item in history if item.get('lease')==base),None)
     if previous is not None and previous.get('receipt')!=ref:
         raise AdmissionError('native_review_prelaunch_predecessor_changed')
     result=pinned_record(ref)
@@ -473,7 +479,95 @@ def review_attempt(runtime, issue, request, policy, binding, *, current=None):
         pinned_review_provider(runtime,issue,request,policy,base,result['provider_proof'])
     successor='review-'+digest(dict(kind='terminal-prelaunch-successor-v1',base_lease=base,
                                    predecessor=ref,request_sha256=digest(request)))
-    return successor,review_directory(runtime,issue,policy,successor),ref
+    selected=review_directory(runtime,issue,policy,successor)
+    if any(item.get('lease') not in (base,successor) for item in history):
+        raise AdmissionError('native_review_predecessor_chain')
+    if pending.get('lease',base)!=base and previous is None:
+        raise AdmissionError('native_review_predecessor_chain')
+    path=selected/'receipt.json'
+    if not path.exists():
+        if pending.get('lease','').startswith('review-startup-'):
+            raise AdmissionError('native_review_startup_predecessor_changed')
+        return successor,selected,ref
+    startup_ref=dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    previous_startup=next((item for item in history if item.get('lease')==successor),None)
+    if previous_startup is not None and previous_startup.get('receipt')!=startup_ref:
+        raise AdmissionError('native_review_startup_predecessor_changed')
+    result=pinned_record(startup_ref)
+    # supervise historically omits child_started on real launches. An exit
+    # status plus the exact native panic distinguishes this from no-child.
+    if not (result.get('status')=='failed' and result.get('child_tree_gone') is True
+            and result.get('child_started',True) is True and result.get('exit_code')==101):
+        return successor,selected,ref
+    logs=review_startup_logs(selected)
+    if logs is None:
+        if previous_startup is not None:
+            raise AdmissionError('native_review_startup_predecessor_changed')
+        return successor,selected,ref
+    intent=json.loads((selected/'intent.json').read_text())
+    if (result.get('origin')!=REVIEW_ORIGIN or result.get('lease')!=successor
+        or result.get('issue')!=issue or result.get('request')!=request
+        or result.get('parent_binding')!=binding or result.get('binding_sha256')!=digest(binding)
+        or result.get('policy_sha256')!=digest(policy) or result.get('source_before')!=binding['source_sha256']
+        or result.get('predecessor')!=ref or result.get('session_id') or result.get('turn_completed')
+        or result.get('artifact') or result.get('artifact_sha256') or result.get('events_sha256')
+        or result.get('error_type')!='FileNotFoundError' or result.get('launch_classification')
+        or result.get('provider_route')!='codex-chatgpt' or result.get('requested_model')!=MODEL
+        or result.get('accepted_delivery') is not False or (selected/'final-message.txt').exists()
+        or any(intent.get(k)!=v for k,v in dict(lease=successor,binding=binding,request=request).items())
+        or intent.get('phase')!='spawn-pending' or not isinstance(intent.get('history'),list)
+        or intent['history'][-3:]!=[{'phase':'admission-pending'},{'phase':'admitted'},{'phase':'spawn-pending'}]
+        or (intent['history'][:-3] and not review_capacity_history(intent['history'][:-3]))):
+        raise AdmissionError('native_review_startup_predecessor')
+    with sqlite3.connect(database.as_uri()+'?mode=ro',uri=True) as db:
+        row=db.execute('SELECT binding,fingerprint,status,outcome FROM leases WHERE id=?',(successor,)).fetchone()
+    if (row is None or json.loads(row[0])!=binding or row[1]!=digest(binding)
+        or row[2:]!=('failed','failed')):
+        raise AdmissionError('native_review_startup_pool')
+    pinned_review_provider(runtime,issue,request,policy,successor,result.get('provider_proof'))
+    if previous_startup is not None and previous_startup.get('startup_logs')!=logs:
+        raise AdmissionError('native_review_startup_predecessor_changed')
+    final='review-startup-'+digest(dict(kind='terminal-native-startup-successor-v1',
+        base_lease=base,prelaunch_lease=successor,predecessor=startup_ref,logs=logs,
+        request_sha256=digest(request)))
+    if pending.get('lease',base) not in (successor,final):
+        raise AdmissionError('native_review_predecessor_chain')
+    if pending.get('lease')==final and (previous_startup is None or len(history)!=2):
+        raise AdmissionError('native_review_predecessor_chain')
+    return final,review_directory(runtime,issue,policy,final),startup_ref
+
+
+def review_startup_logs(directory):
+    """Bounded canonical logs for the specific Tokio signal-pair EPERM panic."""
+    import stat
+    directory=Path(directory)
+    metadata=directory.lstat()
+    if (directory.resolve()!=directory or not stat.S_ISDIR(metadata.st_mode)
+        or metadata.st_uid!=os.getuid() or stat.S_IMODE(metadata.st_mode)!=0o700):
+        return None
+    refs={}
+    raw={}
+    for name,limit in (('stdout.jsonl',0),('stderr.log',4096)):
+        path=Path(directory)/name
+        try:
+            with path.open('rb') as stream:
+                before=os.fstat(stream.fileno())
+                if (path.is_symlink() or path.resolve()!=path or not stat.S_ISREG(before.st_mode)
+                    or before.st_uid!=os.getuid() or before.st_mode&0o002 or before.st_size>limit):
+                    return None
+                value=stream.read(limit+1)
+                after=os.fstat(stream.fileno())
+                if (before.st_dev,before.st_ino,before.st_size,before.st_mtime_ns)!=(
+                        after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):
+                    return None
+        except OSError:
+            return None
+        raw[name]=value
+        refs[name]=dict(path=str(path),sha256=hashlib.sha256(value).hexdigest())
+    panic=(rb"\nthread 'codex-main' \([0-9]+\) panicked at /[^\n]{1,1024}/tokio-[0-9.]+/src/signal/unix.rs:[0-9]+:[0-9]+:\n"
+        rb'failed to create UnixStream: Os \{ code: 1, kind: PermissionDenied, message: "Operation not permitted" \}\n'
+        rb'note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n')
+    return refs if raw['stdout.jsonl']==b'' and re.fullmatch(panic,raw['stderr.log']) else None
 
 
 # Only refusals emitted by the actual Pool capacity checks are reconsiderable.
@@ -629,8 +723,9 @@ def execute_review(runtime, issue, request):
     policy, binding, lease = review_contract(runtime, issue, request)
     predecessor_ref = None
     if lease!=base_review_lease(runtime,issue,policy):
-        predecessor_path=review_directory(runtime,issue,policy,base_review_lease(runtime,issue,policy))/'receipt.json'
-        predecessor_ref=dict(path=str(predecessor_path),sha256=hashlib.sha256(predecessor_path.read_bytes()).hexdigest())
+        from stokowski_adapter import CurrentWork
+        predecessor_ref=review_attempt(runtime,issue,request,policy,binding,
+            current=CurrentWork(Path(policy['current_runtime']),read_only=True))[2]
     directory = review_directory(runtime,issue,policy,lease)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (directory/'worker.lock').open('a') as lock:
@@ -749,8 +844,10 @@ def qualify_review(runtime, issue, request):
     directory = review_directory(runtime,issue,policy,lease)
     result = json.loads((directory/'receipt.json').read_text())
     if lease!=base_review_lease(runtime,issue,policy):
-        predecessor_path=review_directory(runtime,issue,policy,base_review_lease(runtime,issue,policy))/'receipt.json'
-        if result.get('predecessor')!=dict(path=str(predecessor_path),sha256=hashlib.sha256(predecessor_path.read_bytes()).hexdigest()):
+        from stokowski_adapter import CurrentWork
+        predecessor=review_attempt(Path(runtime),issue,request,policy,binding,
+            current=CurrentWork(Path(policy['current_runtime']),read_only=True))[2]
+        if result.get('predecessor')!=predecessor:
             raise AdmissionError('native_review_prelaunch_predecessor_changed')
     if result.get('provider_proof') is not None:
         _, provider_ref = review_provider_selection(Path(runtime),issue,request,policy,lease,launching=False)

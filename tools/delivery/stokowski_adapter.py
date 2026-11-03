@@ -3087,14 +3087,18 @@ class CurrentWork:
                 and pending.get('lease',base_lease)!=review_lease):
                 _,_,predecessor = worker.review_attempt(runtime,issue,request,policy,review_binding,current=self)
                 proof = worker.review_precontract_absence(runtime,issue,request)
-                previous = dict(lease=base_lease,receipt=predecessor,identity=identity,
+                previous = dict(lease=pending.get('lease',base_lease),receipt=predecessor,identity=identity,
                     request=request,status=pending.get('status'),hold=pending.get('hold'),
                     provider_proof=pending.get('provider_proof'),
                     precontract_recovery=pending.get('precontract_recovery'))
+                if review_lease.startswith('review-startup-'):
+                    previous['startup_logs']=worker.review_startup_logs(Path(predecessor['path']).parent)
+                    pending['earlier_attempts']=[pending['previous_attempt']]
                 pending.update(lease=review_lease,previous_attempt=previous)
                 pending.pop('provider_proof',None)
                 pending['precontract_recovery'] = dict(phase='prepared',
-                    prior_status=previous['status'],prior_hold='terminal-prelaunch-successor',
+                    prior_status=previous['status'],prior_hold=('terminal-native-startup-successor'
+                        if review_lease.startswith('review-startup-') else 'terminal-prelaunch-successor'),
                     identity=identity,request=request,unit=unit,
                     control_revision=self.config['source_head'],proof=proof,predecessor=predecessor)
                 self.save()
