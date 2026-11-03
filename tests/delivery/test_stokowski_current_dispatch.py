@@ -1879,6 +1879,91 @@ class CurrentDispatchTests(unittest.TestCase):
     def test_native_review_actual_phase_worker_qualifier_and_unit_gate(self):
         self.fixed_gateway_process_fixture(staged=True,native_review=True)
 
+    def test_pending_native_review_releases_tick_and_adopts_original_child_once(self):
+        import stokowski_worker as worker
+        import stokowski_unit_review as review
+        import coding_child_launch as confinement
+        issue,runtime = self.qualify(929)
+        identifier = issue.identifier
+        self.current.config['native_review_policies'] = {identifier:{'fixture':'qualified separately'}}
+        directory = runtime/'attempts'/('review-'+identifier)
+        directory.mkdir()
+        root = self.temp/'review-source';root.mkdir()
+        policy = dict(source={'root':str(root)},timeout_seconds=30)
+        request = dict(policy=dict(path=str(self.temp/'policy.json'),sha256='a'*64))
+        unit = {'fixture':'original unit'}
+        child = SimpleNamespace(returncode=None,pid=929)
+        exited = asyncio.Event()
+        async def wait():
+            await exited.wait()
+            return child.returncode
+        def terminate():
+            child.returncode=-15;exited.set()
+        child.wait=AsyncMock(side_effect=wait)
+        child.terminate=unittest.mock.Mock(side_effect=terminate)
+        child.kill=unittest.mock.Mock(side_effect=terminate)
+        packet={'fixture':'qualified original receipt'}
+        admission=[]
+        async def scenario():
+            lock=asyncio.Lock()
+            async def poll_then_admit():
+                async with lock:
+                    await self.current.continue_native_review(identifier)
+                async with lock:
+                    admission.append('unrelated admission')
+            # A pending review must release the same lock used by admission.
+            await asyncio.wait_for(poll_then_admit(),timeout=0.1)
+            self.assertEqual(admission,['unrelated admission'])
+            spawn.assert_awaited_once()
+            self.assertFalse((directory/'receipt.json').exists())
+            original=dict(self.current.state['tasks'][identifier]['native_review'])
+            await self.current.continue_native_review(identifier)
+            spawn.assert_awaited_once()
+            self.assertEqual(self.current.state['tasks'][identifier]['native_review']['identity'],original['identity'])
+            self.write(directory/'receipt.json',{'fixture':'original terminal bytes'})
+            raw=(directory/'receipt.json').read_bytes()
+            child.returncode=0;exited.set()
+            await self.current.continue_native_review(identifier)
+            spawn.assert_awaited_once()
+            child.wait.assert_awaited_once()
+            qualified.assert_called_once_with(self.current,identifier)
+            consumed.assert_called_once()
+            self.assertEqual(self.current.state['tasks'][identifier]['native_review']['status'],'qualified')
+            self.assertEqual((directory/'receipt.json').read_bytes(),raw)
+            self.assertEqual(adapter.read_record(self.current.unit_review_path(identifier)),packet)
+            # The owner's stop hook drains retained handles through this same
+            # method; it must not requalify, relaunch or consume a new review.
+            stopped = SimpleNamespace(returncode=None)
+            stopped.terminate=unittest.mock.Mock(side_effect=lambda:setattr(stopped,'returncode',-15))
+            stopped.kill=unittest.mock.Mock()
+            stopped.wait=AsyncMock(return_value=-15)
+            stopping_issue='UIF-930'
+            retained=dict(identity='retained-stopping-identity',lease='retained-stopping-lease',status='running')
+            self.current.state['tasks'][stopping_issue]={'native_review':dict(retained)}
+            self.current._native_review_children[stopping_issue]=dict(process=stopped,runtime=runtime,
+                deadline=time.monotonic()+60,identity=retained['identity'],lease=retained['lease'])
+            self.current.stopping=True
+            await self.current.continue_native_review(stopping_issue)
+            stopped.terminate.assert_called_once()
+            stopped.wait.assert_awaited_once()
+            self.assertNotIn(stopping_issue,self.current._native_review_children)
+            self.assertEqual(self.current.state['tasks'][stopping_issue]['native_review'],
+                             dict(retained,status='uncertain'))
+            spawn.assert_awaited_once();qualified.assert_called_once();consumed.assert_called_once()
+        with patch.object(self.current,'prepare_native_review_rework'), \
+             patch.object(self.current,'native_review_context',return_value=(runtime,request,unit)), \
+             patch.object(worker,'review_contract',return_value=(policy,{},'review-fixture')), \
+             patch.object(worker,'review_directory',return_value=directory), \
+             patch.object(worker,'base_review_lease',return_value='review-fixture'), \
+             patch.object(worker,'confirmed_review_refusal',return_value=False), \
+             patch.object(worker,'pinned_record',return_value=policy), \
+             patch.object(confinement,'qualified_native_source'), \
+             patch.object(self.current,'_refresh_native_review_provider',return_value={'fixture':'no provider call'}), \
+             patch.object(adapter.asyncio,'create_subprocess_exec',return_value=child) as spawn, \
+             patch.object(review,'qualify_native_review',return_value=packet) as qualified, \
+             patch.object(self.current,'_consume_unit_reviews') as consumed:
+            asyncio.run(scenario())
+
     def test_normal_coding_terminal_validation_native_review(self):
         self.fixed_gateway_process_fixture(staged='normal',native_review=True)
 

@@ -3268,7 +3268,45 @@ class CurrentWork:
         """One owned finite child; durable same-ID recovery never resubmits."""
         import stokowski_worker as worker
         task = self.state['tasks'][issue]
+        if not hasattr(self,'_native_review_children'):
+            self._native_review_children = {}
+        children = self._native_review_children
+        async def stop_owned(child):
+            proc = child['process']
+            if proc.returncode is None:
+                proc.terminate()
+                try:
+                    await asyncio.wait_for(asyncio.shield(proc.wait()),timeout=5)
+                except asyncio.TimeoutError:
+                    proc.kill()
+                    await asyncio.wait_for(asyncio.shield(proc.wait()),timeout=5)
+            else:
+                await proc.wait()
+            # Unknown cleanup retains this owned handle and durable intent.
+            if proc.returncode is not None:
+                children.pop(issue,None)
         try:
+            child = children.get(issue)
+            if child is not None:
+                cancelled = (self.stopping or (self.runtime/'cancel.json').exists()
+                             or (child['runtime']/'cancel.json').exists())
+                expired = time.monotonic() >= child['deadline']
+                if cancelled or expired:
+                    task['native_review']['status'] = 'uncertain'
+                    self.save()
+                    await stop_owned(child)
+                    if expired and not cancelled:
+                        raise asyncio.TimeoutError()
+                    return
+                if (task.get('native_review',{}).get('identity') != child['identity']
+                    or task['native_review'].get('lease') != child['lease']):
+                    raise AdmissionError('native_review_intent_rebind')
+                if child['process'].returncode is None:
+                    return  # Release the shared admission tick; worker owns its lease.
+                await child['process'].wait()
+                children.pop(issue,None)
+            elif self.stopping:
+                return
             self.prepare_native_review_rework(issue)
             if (issue not in self.config.get('native_review_policies', {})
                 and not task.get('native_review',{}).get('owner_rework')):
@@ -3360,24 +3398,26 @@ class CurrentWork:
                 self.save()  # Before actual subprocess or Pool effect.
                 proc = None
                 try:
+                    timeout = min(600,worker.pinned_record(request['policy'])['timeout_seconds']+30)
                     proc = await asyncio.create_subprocess_exec(sys.executable,
                         str(Path(__file__).with_name('stokowski_worker.py')),
                         '--runtime',str(runtime),'--issue',issue,'--native-review-policy',request['policy']['path'],
                         '--native-review-policy-sha256',request['policy']['sha256'],
                         stdout=asyncio.subprocess.DEVNULL,stderr=asyncio.subprocess.DEVNULL,
                         env=worker.child_environment(os.environ))
-                    timeout = min(600,worker.pinned_record(request['policy'])['timeout_seconds']+30)
-                    await asyncio.wait_for(proc.wait(),timeout=timeout)
+                    children[issue] = dict(process=proc,runtime=runtime,identity=identity,
+                        lease=review_lease,deadline=time.monotonic()+timeout)
+                    if proc.returncode is None:
+                        task['native_review']['status'] = 'running'
+                        self.save()
+                        return
+                    await proc.wait()
+                    children.pop(issue,None)
                 except (asyncio.CancelledError,asyncio.TimeoutError):
                     task['native_review']['status'] = 'uncertain'
                     self.save()
-                    if proc is not None and proc.returncode is None:
-                        proc.terminate()
-                        try:
-                            await asyncio.wait_for(asyncio.shield(proc.wait()),timeout=5)
-                        except asyncio.TimeoutError:
-                            proc.kill()
-                            await asyncio.wait_for(asyncio.shield(proc.wait()),timeout=5)
+                    if proc is not None:
+                        await stop_owned(dict(process=proc))
                     raise
             # A retained launch without a receipt is an actionable same-owner hold.
             if not (directory/'receipt.json').is_file():
@@ -3401,6 +3441,10 @@ class CurrentWork:
             task['native_review']['status'] = 'qualified'
             self._consume_unit_reviews()
         except asyncio.CancelledError:
+            task.setdefault('native_review',{})['status'] = 'uncertain'
+            self.save()
+            if issue in children:
+                await stop_owned(children[issue])
             raise
         except Exception as error:
             task.setdefault('native_review', {})['status'] = 'held'
