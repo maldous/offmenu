@@ -3007,61 +3007,60 @@ class CurrentWork:
         return runtime, request, unit
 
     def _refresh_native_review_provider(self, runtime, issue, request):
-        """Refresh provider availability for an authorized, unadmitted review."""
+        """Select immutable review availability without changing coding proof."""
         import stokowski_worker as worker
         policy, _, lease = worker.review_contract(runtime,issue,request)
         capacity = read_record(runtime/'capacity-policy.json')
-        path = runtime/'provider-proof.json'
-        before = path.read_bytes()
-        proof = json.loads(before)
-        checked = proof.get('checked_at')
         ttl = capacity['symphony']['provider_proof_ttl_seconds']
-        if (proof.get('route') == 'codex-chatgpt' and proof.get('available') is True
-            and type(checked) in (int,float) and math.isfinite(checked)
-            and time.time()-ttl <= checked <= time.time()+5):
-            return
-        admission = read_record(runtime/'current-admission.json')
-        if str(path) in admission['inputs'] or path.with_suffix('.pending').exists():
-            raise AdmissionError('native_review_immutable_or_pending_proof')
+        pending = self.state['tasks'][issue].get('native_review',{})
+        ref = pending.get('provider_proof')
+        proof = (worker.pinned_review_provider(runtime,issue,request,policy,lease,ref)
+                 if ref is not None else read_record(runtime/'provider-proof.json'))
+        def fresh(value):
+            checked = value.get('checked_at')
+            return (value.get('route') == 'codex-chatgpt' and value.get('available') is True
+                and type(checked) in (int,float) and math.isfinite(checked)
+                and time.time()-ttl <= checked <= time.time()+5
+                and type(value.get('session_ceiling')) is int
+                and 1 <= value['session_ceiling'] <= capacity['symphony']['provider_session_ceiling'])
         database = Path(capacity['symphony']['pool_path'])/'state.sqlite'
         with sqlite3.connect(database.as_uri()+'?mode=ro', uri=True) as db:
             if db.execute('SELECT 1 FROM leases WHERE id=?',(lease,)).fetchone():
                 raise AdmissionError('native_review_retained_lease')
-        module = SOURCE/'tools/delivery/symphony_launch.py'
-        import symphony_launch
-        if (self.config['source_sha256'].get('tools/delivery/symphony_launch.py') != file_sha(module)
-            or Path(symphony_launch.__file__).resolve() != module.resolve()):
-            raise AdmissionError('native_review_provider_source_pin')
-        fresh = symphony_launch.provider_proof(policy['model'],capacity['symphony']['provider_session_ceiling'])
-        now = time.time()
-        if (fresh.get('route') != 'codex-chatgpt' or fresh.get('available') is not True
-            or fresh.get('requested_model') != policy['model']
-            or type(fresh.get('checked_at')) not in (int,float)
-            or not math.isfinite(fresh['checked_at']) or not now-ttl <= fresh['checked_at'] <= now+5
-            or type(fresh.get('session_ceiling')) is not int
-            or not 1 <= fresh['session_ceiling'] <= capacity['symphony']['provider_session_ceiling']):
-            raise AdmissionError('provider_unavailable_or_stale')
+        if not fresh(proof):
+            module = SOURCE/'tools/delivery/symphony_launch.py'
+            import symphony_launch
+            if (self.config['source_sha256'].get('tools/delivery/symphony_launch.py') != file_sha(module)
+                or Path(symphony_launch.__file__).resolve() != module.resolve()):
+                raise AdmissionError('native_review_provider_source_pin')
+            proof = symphony_launch.provider_proof(policy['model'],capacity['symphony']['provider_session_ceiling'])
+            if not fresh(proof) or proof.get('requested_model') != policy['model']:
+                raise AdmissionError('provider_unavailable_or_stale')
         self.guard()
         worker.review_contract(runtime,issue,request)
-        if (self.stopping or (self.runtime/'cancel.json').exists() or (runtime/'cancel.json').exists()
-            or path.read_bytes() != before):
-            raise AdmissionError('native_review_proof_changed_or_cancelled')
-        history = runtime/'provider-proof-history'
-        if history.is_symlink():
-            raise AdmissionError('native_review_proof_history')
-        history.mkdir(mode=0o700,exist_ok=True)
-        archived = history/(hashlib.sha256(before).hexdigest()+'.json')
-        if archived.exists():
-            if archived.is_symlink() or archived.read_bytes() != before:
-                raise AdmissionError('native_review_proof_history')
+        if self.stopping or (self.runtime/'cancel.json').exists() or (runtime/'cancel.json').exists():
+            raise AdmissionError('native_review_cancelled')
+        selected = dict(schema='native-review-provider-proof-v1',runtime=str(runtime),issue=issue,
+            lease=lease,request_sha256=digest(request),policy_sha256=digest(policy),proof=proof)
+        raw = (json.dumps(selected,sort_keys=True,indent=2)+'\n').encode()
+        sha = hashlib.sha256(raw).hexdigest()
+        directory = runtime/'native-review-provider-proofs'
+        if directory.is_symlink():
+            raise AdmissionError('native_review_provider_custody')
+        directory.mkdir(mode=0o700,exist_ok=True)
+        self.private(str(directory))
+        path = directory/(sha+'.json')
+        if path.exists():
+            if path.is_symlink() or path.read_bytes() != raw:
+                raise AdmissionError('native_review_provider_custody')
         else:
-            with archived.open('xb') as stream:
+            with path.open('xb') as stream:
                 os.fchmod(stream.fileno(),0o600)
-                stream.write(before);stream.flush();os.fsync(stream.fileno())
-        directory = os.open(history,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
-        try: os.fsync(directory)
-        finally: os.close(directory)
-        checkpoint(path,fresh)
+                stream.write(raw);stream.flush();os.fsync(stream.fileno())
+        descriptor = os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try: os.fsync(descriptor)
+        finally: os.close(descriptor)
+        return dict(path=str(path),sha256=sha)
 
     async def continue_native_review(self, issue):
         """One owned finite child; durable same-ID recovery never resubmits."""
@@ -3081,24 +3080,42 @@ class CurrentWork:
             retry_refusal = (pending is not None and pending.get('status') == 'deferred'
                              and worker.confirmed_review_refusal(runtime,issue,request))
             precontract_recovery = False
+            prepared = pending.get('precontract_recovery') if pending is not None else None
             if (pending is not None
-                and pending.get('status') == 'held'
-                and pending.get('hold') == 'native_review_launch_unknown: reconcile retained intent; no retry'
-                and 'precontract_recovery' not in pending):
+                and ((pending.get('status') == 'held'
+                      and pending.get('hold') == 'native_review_launch_unknown: reconcile retained intent; no retry'
+                      and prepared is None)
+                     or (isinstance(prepared,dict) and prepared.get('phase') == 'prepared'))):
                 if pending.get('request') != request:
                     raise AdmissionError('native_review_intent_rebind')
+                if prepared is not None and any(prepared.get(k) != v for k,v in
+                        dict(identity=identity,request=request,unit=unit,
+                             control_revision=self.config['source_head']).items()):
+                    raise AdmissionError('native_review_reconciliation_rebind')
                 proof = worker.review_precontract_absence(runtime,issue,request)
-                pending['precontract_recovery'] = dict(
+                prepared = prepared or dict(phase='prepared',
                     prior_status=pending['status'], prior_hold=pending['hold'],
                     identity=identity, request=request, unit=unit,
                     control_revision=self.config['source_head'], proof=proof)
-                # Preserve the original unknown observation, then admit only
-                # the same review identity/lease through the normal worker.
+                prepared['latest_preflight_proof'] = proof
+                pending['precontract_recovery'] = prepared
+                # A prepared observation does not spend the one recovery launch.
                 self.save()
                 precontract_recovery = True
             if pending is None or retry_refusal or precontract_recovery:
-                self._refresh_native_review_provider(runtime,issue,request)
-                task.setdefault('native_review', {}).update(identity=identity,status='launch-intent',request=request)
+                try:
+                    provider_ref = self._refresh_native_review_provider(runtime,issue,request)
+                except Exception as error:
+                    if retry_refusal:
+                        pending.update(status='deferred',hold=type(error).__name__)
+                        self.save()
+                        return
+                    raise
+                if precontract_recovery:
+                    prepared['launch_proof'] = worker.review_precontract_absence(runtime,issue,request)
+                    prepared['phase'] = 'launch-intent'
+                task.setdefault('native_review', {}).update(identity=identity,status='launch-intent',
+                    request=request,provider_proof=provider_ref)
                 self.save()  # Before actual subprocess or Pool effect.
                 proc = None
                 try:

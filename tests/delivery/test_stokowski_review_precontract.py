@@ -6,6 +6,8 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -16,6 +18,43 @@ from symphony_capacity import AdmissionError
 
 
 class ReviewPrecontractChecks(unittest.TestCase):
+    def test_review_availability_preserves_real_unit_failed_predecessor_proof(self):
+        import stokowski_stage as stage
+        import symphony_launch
+        from test_stokowski_native_validation_correction import NativeValidationCorrectionTests
+        actual=stage.prepare_completed_native
+        checked=[]
+        def produce(runtime,issue,**kwargs):
+            result=actual(runtime,issue,**kwargs)
+            if 'predecessor_operation_key' not in result or checked:
+                return result
+            key=result['predecessor_operation_key']
+            before=stage.qualify_failed_native_validation(runtime,issue,operation_key=key)
+            coding_path=runtime/'provider-proof.json';coding_bytes=coding_path.read_bytes()
+            capacity=json.loads((runtime/'capacity-policy.json').read_text())
+            capacity['symphony'].update(provider_proof_ttl_seconds=300,provider_session_ceiling=8)
+            (runtime/'capacity-policy.json').write_text(json.dumps(capacity))
+            policy=dict(model=worker.MODEL,current_runtime=str(runtime),source=dict(root=result['candidate_root']))
+            request=dict(kind=worker.REVIEW_ORIGIN,policy=dict(path='synthetic-policy',sha256='a'*64))
+            owner=SimpleNamespace(state={'tasks':{issue:{'native_review':{}}}},stopping=False,runtime=runtime,
+                config={'source_sha256':{'tools/delivery/symphony_launch.py':adapter.file_sha(Path(symphony_launch.__file__))}},
+                guard=lambda:None,private=lambda value:Path(value))
+            fresh=dict(route='codex-chatgpt',available=True,requested_model=worker.MODEL,
+                checked_at=time.time(),session_ceiling=8)
+            # Root/current-owner policy qualification is a separate boundary;
+            # actual UNIT/native/dispatch/Journal predecessor readers remain real.
+            with patch.object(worker,'review_contract',return_value=(policy,{},'review-same-unit')), \
+                 patch.object(symphony_launch,'provider_proof',return_value=fresh):
+                ref=adapter.CurrentWork._refresh_native_review_provider(owner,runtime,issue,request)
+                self.assertEqual(worker.pinned_review_provider(runtime,issue,request,policy,'review-same-unit',ref),fresh)
+            self.assertEqual(coding_path.read_bytes(),coding_bytes)
+            self.assertEqual(stage.qualify_failed_native_validation(runtime,issue,operation_key=key),before)
+            checked.append(ref)
+            return result
+        with patch.object(stage,'prepare_completed_native',side_effect=produce):
+            NativeValidationCorrectionTests().test_closed_failure_new_selection_preserves_assembly_and_reentry()
+        self.assertEqual(len(checked),1)
+
     def test_sealed_source_git_ignores_injected_repository_and_configuration(self):
         with tempfile.TemporaryDirectory() as temporary:
             root=Path(temporary)

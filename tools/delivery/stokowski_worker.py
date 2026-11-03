@@ -519,6 +519,36 @@ def review_precontract_absence(runtime, issue, request):
                 matching_processes_absent=True)
 
 
+def pinned_review_provider(runtime, issue, request, policy, lease, ref):
+    directory = Path(runtime)/'native-review-provider-proofs'
+    if (not isinstance(ref,dict) or set(ref) != {'path','sha256'}
+        or Path(ref['path']).parent != directory
+        or Path(ref['path']).name != ref['sha256']+'.json'):
+        raise AdmissionError('native_review_provider_binding')
+    selected = pinned_record(ref)
+    expected = dict(schema='native-review-provider-proof-v1',runtime=str(runtime),issue=issue,
+        lease=lease,request_sha256=digest(request),policy_sha256=digest(policy))
+    if (set(selected) != set(expected)|{'proof'}
+        or any(selected.get(k) != value for k,value in expected.items())
+        or not isinstance(selected['proof'],dict)):
+        raise AdmissionError('native_review_provider_binding')
+    return selected['proof']
+
+
+def review_provider_selection(runtime, issue, request, policy, lease, *, launching):
+    if 'current_runtime' not in policy:
+        return json.loads((runtime/'provider-proof.json').read_text()), None
+    from stokowski_adapter import CurrentWork
+    current = CurrentWork(Path(policy['current_runtime']),read_only=True)
+    pending = current.state['tasks'][issue].get('native_review',{})
+    identity = digest(dict(runtime=str(runtime),request=request,unit=policy['unit_binding']))
+    if (pending.get('identity') != identity or pending.get('request') != request
+        or (launching and pending.get('status') != 'launch-intent')):
+        raise AdmissionError('native_review_provider_intent')
+    ref = pending.get('provider_proof')
+    return pinned_review_provider(runtime,issue,request,policy,lease,ref),ref
+
+
 def execute_review(runtime, issue, request):
     """Separately admitted finite review. Retained intent is never a replay grant."""
     runtime = Path(runtime).resolve()
@@ -550,9 +580,10 @@ def execute_review(runtime, issue, request):
             intent['history'].append(dict(phase=name,**details))
             checkpoint(intent_path,intent)
         # A crash during admission remains uncertain; never infer no effect.
+        provider, provider_ref = review_provider_selection(runtime,issue,request,policy,lease,launching=True)
         phase('admission-pending')
         try:
-            admitted = pool.admit(lease,binding,json.loads((runtime/'provider-proof.json').read_text()),host_snapshot(runtime))
+            admitted = pool.admit(lease,binding,provider,host_snapshot(runtime))
         except AdmissionError as error:
             if str(error) in REVIEW_CAPACITY_REFUSALS:
                 # Validate the entire prior history as well as actual absence.
@@ -611,6 +642,8 @@ def execute_review(runtime, issue, request):
                 binding_sha256=digest(binding),request=request,policy_sha256=digest(policy),
                 source_before=binding['source_sha256'],requested_model=MODEL,requested_effort='medium',
                 provider_route='codex-chatgpt',accepted_delivery=False)
+            if provider_ref is not None:
+                result['provider_proof'] = provider_ref
             result.setdefault('resolved_model',None)
             if result.get('resolution_status') != 'observed':
                 result['resolution_status'] = 'unknown'
@@ -627,6 +660,10 @@ def qualify_review(runtime, issue, request):
     policy, binding, lease = review_contract(Path(runtime),issue,request)
     directory = Path(runtime)/'attempts'/('review-'+issue)
     result = json.loads((directory/'receipt.json').read_text())
+    if result.get('provider_proof') is not None:
+        _, provider_ref = review_provider_selection(Path(runtime),issue,request,policy,lease,launching=False)
+        if provider_ref != result['provider_proof']:
+            raise AdmissionError('native_review_provider_intent')
     intent = json.loads((directory/'intent.json').read_text())
     capacity = json.loads((Path(runtime)/'capacity-policy.json').read_text())
     rows = Pool(capacity['symphony']['pool_path'],capacity).status()

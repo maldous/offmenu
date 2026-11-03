@@ -2008,9 +2008,18 @@ class CurrentDispatchTests(unittest.TestCase):
                 original_identity=pending['identity']
                 self.assertFalse((runtime/'attempts'/('review-'+issue.identifier)).exists())
                 proof_path=runtime/'provider-proof.json'
-                stale=json.loads(proof_path.read_text());stale['checked_at']=0
-                self.write(proof_path,stale)
                 stale_bytes=proof_path.read_bytes()
+                checked=json.loads(stale_bytes)['checked_at']
+                ttl=json.loads((runtime/'capacity-policy.json').read_text())['symphony']['provider_proof_ttl_seconds']
+                self.stack.enter_context(patch.object(adapter.time,'time',return_value=checked+ttl+1))
+                available=provider_refresh.side_effect
+                provider_refresh.side_effect=lambda *a:dict(route='codex-chatgpt',available=False)
+                asyncio.run(self.current.continue_validation())
+                held=self.current.state['tasks'][issue.identifier]['native_review']
+                self.assertEqual(held['precontract_recovery']['phase'],'prepared')
+                self.assertEqual(spawn.await_count,1)
+                self.assertEqual(proof_path.read_bytes(),stale_bytes)
+                provider_refresh.side_effect=available
             if capacity_defer:
                 capacity=json.loads((runtime/'capacity-policy.json').read_text())
                 pool=Pool(capacity['symphony']['pool_path'],capacity)
@@ -2044,9 +2053,12 @@ class CurrentDispatchTests(unittest.TestCase):
                 self.assertEqual(recovered['identity'],original_identity)
                 receipt=adapter.read_record(runtime/'attempts'/('review-'+issue.identifier)/'receipt.json')
                 self.assertEqual(recovered['proof']['lease'],receipt['lease'])
-                provider_refresh.assert_called_once()
-                self.assertEqual((runtime/'provider-proof-history'/(
-                    hashlib.sha256(stale_bytes).hexdigest()+'.json')).read_bytes(),stale_bytes)
+                self.assertEqual(provider_refresh.call_count,2)
+                self.assertEqual(proof_path.read_bytes(),stale_bytes)
+                self.assertEqual(recovered['phase'],'launch-intent')
+                selection=adapter.read_record(receipt['provider_proof']['path'])
+                self.assertEqual(selection['lease'],receipt['lease'])
+                self.assertEqual(selection['request_sha256'],adapter.digest(original_request))
             if capacity_defer:
                 completed=adapter.read_record(directory/'intent.json')
                 for key in ('lease','binding','request'):self.assertEqual(completed[key],intent[key])
