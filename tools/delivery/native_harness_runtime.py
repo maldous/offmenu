@@ -1213,6 +1213,45 @@ async def invocation_transaction(current, binding, packet, selection, mode, call
     return invocation_projection(module, value, envelope, capability, binding.phase)
 
 
+async def complete_native_publication(current, issue, binding, selection):
+    """Finish one approved native unit through the existing publisher journal.
+
+    Each transport still has its own durable UUID, stopped-child proof and
+    deadline. An unknown or failed response stops this run; no stage is replayed.
+    """
+    require(binding.phase == 'integration' and set(selection['context']) == {
+        'native_runtime','pending_unit_review','publisher_invocation'},
+        'native_completion_context')
+    adapters = owner_adapters(current,issue,binding,selection)
+    packet = adapters.load(binding)
+    handoff = validate_handoff(packet['handoff'],packet['policy'])
+    require(handoff['origin']['kind'] == 'native-coding-v1' and packet['candidate'] is None,
+            'native_completion_origin')
+    review = adapters.review(current,issue,binding)
+    require(review.get('origin') == 'native-readonly-review-v1'
+        and current._check_unit_review(review) == current.gate_binding(issue,observation=True),
+        'native_completion_review')
+    review_coverage(review,handoff,None)
+    native_journal_acceptance(current,issue,selection['context']['native_runtime'],handoff)
+    # The original transaction reader enforces its total 128-invocation budget.
+    # Fresh fixed adapters lend at most one supervised RPC per finite boundary.
+    for _ in range(128):
+        require(not current.stopping,'native_completion_stopping')
+        adapters = owner_adapters(current,issue,binding,selection)
+        effect = transaction(await adapters.observe(binding),binding)
+        if effect['status'] != 'ready' or not effect['child_tree_gone']:
+            return effect
+        try:
+            effect = transaction(await adapters.step(binding,{}),binding)
+        except RuntimeHold as error:
+            if str(error) == 'publisher_next_boundary_required':
+                continue
+            raise
+        if effect['status'] != 'ready' or not effect['child_tree_gone']:
+            return effect
+    raise RuntimeHold('publisher_invocation_budget')
+
+
 async def produce_native_publication(current, issue, packet):
     """Normal owner caller; return the existing selection, no Root config write."""
     from stokowski_adapter import file_sha, read_record

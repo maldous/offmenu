@@ -2781,6 +2781,26 @@ class CurrentWork:
                     adapters.observe, adapters.step,
                     integration_acceptance=acceptance, prepare_unit=preparation)
                 result = await module.consume_boundary(self, issue, binding=binding, adapters=trusted)
+                # Approved native publication is one delivery, not one poll per
+                # Git object. Preserve the existing transaction and its RPCs.
+                if (fixed_publisher and binding.phase == 'integration'
+                    and set(selection['context']) == {
+                        'native_runtime','pending_unit_review','publisher_invocation'}
+                    and self.unit_review_path(identifier).exists()
+                    and self.state['tasks'][identifier].get('native_review',{}).get('status') == 'qualified'
+                    and (result.get('reason') == 'publisher_next_boundary_required'
+                         or result.get('effect',{}).get('status') == 'ready')):
+                    try:
+                        effect = await module.complete_native_publication(self,issue,binding,selection)
+                    except module.RuntimeHold as error:
+                        result.update(status='held',reason=str(error),
+                            next_action='owner-reconcile-existing-operation')
+                    else:
+                        result.update(status='advanced',action='integration',effect=effect,
+                            next_action='existing-unit-consumer' if (
+                                effect['status']=='verified' and effect['child_tree_gone'])
+                                else 'owner-readback')
+                        result.pop('reason',None)
                 return result, authorize
             # Local proof readers are synchronous and finitely bounded. An
             # aggregate async timer can expire during them, then cancel the
