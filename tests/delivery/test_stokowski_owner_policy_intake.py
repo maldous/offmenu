@@ -60,6 +60,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 observed['qualification_intent']=dict(spec=authority['qualification'])
                 raise AdmissionError('qualification_proposal_pending')
             current._qualification_boundary=boundary
+            current._qualification_readiness=lambda *args,**kwargs:None
             remote=dict(id=issue.id,identifier=issue.identifier,project={'id':adapter.PROJECT},
                 assignee={'id':owner},delegate=None,state={'name':'Review'},title='Synthetic review',
                 description='Observe only',inverseRelations={'nodes':[]},labels={'nodes':[]})
@@ -137,6 +138,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 launches.append(record['selection'])
                 raise AdmissionError('qualification_proposal_pending')
             current._qualification_boundary=boundary
+            current._qualification_readiness=lambda *args,**kwargs:None
             remote={}
             class Client:
                 async def _graphql(self,*args):return dict(issue=copy.deepcopy(remote))

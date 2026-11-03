@@ -90,6 +90,7 @@ class GeneralPythonCodingTests(unittest.TestCase):
             catalog_bytes=lambda:b'{"version":1,"entries":[]}')
         self.current.save=lambda:self.write(self.runtime/'current-owner.json',self.current.state)
         self.current.save();self.current._qualification_boundary=self.complete_qualification
+        self.current._qualification_readiness=lambda *args,**kwargs:None
         self.remote=dict(id=self.issue.id,identifier=self.issue.identifier,title=self.issue.title,description='Exact synthetic behavior',
             project=dict(id=adapter.PROJECT),state=dict(name='Todo'),assignee=None,delegate=None,labels=dict(nodes=[]),
             inverseRelations=dict(nodes=[]),team=dict(id='00000000-0000-4000-8000-000000000902',
