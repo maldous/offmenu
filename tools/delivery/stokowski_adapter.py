@@ -2448,7 +2448,8 @@ class CurrentWork:
         # their original finished qualification. Neither is relabeled as the other.
         targets = prepare.owner_policy_validation_targets(self.config,issue)
         finite = issue in policy['contracts']
-        allowed = prepare.OWNER_CODE_FILES
+        coding = prepare.owner_policy_coding_class(self.config,policy,issue)
+        allowed = set(coding['allowed_files']) if coding else prepare.OWNER_CODE_FILES
         scope = contract['scope']
         inputs = contract['input_paths']
         validation_scope = sorted(set(scope + inputs + [

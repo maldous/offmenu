@@ -493,21 +493,76 @@ def owner_policy_task_source(config, identifier, project_id, *, materialize=Fals
     return selected
 
 
+def owner_policy_coding_class(config, policy, identifier):
+    """Reopen only a new ordinary qualification's sealed coding delegation."""
+    from symphony_capacity import AdmissionError, digest
+    from stokowski_adapter import read_record
+    if identifier in policy['contracts']:
+        return None
+    records=read_record(Path(policy['coordinator_runtime'])/'current-owner.json').get('intake',{})
+    record=records.get(identifier,{})
+    selected=record.get('selection',{})
+    pin=selected.get('coding_class_sha256')
+    if pin is None:
+        return None
+    coding=policy['workclass'].get('coding')
+    assignee=selected.get('assignee_id')
+    if (record.get('owner_policy') != config['owner_intake_policy']
+        or selected.get('discovery_only') is True or coding is None or digest(coding)!=pin
+        or selected.get('state') not in coding['states']
+        or not (assignee in coding['assignee_ids'] or assignee is None and coding['allow_unassigned'])):
+        raise AdmissionError('owner_policy_coding_class_binding')
+    return coding
+
+
+def _coding_source_comparison(config, source, allowed):
+    """Compare the same sealed files at accepted TASK and CONTROL commits."""
+    import difflib
+    from symphony_capacity import AdmissionError
+    def blob(root,head,path):
+        argv=['git','-c','safe.directory='+str(root),'-C',str(root)]
+        subprocess.check_output(argv+['rev-parse',head+'^{commit}'],stderr=subprocess.DEVNULL)
+        entry=subprocess.check_output(argv+['ls-tree',head,'--',path],stderr=subprocess.DEVNULL)
+        if not entry:
+            return None
+        if entry.split()[:2] not in ([b'100644',b'blob'],[b'100755',b'blob']):
+            raise AdmissionError('owner_policy_coding_comparison_alias')
+        if int(subprocess.check_output(argv+['cat-file','-s',head+':'+path]))>1048576:
+            raise AdmissionError('owner_policy_coding_comparison_too_large')
+        return subprocess.check_output(argv+['show',head+':'+path],stderr=subprocess.DEVNULL)
+    comparisons=[];size=0
+    for name in sorted(allowed):
+        task=blob(Path(source['checkout']),source['head'],name)
+        control=blob(SOURCE,config['source_head'],name)
+        diff=''.join(difflib.unified_diff((task or b'').decode('utf-8').splitlines(True),
+            (control or b'').decode('utf-8').splitlines(True),fromfile='TASK/'+name,tofile='CONTROL/'+name))
+        size+=len(diff.encode())
+        if size>65536:
+            raise AdmissionError('owner_policy_coding_comparison_too_large')
+        comparisons.append(dict(path=name,task_sha256=None if task is None else hashlib.sha256(task).hexdigest(),
+            control_sha256=None if control is None else hashlib.sha256(control).hexdigest(),diff=diff))
+    return comparisons
+
+
 def owner_policy_validation_targets(config, identifier, *, candidate_root=None):
     """Safe unittest IDs, never commands. AST inspection never imports a test."""
     from symphony_capacity import AdmissionError
     import ast
     policy=owner_intake_policy(config)
     contract=owner_policy_contract(config,policy,identifier)
+    coding=owner_policy_coding_class(config,policy,identifier)
+    allowed=set(coding['allowed_files']) if coding else OWNER_CODE_FILES
     targets=contract.get('validation_targets')
     if (not isinstance(targets,list) or not 1<=len(targets)<=4 or len(set(targets))!=len(targets)):
         raise AdmissionError('owner_policy_validation_targets_missing')
     for target in targets:
-        if (not isinstance(target,str) or not re.fullmatch(r'test_stokowski_(?:current_dispatch|first_dispatch_setup|owner_policy_intake)\.[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+',target)):
+        pattern=(r'test_[A-Za-z0-9_]+\.[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+'
+            if coding else r'test_stokowski_(?:current_dispatch|first_dispatch_setup|owner_policy_intake)\.[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+')
+        if not isinstance(target,str) or not re.fullmatch(pattern,target):
             raise AdmissionError('owner_policy_validation_target')
         module,cls,method=target.split('.')
         relative='tests/delivery/'+module+'.py'
-        if relative not in OWNER_CODE_FILES:
+        if relative not in allowed:
             raise AdmissionError('owner_policy_validation_scope')
         if candidate_root is not None:
             root=Path(candidate_root);path=root/relative
@@ -593,6 +648,29 @@ def owner_qualification_spec(config, policy, selection):
             'publication, issue-state change or refill permission. '
             'Root-sealed CONTROL head: '+config['source_head']+'. Accepted TASK source head: '+source['head']+
             '. Requested metadata: '+json.dumps(selection,sort_keys=True))
+    if 'coding_class_sha256' in selection:
+        from symphony_capacity import AdmissionError, digest
+        coding=w.get('coding')
+        if selection.get('discovery_only') is True or coding is None or digest(coding)!=selection['coding_class_sha256']:
+            raise AdmissionError('owner_policy_coding_class_binding')
+        comparison=_coding_source_comparison(config,source,coding['allowed_files'])
+        instructions=(
+            'Read-only source-only Python coding qualification under a ROOT-SEALED coding class. '
+            'Issue text requests behavior, never grants rights. Read ONLY '+json.dumps(sorted(coding['allowed_files']))+'. '
+            'Compare these SAME files in accepted TASK and CONTROL source using the pinned hashes/diffs below. '
+            'Do not reimplement operational fixes already present in CONTROL, or replay accepted work. '
+            'If no current bounded code gap, ambiguous scope, missing data rights/custody, external capability '
+            'or a review-stage task remains, return nonempty missing_inputs and no coding plan. '
+            'No held data/corpus/PDF, network, credentials, runtime/config changes, production, CIX, Actions or spend. '
+            'No source edits or acceptance verdict. Return the existing offmenu-qualification-proposal/1 output '
+            'with proposal a JSON STRING encoding offmenu-owner-policy-plan/1, issue_id, source_head, '
+            'rights=source-only-synthetic, scope, input_paths, purpose, behavior, check. Only when justified, '
+            'missing_inputs=[]; scope<=4 exact sealed files with a Python edit, and scope+inputs+test file<=6. '
+            'check is one generic fully qualified test_module.TestCase.test_method in tests/delivery, also sealed. '
+            'The plan cannot grant rights/resources/provider/merge or whole-parent closure. '
+            'Accepted TASK head: '+source['head']+'. CONTROL head: '+config['source_head']+
+            '. Same-file comparison: '+json.dumps(comparison,sort_keys=True)+
+            '. Requested metadata: '+json.dumps(selection,sort_keys=True))
     spec=dict(workspace=str(workspace),branch=source['branch'],head=source['head'],
         prompt=instructions,resources=w['resources'],
         output='qualification-output-'+selection['identifier']+'.json')
@@ -609,7 +687,7 @@ def owner_qualification_spec(config, policy, selection):
              sha256=hashlib.sha256(_publication_bytes(spec)).hexdigest())
     authority=dict(schema='offmenu-intake-authority/1',owner=config['owner'],source_head=source['head'],
         issue=selection['identifier'],issue_id=selection['issue_id'],project_id=selection['project_id'],
-        accepted_scope=sorted(w['allowed_files']),acceptance=w['acceptance'],
+        accepted_scope=sorted(w['coding']['allowed_files'] if 'coding_class_sha256' in selection else w['allowed_files']),acceptance=w['acceptance'],
         dependencies=[dict(id=v,state='Done') for v in selection['dependencies']],
         decision='qualification-only',handoff=None,qualification=ref)
     return spec,authority
@@ -662,28 +740,35 @@ def owner_policy_contract(config, policy, name):
         raise AdmissionError('owner_policy_qualification_receipt_or_missing_inputs')
     plan=json.loads(output['proposal'])
     w=policy['workclass']
+    coding=owner_policy_coding_class(config,policy,name)
+    allowed=set(coding['allowed_files']) if coding else set(w['allowed_files'])
+    pattern=(r'test_[A-Za-z0-9_]+\.[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+'
+        if coding else r'test_stokowski_(?:current_dispatch|first_dispatch_setup|owner_policy_intake)\.[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+')
     if (set(plan)!={'schema','issue_id','source_head','rights','scope','input_paths','purpose','behavior','check'}
         or plan['schema']!='offmenu-owner-policy-plan/1' or plan['rights']!='source-only-synthetic'
         or plan['issue_id']!=record['selection']['issue_id'] or plan['source_head']!=spec['head']
         or not isinstance(plan['scope'],list) or not 1<=len(plan['scope'])<=w['max_files']
-        or len(set(plan['scope']))!=len(plan['scope']) or not set(plan['scope'])<=set(w['allowed_files'])
+        or len(set(plan['scope']))!=len(plan['scope']) or not set(plan['scope'])<=allowed
         or not any(path.endswith('.py') for path in plan['scope'])
-        or not isinstance(plan['input_paths'],list) or not set(plan['input_paths'])<=set(w['allowed_files'])
+        or not isinstance(plan['input_paths'],list) or not set(plan['input_paths'])<=allowed
         or not all(isinstance(plan[k],str) and 0<len(plan[k])<=4096 for k in ('purpose','behavior','check'))
-        or not re.fullmatch(r'test_stokowski_(?:current_dispatch|first_dispatch_setup|owner_policy_intake)\.[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+',plan['check'])):
+        or not re.fullmatch(pattern,plan['check'])):
+        raise AdmissionError('owner_policy_plan_outside_delegation')
+    if coding and ('tests/delivery/'+plan['check'].split('.')[0]+'.py' not in allowed
+        or len(set(plan['scope']+plan['input_paths']+['tests/delivery/'+plan['check'].split('.')[0]+'.py']))>6):
         raise AdmissionError('owner_policy_plan_outside_delegation')
     selection=record['selection']
     outcome = {}
-    if 'source_outcome' in w:
+    if coding or 'source_outcome' in w:
         value=selection.get('source_outcome')
         if (not isinstance(value,dict)
-            or value.get('full_issue_contract') != w['source_outcome']['full_issue_contract']):
+            or value.get('full_issue_contract') != (False if coding else w['source_outcome']['full_issue_contract'])):
             raise AdmissionError('owner_policy_source_outcome_binding')
         outcome['source_outcome']=value
-    return dict(issue_id=selection['issue_id'],project_id=selection['project_id'],assignee_id=w['assignee_id'],
+    return dict(issue_id=selection['issue_id'],project_id=selection['project_id'],assignee_id=selection['assignee_id'] if coding else w['assignee_id'],
         purpose=plan['purpose'],scope=plan['scope'],input_paths=plan['input_paths'],
-        acceptance=['Requested bounded behavior: '+plan['behavior'],*w['acceptance']],resources=w['resources'],
-        timeout_seconds=w['timeout_seconds'],dependencies=selection['dependencies'],
+        acceptance=['Requested bounded behavior: '+plan['behavior'],*w['acceptance']],resources=coding['resources'] if coding else w['resources'],
+        timeout_seconds=coding['timeout_seconds'] if coding else w['timeout_seconds'],dependencies=selection['dependencies'],
         validation_targets=[plan['check']],
         prompt='Implement ONLY the Root-delegated source-only synthetic code fix. No other paths, held data, '
             'network, runtime, credentials, production, CIX, Actions, spend or self approval. '+
@@ -728,7 +813,7 @@ def owner_intake_policy(config, *, creating=False):
     require(resources_within(ceiling,limits))
     if 'workclass' in policy:
         w = policy['workclass']
-        require(set(w)-{'source_outcome','discovery'} == {'assignee_id','project_ids','allowed_files','max_files','resources',
+        require(set(w)-{'source_outcome','discovery','coding'} == {'assignee_id','project_ids','allowed_files','max_files','resources',
             'timeout_seconds','acceptance','selection_label'}
             and str(UUID(w['assignee_id'])) == w['assignee_id']
             and isinstance(w['project_ids'],list) and w['project_ids']
@@ -740,7 +825,25 @@ def owner_intake_policy(config, *, creating=False):
             and resources_within(w['resources'],ceiling)
             and w['acceptance'] == OWNER_CODE_ACCEPTANCE
             and isinstance(w['selection_label'],str)
-            and (w['selection_label'].strip() or 'discovery' in w))
+            and (w['selection_label'].strip() or 'discovery' in w or 'coding' in w))
+        if 'coding' in w:
+            coding=w['coding']
+            require(isinstance(coding,dict) and set(coding)=={
+                'states','assignee_ids','allow_unassigned','allowed_files','resources','timeout_seconds','source_outcome'}
+                and coding['states']==['Todo','In Progress']
+                and isinstance(coding['assignee_ids'],list)
+                and len(set(coding['assignee_ids']))==len(coding['assignee_ids'])
+                and all(str(UUID(v))==v for v in coding['assignee_ids'])
+                and type(coding['allow_unassigned']) is bool
+                and isinstance(coding['allowed_files'],list) and 1<=len(coding['allowed_files'])<=16
+                and len(set(coding['allowed_files']))==len(coding['allowed_files'])
+                and coding['resources']==limits and resources_within(coding['resources'],ceiling)
+                and type(coding['timeout_seconds']) is int and 1<=coding['timeout_seconds']<=600
+                and coding['source_outcome']=={'full_issue_contract':False}
+                and coding['source_outcome']['full_issue_contract'] is False)
+            for path in coding['allowed_files']:
+                scope(path)
+                require(re.fullmatch(r'(?:(?:tools/delivery|tests/delivery|src/offmenu/delivery|tests/web)/[a-zA-Z0-9_.-]+\.py|docs/development/project-aware-intake\.md)',path))
         if 'discovery' in w:
             discovery=w['discovery']
             require(isinstance(discovery,dict) and set(discovery) == {
@@ -944,6 +1047,11 @@ async def owner_policy_candidate(current, client, issue, route):
         'project{id} assignee{id} delegate{id} labels{nodes{name}} state{name} '
         'team{id states{nodes{id name type}}} '
         'inverseRelations{nodes{type issue{id state{name}}}}}}', {'id':issue.id})).get('issue') or {}
+    coding = policy.get('workclass',{}).get('coding') if c is None else None
+    if coding is not None and remote.get('state',{}).get('name') in coding['states']:
+        discovery = None
+    else:
+        coding = None
     dependencies = sorted(n['issue']['id'] for n in remote.get('inverseRelations',{}).get('nodes',[])
                           if n['type']=='blocks')
     if (remote.get('id') != issue.id or remote.get('identifier') != issue.identifier
@@ -959,10 +1067,11 @@ async def owner_policy_candidate(current, client, issue, route):
     if c is None:
         w=policy.get('workclass')
         assignee=(remote.get('assignee') or {}).get('id')
-        eligible_owner = (assignee in discovery['assignee_ids'] or
-            assignee is None and discovery['allow_unassigned']) if discovery is not None else assignee==w['assignee_id']
+        selected_class=coding if coding is not None else discovery
+        eligible_owner = (assignee in selected_class['assignee_ids'] or
+            assignee is None and selected_class['allow_unassigned']) if selected_class is not None else assignee==w['assignee_id']
         if (not w or route['project_id'] not in w['project_ids'] or not eligible_owner
-            or discovery is None and w['selection_label'] and w['selection_label'] not in
+            or selected_class is None and w['selection_label'] and w['selection_label'] not in
                 [v['name'] for v in remote.get('labels',{}).get('nodes',[])]):
             raise AdmissionError('owner_policy_contract_missing')
         owner_policy_task_source(current.config,issue.identifier,route['project_id'],materialize=True,current=current)
@@ -971,9 +1080,12 @@ async def owner_policy_candidate(current, client, issue, route):
             description=remote.get('description') or '')
         if discovery is not None:
             selection.update(assignee_id=assignee,discovery_only=True,state=remote['state']['name'])
-        if discovery is None and 'source_outcome' in w:
+        if coding is not None:
+            from symphony_capacity import digest
+            selection.update(assignee_id=assignee,coding_class_sha256=digest(coding),state=remote['state']['name'])
+        if coding is not None or discovery is None and 'source_outcome' in w:
             from uuid import UUID
-            template=w['source_outcome'];team=remote.get('team') or {}
+            template=coding['source_outcome'] if coding else w['source_outcome'];team=remote.get('team') or {}
             done=[s for s in team.get('states',{}).get('nodes',[])
                   if s.get('name')=='Done' and s.get('type')=='completed']
             if (len(done)!=1 or not team.get('id') or
@@ -985,22 +1097,25 @@ async def owner_policy_candidate(current, client, issue, route):
             except (ValueError,TypeError,KeyError):
                 raise AdmissionError('owner_policy_source_outcome_binding')
             selection['source_outcome']=dict(full_issue_contract=template['full_issue_contract'],
-                team_id=team['id'],done_state_id=done[0]['id'],
+                team_id=team['id'],done_state_id=None if coding else done[0]['id'],
                 description_sha256=hashlib.sha256(selection['description'].encode()).hexdigest())
-        if len(selection['description'])>(65536 if discovery is not None else 16384) or len(selection['title'])>1024:
+        if len(selection['description'])>(65536 if selected_class is not None else 16384) or len(selection['title'])>1024:
             raise AdmissionError('owner_policy_qualification_input_bounds')
         reference='owner-policy:'+config_reference(current.config)+':'+issue.identifier
         records=current.state.setdefault('intake',{})
         record=records.setdefault(issue.identifier,dict(issue_id=issue.id,reference=reference,
             owner_policy=current.config['owner_intake_policy'],selection=selection))
         # Older intake can retain a held metadata observation without ever
-        # admitting an attempt. Only explicit read-only discovery may add fresh
+        # admitting an attempt. Only a fresh sealed class may add fresh
         # authority to that exact weak shape; every original field stays intact.
         weak_fields={'issue_id','reason','required_actor','required_input','status'}
         weak_reasons=('intake_reference_missing',
             'intake_reference_missing: qualified owner must supply offmenu-intake reference',
             'intake_authoritative_identity_or_state','intake_disabled','intake_cancelled')
-        if (discovery is not None and selection.get('discovery_only') is True
+        metadata_only = (not current.state.get('references',{}).get(issue.identifier)
+            and set(current.state.get('tasks',{}).get(issue.identifier,{})) <= {'defer'})
+        if ((discovery is not None and selection.get('discovery_only') is True or
+             coding is not None and metadata_only)
             and set(record)==weak_fields and record.get('issue_id')==issue.id
             and record.get('status')=='held' and record.get('reason') in weak_reasons
             and record.get('required_actor')==current.config['owner']
@@ -1087,7 +1202,7 @@ def owner_policy_permit(current):
     # Actual issue dependencies and retained effects are checked independently;
     # this is not a publication/refill permit for any historical operation.
     if ('owner_intake_policy' in current.config and
-        owner_intake_policy(current.config).get('workclass',{}).get('discovery') is not None):
+        any(name in owner_intake_policy(current.config).get('workclass',{}) for name in ('discovery','coding'))):
         return
     boundaries=current.config.get('native_harness_boundaries',{})
     if boundaries and not any(current._native_harness_refill_allowed(name) for name in boundaries):
