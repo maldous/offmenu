@@ -19,6 +19,24 @@ import test_stokowski_current_dispatch as fixtures
 
 
 class OwnerPolicyIntakeTests(unittest.TestCase):
+    def test_discovery_record_cannot_promote_through_contract_accessor(self):
+        with tempfile.TemporaryDirectory() as directory:
+            runtime=Path(directory)
+            ref=dict(path='sealed-owner-policy.json',sha256='a'*64)
+            config=dict(owner_intake_policy=ref)
+            record=dict(owner_policy=ref,selection=dict(discovery_only=True),
+                qualification_result=dict(status='succeeded',child_tree_gone=True))
+            (runtime/'current-owner.json').write_text(json.dumps(dict(intake={'UIF-801':record})))
+            policy=dict(contracts={},workclass={},coordinator_runtime=str(runtime))
+            with patch.object(prepare,'owner_qualification_spec',side_effect=AssertionError('must not promote')):
+                with self.assertRaisesRegex(AdmissionError,'owner_policy_discovery_only'):
+                    prepare.owner_policy_contract(config,policy,'UIF-801')
+            # A separately sealed finite contract remains an independent authority,
+            # never derived by promoting the retained discovery result.
+            sealed=dict(issue_id='explicit-owner-contract')
+            policy['contracts']['UIF-801']=sealed
+            self.assertIs(prepare.owner_policy_contract(config,policy,'UIF-801'),sealed)
+
     def test_broad_discovery_preserves_ownership_and_never_promotes_coding(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

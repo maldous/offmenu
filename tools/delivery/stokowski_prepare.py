@@ -623,6 +623,10 @@ def owner_policy_contract(config, policy, name):
     record=json.loads((runtime/'current-owner.json').read_bytes()).get('intake',{}).get(name,{})
     if record.get('owner_policy') != config['owner_intake_policy']:
         raise AdmissionError('owner_policy_qualification_pending')
+    if record.get('selection',{}).get('discovery_only') is True:
+        # Every contract consumer must enforce the sealed discovery boundary;
+        # a completed proposal cannot promote itself through another caller.
+        raise AdmissionError('owner_policy_discovery_only: separately sealed coding/review contract required')
     spec,authority=owner_qualification_spec(config,policy,record['selection'])
     _,loaded=owner_policy_authority(config,record['reference'])
     if loaded!=authority or record.get('qualification_intent',{}).get('spec')!=authority['qualification']:
