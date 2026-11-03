@@ -1482,8 +1482,10 @@ class CurrentWork:
                     raise AdmissionError('reviewed_source_admission_pin')
                 continue
             path = Path(name)
-            if not path.is_absolute() or path != path.resolve() or file_sha(path) != sha:
+            if not path.is_absolute() or path != path.resolve():
                 raise AdmissionError('current_declared_input_unavailable')
+            if file_sha(path) != sha:
+                self._check_historical_control_input(issue,admission,manifest,request,path,sha)
         approved = read_record(request)
         if (set(approved) != {'prompt','timeout_seconds'} or not isinstance(approved['prompt'], str)
             or not approved['prompt'].strip() or type(approved['timeout_seconds']) is not int
@@ -1639,6 +1641,57 @@ class CurrentWork:
                 if db.execute('SELECT 1 FROM leases WHERE id=?', (lease,)).fetchone():
                     raise AdmissionError('current_retained_lease_requires_reconciliation')
         return runtime, manifest, source
+
+    def _check_historical_control_input(self, issue, admission, manifest, request, path, expected):
+        """Reopen a frozen finite unit's controller blob after a reviewed update.
+
+        Task inputs stay byte-exact. Only an installed controller file may use
+        its original Root policy and Git bytes; today's sealed guard still runs.
+        No admission, input pin, lease, policy or historical receipt is changed.
+        """
+        try:
+            if (not self.owner_custody or 'owner_intake_policy' not in self.config
+                or not path.is_relative_to(SOURCE)
+                or str(path.relative_to(SOURCE)) not in self.config['source_sha256']):
+                raise ValueError('not a sealed controller input')
+            refs = [dict(path=name,sha256=pin) for name,pin in admission['inputs'].items()
+                    if Path(name).parent == PROTECTED_OWNER
+                    and Path(name).name.startswith('owner-policy-')]
+            if len(refs) != 1:
+                raise ValueError('original Root policy missing')
+            original = protected_owner_bytes(Path(refs[0]['path']))
+            if hashlib.sha256(original).hexdigest() != refs[0]['sha256']:
+                raise ValueError('original Root policy changed')
+            old_head = json.loads(original)['source_head']
+            if not isinstance(old_head,str) or not re.fullmatch('[0-9a-f]{40}',old_head):
+                raise ValueError('original controller revision invalid')
+            old_config = dict(self.config,source_head=old_head,owner_intake_policy=refs[0])
+            from stokowski_prepare import owner_intake_policy
+            old = owner_intake_policy(old_config)
+            current = owner_intake_policy(self.config)
+            contract = old['contracts'][issue]
+            task = manifest['tasks'][issue]
+            approved = read_record(request)
+            if (contract != current['contracts'][issue]
+                or old['coordinator_runtime'] != str(self.runtime)
+                or current['coordinator_runtime'] != str(self.runtime)
+                or contract['issue_id'] != task['issue_id']
+                or contract['project_id'] != manifest['project_id']
+                or task['owner'] != self.config['owner']
+                or contract['scope'] != task['allowed_paths']
+                or contract['acceptance'] != task['acceptance']
+                or contract['resources'] != task['resources']
+                or contract['prompt'] != approved['prompt']
+                or contract['timeout_seconds'] != approved['timeout_seconds']):
+                raise ValueError('finite unit authority changed')
+            subprocess.check_output(['git','-C',str(SOURCE),'merge-base','--is-ancestor',
+                old_head,self.config['source_head']],stderr=subprocess.DEVNULL)
+            blob = subprocess.check_output(['git','-C',str(SOURCE),'show',
+                old_head+':'+str(path.relative_to(SOURCE))],stderr=subprocess.DEVNULL)
+            if hashlib.sha256(blob).hexdigest() != expected:
+                raise ValueError('original controller blob changed')
+        except Exception:
+            raise AdmissionError('current_declared_input_unavailable') from None
 
     def reviewed_origin(self, issue, task, *, observation=False):
         """Read the new validation operation under its separately selected runtime."""

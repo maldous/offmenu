@@ -190,6 +190,75 @@ class FirstDispatchSetupTests(unittest.TestCase):
             self.assertEqual((target/'owned.txt').read_text(),'retained edit\n')
             self.assertEqual(git('rev-parse','HEAD'),head)
 
+    def test_frozen_controller_input_reopens_original_git_blob_without_rewriting_unit(self):
+        f, issue, runtime, probe = self.provider_fixture()
+        c = f.current
+        manifest = json.loads((runtime/'manifest.json').read_bytes())
+        task = manifest['tasks'][issue]
+        request = json.loads((runtime/'requests'/(issue+'.json')).read_bytes())
+        relative = 'tools/delivery/stokowski_adapter.py'
+        controller = f.source/relative
+        old_sha = adapter.file_sha(controller)
+        def git(*args):
+            return REAL_CHECK_OUTPUT(['git','-C',str(f.source),*args],text=True).strip()
+        git('init','-b','bugfix/frozen-controller')
+        git('add','.')
+        git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+            '-c','commit.gpgsign=false','commit','-m','Original controller')
+        old_head = git('rev-parse','HEAD')
+        controller.write_bytes(controller.read_bytes()+b'\n# Reviewed controller update fixture\n')
+        git('add',relative)
+        git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+            '-c','commit.gpgsign=false','commit','-m','Reviewed descendant')
+        c.config['source_head'] = git('rev-parse','HEAD')
+        c.config['source_sha256'][relative] = adapter.file_sha(controller)
+        protected = adapter.PROTECTED_OWNER
+        protected.mkdir()
+        old_path = protected/'owner-policy-original.json'
+        contract = dict(issue_id=task['issue_id'],project_id=manifest['project_id'],
+            scope=task['allowed_paths'],acceptance=task['acceptance'],resources=task['resources'],
+            prompt=request['prompt'],timeout_seconds=request['timeout_seconds'])
+        old_policy = dict(source_head=old_head,coordinator_runtime=str(c.runtime),contracts={issue:contract})
+        f.write(old_path,old_policy)
+        old_ref = dict(path=str(old_path),sha256=adapter.file_sha(old_path))
+        current_policy = json.loads(json.dumps(dict(old_policy,source_head=c.config['source_head'])))
+        c.config['owner_intake_policy'] = dict(path=str(protected/'owner-policy-current.json'),sha256='e'*64)
+        c.owner_custody = {'fixture':'separately qualified protected owner'}
+        admission = json.loads((runtime/'current-admission.json').read_bytes())
+        admission['inputs'] = {str(controller):old_sha,str(old_path):old_ref['sha256']}
+        def bind_admission():
+            f.write(runtime/'current-admission.json',admission)
+            c.entries[issue]['admission_sha256'] = adapter.file_sha(runtime/'current-admission.json')
+        bind_admission()
+        import stokowski_prepare as prepare
+        # Root file/custody qualification is an explicit fixture seam; the
+        # actual context consumer, historical Git blob and ancestry are real.
+        f.stack.enter_context(patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()))
+        f.stack.enter_context(patch.object(prepare,'owner_intake_policy',side_effect=lambda config:
+            old_policy if config['owner_intake_policy']==old_ref else current_policy))
+        f.git.side_effect = lambda args,**kw: (REAL_CHECK_OUTPUT(args,**kw)
+            if args[:3]==['git','-C',str(f.source)] else f.git_read(args,**kw))
+        before = (runtime/'current-admission.json').read_bytes()
+        self.assertEqual(c.context(issue,review=True)[0],runtime)
+        self.assertEqual((runtime/'current-admission.json').read_bytes(),before)
+        self.assertNotEqual(adapter.file_sha(controller),old_sha)
+        current_policy['contracts'][issue]['prompt'] = 'Changed authority'
+        with self.assertRaisesRegex(AdmissionError,'current_declared_input_unavailable'):
+            c.context(issue,review=True)
+        current_policy['contracts'][issue]['prompt'] = request['prompt']
+        admission['inputs'][str(controller)] = '0'*64
+        bind_admission()
+        with self.assertRaisesRegex(AdmissionError,'current_declared_input_unavailable'):
+            c.context(issue,review=True)
+        admission['inputs'][str(controller)] = old_sha
+        data = f.temp/'ordinary-task-input.txt'
+        data.write_text('changed task input')
+        admission['inputs'][str(data)] = '0'*64
+        bind_admission()
+        with self.assertRaisesRegex(AdmissionError,'current_declared_input_unavailable'):
+            c.context(issue,review=True)
+        probe.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()
