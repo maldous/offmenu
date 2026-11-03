@@ -918,7 +918,7 @@ class _Host:
         code=OWNER_SOURCE/'tools/delivery/native_publisher_invocation.py'
         child=subprocess.run(['/usr/bin/sudo','-n','-u','#1000','--',str(OWNER_PYTHON),'-I','-B',
             str(code),'--qualify-native'],input=wire(dict(config=base,request=r),1048576),
-            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=8,cwd=INSTALL,env=ENV)
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=60,cwd=INSTALL,env=ENV)
         require(child.returncode == 0 and len(child.stdout) <= 1048576,'native_prepare_reader')
         value=decode(child.stdout,1048576)
         require(exact(value,{'config','objects'}),'native_prepare_reader_fields')

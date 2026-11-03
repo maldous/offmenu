@@ -862,7 +862,8 @@ async def fixed_invocation_wire(envelope):
                  asyncio.create_task(process.wait())]
         await process.stdin.drain()
         process.stdin.close()
-        stdout, _, code = await asyncio.wait_for(asyncio.gather(*tasks), timeout=25)
+        stdout, _, code = await asyncio.wait_for(asyncio.gather(*tasks),
+            timeout=90 if envelope.get('mode')=='prepare' else 25)
         require(code == 0, 'publisher_invocation_transport_unknown')
         return stdout
     finally:
