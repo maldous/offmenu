@@ -4124,6 +4124,8 @@ def install_adapters(runtime, manifest, key, current=None, *, native_harness_ada
             # The settled loop can have just registered its last owned child.
             for identifier in list(getattr(current,'_native_review_children',{})):
                 await current.continue_native_review(identifier)
+            if getattr(current,'_native_review_children',{}):
+                raise AdmissionError('native_review_shutdown_unresolved')
         if owner._linear:
             await owner._linear.close()
 

@@ -1969,6 +1969,35 @@ class CurrentDispatchTests(unittest.TestCase):
              patch.object(self.current,'_consume_unit_reviews') as consumed:
             asyncio.run(scenario())
 
+    def test_safe_stop_rejects_unresolved_review_after_draining_other_owned_children(self):
+        native,_,_=self.adapted()
+        unresolved=SimpleNamespace(returncode=None,terminate=unittest.mock.Mock(),
+            kill=unittest.mock.Mock(),wait=AsyncMock(side_effect=asyncio.TimeoutError))
+        stopped=SimpleNamespace(returncode=None)
+        stopped.terminate=unittest.mock.Mock(side_effect=lambda:setattr(stopped,'returncode',-15))
+        stopped.kill=unittest.mock.Mock()
+        stopped.wait=AsyncMock(return_value=-15)
+        self.current._native_review_children={}
+        for identifier,process in (('UIF-931',unresolved),('UIF-932',stopped)):
+            retained=dict(identity=identifier+'-original-id',lease=identifier+'-original-lease',status='running')
+            self.current.state['tasks'][identifier]={'native_review':retained}
+            self.current._native_review_children[identifier]=dict(process=process,runtime=self.runtime,
+                identity=retained['identity'],lease=retained['lease'],deadline=time.monotonic()+60)
+        original=self.current._native_review_children['UIF-931']
+        close=AsyncMock()
+        owner=SimpleNamespace(_retry_timers={},_tasks={},_linear=SimpleNamespace(close=close))
+        with self.assertRaisesRegex(AdmissionError,'native_review_shutdown_unresolved'):
+            asyncio.run(native.Orchestrator.stop(owner))
+        unresolved.terminate.assert_called_once();unresolved.kill.assert_called_once()
+        self.assertEqual(unresolved.wait.await_count,2)
+        self.assertIs(self.current._native_review_children['UIF-931'],original)
+        self.assertIsNone(unresolved.returncode)
+        self.assertEqual(self.current.state['tasks']['UIF-931']['native_review'],dict(
+            identity='UIF-931-original-id',lease='UIF-931-original-lease',status='held',hold='TimeoutError'))
+        stopped.terminate.assert_called_once();stopped.wait.assert_awaited_once()
+        self.assertNotIn('UIF-932',self.current._native_review_children)
+        close.assert_not_awaited()
+
     def test_normal_coding_terminal_validation_native_review(self):
         self.fixed_gateway_process_fixture(staged='normal',native_review=True)
 
