@@ -276,9 +276,20 @@ async def consume_boundary(current, issue, *, binding=None, adapters=None):
         require(candidate is None or candidate['source'] == handoff['source'], 'candidate_source')
         projection = project_native_handoff(handoff, policy)
         operation = handoff.get('operation')
-        require(not projection['recovery']['reconciliation_required']
-                and (operation is None or operation['status'] == 'succeeded'),
+        require(operation is None or operation['status'] == 'succeeded',
                 'validation_reconciliation_required')
+        if projection['recovery']['reconciliation_required']:
+            # An observation-only projector cannot verify the selected Journal.
+            # Native validation has no publication effect yet; qualify its
+            # actual terminal receipt before treating that absence as closed.
+            selected=current._native_harness_selection(issue.identifier)
+            context=selected['context']
+            require(binding.phase=='integration' and handoff['origin']['kind']=='native-coding-v1'
+                and 'effect' not in handoff and operation is not None
+                and set(context)-{'publisher_continuation'}=={
+                    'native_runtime','pending_unit_review','publisher_invocation'},
+                'validation_reconciliation_required')
+            native_journal_acceptance(current,issue,context['native_runtime'],handoff)
         metadata = plan_delivery(packet['linear'], policy)
         outcomes = [v for v in packet['linear']['outcomes'] if v['id'] == issue.id]
         require(len(outcomes) == 1 and outcomes[0]['project_id'] == binding.project_id,
