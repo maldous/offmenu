@@ -1074,6 +1074,8 @@ async def owner_policy_candidate(current, client, issue, route):
             or selected_class is None and w['selection_label'] and w['selection_label'] not in
                 [v['name'] for v in remote.get('labels',{}).get('nodes',[])]):
             raise AdmissionError('owner_policy_contract_missing')
+        if not current.state.get('intake',{}).get(issue.identifier,{}).get('qualification_intent'):
+            current._qualification_readiness(issue.identifier,w['resources'])
         owner_policy_task_source(current.config,issue.identifier,route['project_id'],materialize=True,current=current)
         selection=dict(identifier=issue.identifier,issue_id=issue.id,project_id=route['project_id'],
             assignee_id=w['assignee_id'],dependencies=dependencies,title=remote.get('title') or '',

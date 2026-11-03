@@ -1,0 +1,266 @@
+"""Isolated actual Pool/Git; no provider, worker process or live state."""
+import asyncio
+import ast
+from contextlib import ExitStack, nullcontext
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+from types import MethodType, SimpleNamespace
+import unittest
+from unittest.mock import AsyncMock, Mock, patch
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools/delivery'))
+import stokowski_adapter as adapter
+import stokowski_prepare as prepare
+import stokowski_worker as worker
+import symphony_capacity as capacity
+import symphony_launch
+import test_stokowski_current_dispatch as fixtures
+from stokowski.orchestrator import MultiOrchestrator
+from symphony_workspace import checkpoint
+
+REAL_POPEN=subprocess.Popen
+
+
+class QualificationAdmissionTests(unittest.TestCase):
+    def setUp(self):
+        self.stack=ExitStack();self.addCleanup(self.stack.close)
+        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
+        self.root=Path(temporary.name).resolve()
+        self.runtime=self.root/'current';self.runtime.mkdir()
+        self.workspace=self.root/'qualification'/'workspace';self.workspace.mkdir(parents=True)
+        subprocess.run(['git','init','-b','feature/qualification-fixture',str(self.workspace)],
+                       check=True,capture_output=True)
+        (self.workspace/'README.md').write_text('Synthetic source only\n')
+        def git(*args):
+            return subprocess.check_output(['git','-C',str(self.workspace),'-c','user.name=Fixture',
+                '-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false',*args],text=True).strip()
+        git('add','.');git('commit','-m','fixture')
+        self.issue=SimpleNamespace(identifier='UIF-941',id='00000000-0000-4000-8000-000000000941')
+        self.resources=dict(cpu_millis=125,memory_bytes=536870912,io_slots=.125,output_bytes=16777216)
+        self.policy=copy.deepcopy(json.loads((adapter.SOURCE/'tools/delivery/capacity-policy.json').read_bytes()))
+        self.policy['symphony'].update(pool_path=str(self.root/'pool'),max_concurrent_agents=1,
+            provider_session_ceiling=1,cpu_budget_millis=1000,memory_budget_bytes=2147483648,io_slots=1)
+        self.policy['host'].update(cpu_reserve=0,memory_reserve_bytes=0,disk_reserve_bytes=100)
+        checkpoint(self.runtime/'capacity-policy.json',self.policy)
+        self.proof=dict(route='codex-chatgpt',available=True,checked_at=time.time(),session_ceiling=1,
+                        requested_model=adapter.MODEL)
+        checkpoint(self.runtime/'provider-proof.json',self.proof)
+        self.spec=dict(workspace=str(self.workspace),branch='feature/qualification-fixture',head=git('rev-parse','HEAD'),
+            prompt='Synthetic read-only qualification',resources=self.resources,output='qualification-output-UIF-941.json')
+        spec_path=self.root/'qualification'/'spec.json';checkpoint(spec_path,self.spec)
+        self.authority=dict(issue=self.issue.identifier,owner='fixture-owner',decision='qualification-only',
+            source_head=self.spec['head'],qualification=dict(path=str(spec_path),sha256=adapter.file_sha(spec_path)))
+        self.reference='owner/qualification-fixture'
+        self.record=dict(reference=self.reference,authority=self.authority)
+        state=dict(intake={self.issue.identifier:self.record},tasks={},references={})
+        source='tools/delivery/symphony_launch.py'
+        self.current=SimpleNamespace(root=self.root,runtime=self.runtime,state=state,entries={},
+            config=dict(source_sha256={source:adapter.file_sha(adapter.SOURCE/source)}),
+            state_path=self.runtime/'current-owner.json',read_only=False,stopping=False,
+            owner_custody={'fixture':'Root-authority boundary'},guard=Mock())
+        def private(value):
+            path=Path(value)
+            if path!=path.resolve() or not path.is_relative_to(self.root):
+                raise capacity.AdmissionError('fixture private path')
+            return path
+        self.current.private=private
+        self.current._private_pin=lambda ref:self.spec
+        self.current._intake_authority=lambda reference:({'resources':self.resources,'timeout_seconds':5},self.authority)
+        self.current.save=lambda:checkpoint(self.current.state_path,self.current.state)
+        self.current._qualification_readiness=MethodType(adapter.CurrentWork._qualification_readiness,self.current)
+        self.current._drain_qualification_children=MethodType(adapter.CurrentWork._drain_qualification_children,self.current)
+        self.current._qualification_boundary=MethodType(adapter.CurrentWork._qualification_boundary,self.current)
+        self.current.observe=Mock()
+        self.current.routes=[adapter.project_route(adapter.PROJECT)]
+        self.boundary=MethodType(adapter.CurrentWork._qualification_boundary,self.current)
+        self.current.save()
+        self.host=dict(cpu_millis=4000,available_memory_bytes=4294967296,available_disk_bytes=1073741824)
+
+    def test_pressure_defers_before_acquisition_then_reserves_single_child_and_never_replays_unknown(self):
+        # Coordinator preparation need not contain a provider-proof file.
+        (self.runtime/'provider-proof.json').unlink()
+        pool=capacity.Pool(self.policy['symphony']['pool_path'],self.policy)
+        blocker=dict(branch='feature/other-fixture',head='b'*40,owner='other',write_roots=['other.json'],
+                     resources=self.resources,task_sha256='a'*64)
+        pool.admit('other-fixture',blocker,self.proof,self.host)
+        workclass=dict(project_ids=[adapter.PROJECT],assignee_id='fixture-assignee',selection_label='',
+                       resources=self.resources)
+        policy=dict(contracts={},coordinator_runtime=str(self.runtime),workclass=workclass)
+        remote=dict(id=self.issue.id,identifier=self.issue.identifier,project={'id':adapter.PROJECT},
+            state={'name':'Todo'},delegate=None,inverseRelations={'nodes':[]},
+            assignee={'id':'fixture-assignee'},labels={'nodes':[]})
+        client=SimpleNamespace(_graphql=AsyncMock(return_value={'issue':remote}))
+        directory=self.workspace/'qualification-runtime'
+        with patch.object(capacity,'host_snapshot',side_effect=lambda where:dict(self.host)), \
+             patch.object(symphony_launch,'provider_proof',return_value=self.proof) as provider, \
+             patch.object(adapter.subprocess,'Popen') as spawn, \
+             patch.object(prepare,'owner_intake_policy',return_value=policy), \
+             patch.object(prepare,'owner_policy_permit'), \
+             patch.object(prepare,'owner_policy_task_source',side_effect=AssertionError('no acquisition')) as acquire, \
+             patch.object(adapter,'clone_current_workspace',side_effect=AssertionError('no clone')) as clone:
+            # A legacy/unknown launch stays untouched and cannot become retryable.
+            legacy=dict(reference=self.reference,qualification_intent={'legacy':'unknown'})
+            with self.assertRaisesRegex(capacity.AdmissionError,'retained intent forbids replay'):
+                self.boundary(legacy,{'resources':self.resources},self.authority)
+            self.assertEqual(legacy['qualification_intent'],{'legacy':'unknown'})
+            for pressure in ('sessions','disk'):
+                if pressure=='disk':
+                    pool.finish('other-fixture',True,'stopped')
+                    self.host['available_disk_bytes']=100
+                with self.assertRaisesRegex(capacity.AdmissionError,'qualification_admission_deferred'):
+                    asyncio.run(prepare.owner_policy_candidate(self.current,client,self.issue,{'project_id':adapter.PROJECT}))
+                with self.assertRaisesRegex(capacity.AdmissionError,'qualification_admission_deferred'):
+                    self.boundary(self.record,{'resources':self.resources},self.authority)
+                self.assertNotIn('qualification_intent',self.record)
+                self.assertFalse(directory.exists())
+                acquire.assert_not_called();clone.assert_not_called();spawn.assert_not_called()
+            # Fresh capacity permits the existing acquisition callsite again.
+            self.host['available_disk_bytes']=1073741824
+            broken=copy.deepcopy(self.policy);broken['symphony']['pool_path']=str(self.root/'broken-pool')
+            (self.root/'broken-pool').mkdir();(self.root/'broken-pool'/'state.sqlite').write_bytes(b'not a database')
+            checkpoint(self.runtime/'capacity-policy.json',broken)
+            with self.assertRaisesRegex(capacity.AdmissionError,'qualification_pool_unavailable'):
+                asyncio.run(prepare.owner_policy_candidate(self.current,client,self.issue,{'project_id':adapter.PROJECT}))
+            acquire.assert_not_called();clone.assert_not_called();spawn.assert_not_called()
+            checkpoint(self.runtime/'capacity-policy.json',self.policy)
+            acquire.side_effect=capacity.AdmissionError('fixture-ready-for-acquisition')
+            with self.assertRaisesRegex(capacity.AdmissionError,'fixture-ready-for-acquisition'):
+                asyncio.run(prepare.owner_policy_candidate(self.current,client,self.issue,{'project_id':adapter.PROJECT}))
+            acquire.assert_called_once();clone.assert_not_called();spawn.assert_not_called()
+            parent_pid=os.getpid();child_pid=parent_pid+100000
+            spawn.return_value=SimpleNamespace(pid=child_pid,poll=lambda:None,wait=Mock())
+            with self.assertRaisesRegex(capacity.AdmissionError,'qualification_proposal_pending'):
+                self.boundary(self.record,{'resources':self.resources},self.authority)
+            spawn.assert_called_once()
+            intent_raw=(directory/'intent.json').read_bytes()
+            lease=json.loads(intent_raw)['lease']
+            reserved=next(r for r in pool.status() if r['id']==lease)
+            self.assertEqual(reserved['status'],'running')
+            self.assertEqual(self.record['qualification_intent']['pid'],child_pid)
+            # A row without its original owner intent is not adoptable.
+            with self.assertRaisesRegex(capacity.AdmissionError,'qualification_retained_runtime|qualification_retained_lease'):
+                self.boundary({'reference':self.reference},{'resources':self.resources},self.authority)
+            commands=[]
+            def supervise(command,*args):
+                commands.append(command)
+                checkpoint(self.workspace/self.spec['output'],dict(schema='offmenu-qualification-proposal/1',
+                    proposal='{}',missing_inputs=[]))
+                return dict(status='succeeded',child_tree_gone=True,exit_code=0,turn_completed=True)
+            with patch.object(adapter.subprocess,'Popen',REAL_POPEN), \
+                 patch.object(adapter,'CurrentWork',return_value=self.current), \
+                 patch.object(adapter.os,'getppid',return_value=parent_pid), \
+                 patch.object(adapter.os,'getpid',return_value=child_pid+1), \
+                 patch.object(capacity.Pool,'admit',side_effect=AssertionError('child must not re-admit')), \
+                 patch.object(worker,'codex_command',return_value=['synthetic','--sandbox','workspace-write']), \
+                 patch.object(worker,'supervise',side_effect=supervise) as model, \
+                 patch('symphony_codex.isolated_codex_environment',side_effect=lambda *a:nullcontext({})):
+                with self.assertRaisesRegex(capacity.AdmissionError,'qualification_reservation_launch'):
+                    adapter.qualification_child(self.runtime,self.reference)
+                model.assert_not_called()
+                with patch.object(adapter.os,'getpid',return_value=child_pid):
+                    result=adapter.qualification_child(self.runtime,self.reference)
+                    self.assertEqual(result['status'],'succeeded')
+                    with self.assertRaises(capacity.AdmissionError):
+                        adapter.qualification_child(self.runtime,self.reference)
+                model.assert_called_once()
+            self.assertEqual(commands[0][commands[0].index('--sandbox')+1],'read-only')
+            self.assertEqual((directory/'intent.json').read_bytes(),intent_raw)
+            self.assertEqual(next(r['status'] for r in pool.status() if r['id']==lease),'finished')
+            spawn.return_value.poll=lambda:0
+            with self.assertRaisesRegex(capacity.AdmissionError,'retained intent forbids replay'):
+                self.boundary(self.record,{'resources':self.resources},self.authority)
+            self.assertFalse(self.current._qualification_children)
+            spawn.assert_called_once();provider.assert_called_once()
+
+    def test_legacy_child_keeps_unknown_lease_and_never_replays_model(self):
+        directory=self.workspace/'qualification-runtime';directory.mkdir()
+        self.record['qualification_intent']=dict(spec=self.authority['qualification'],directory=str(directory))
+        self.current.save()
+        def supervise(*args):
+            checkpoint(self.workspace/self.spec['output'],dict(schema='offmenu-qualification-proposal/1',
+                proposal='{}',missing_inputs=[]))
+            return dict(status='uncertain',child_tree_gone=False,exit_code=None)
+        with patch.object(adapter,'CurrentWork',return_value=self.current), \
+             patch.object(capacity,'host_snapshot',return_value=self.host), \
+             patch.object(symphony_launch,'provider_proof',return_value=self.proof) as provider, \
+             patch.object(worker,'codex_command',return_value=['synthetic','--sandbox','workspace-write']), \
+             patch.object(worker,'supervise',side_effect=supervise) as model, \
+             patch('symphony_codex.isolated_codex_environment',side_effect=lambda *a:nullcontext({})):
+            result=adapter.qualification_child(self.runtime,self.reference)
+            self.assertEqual(result['status'],'uncertain')
+            with self.assertRaises(capacity.AdmissionError):
+                adapter.qualification_child(self.runtime,self.reference)
+            model.assert_called_once();provider.assert_called_once()
+        pool=capacity.Pool(self.policy['symphony']['pool_path'],self.policy)
+        self.assertEqual(next(r['status'] for r in pool.status() if r['id']==result['lease']),'running')
+
+    def test_shutdown_preserves_unresolved_qualifier_and_rejects_false_completion(self):
+        process=SimpleNamespace(pid=os.getpid()+100000,returncode=None,terminate=Mock(),kill=Mock(),wait=Mock())
+        process.poll=lambda:process.returncode
+        with patch.object(capacity,'host_snapshot',return_value=self.host), \
+             patch.object(symphony_launch,'provider_proof',side_effect=AssertionError('no provider')), \
+             patch.object(adapter.subprocess,'Popen',return_value=process):
+            with self.assertRaisesRegex(capacity.AdmissionError,'qualification_proposal_pending'):
+                self.boundary(self.record,{'resources':self.resources},self.authority)
+        directory=self.workspace/'qualification-runtime'
+        original_intent=copy.deepcopy(self.record['qualification_intent'])
+        lease=original_intent['reservation']['lease']
+        pool=capacity.Pool(self.policy['symphony']['pool_path'],self.policy)
+        native,_,_=fixtures.CurrentDispatchTests.adapted(self)
+        close=AsyncMock()
+        owner=SimpleNamespace(_retry_timers={},_tasks={},_linear=SimpleNamespace(close=close))
+        owner.stop=MethodType(native.Orchestrator.stop,owner)
+        coordinator=MultiOrchestrator.__new__(MultiOrchestrator)
+        coordinator._stop_event=None;coordinator.orchestrators={'fixture':owner};coordinator._tasks=[]
+        # Execute the actual finalizer so the vendor's return_exceptions=True
+        # cannot hide a per-project drain failure behind stopped/cleanup flags.
+        tree=ast.parse(Path(adapter.__file__).read_text())
+        run=next(n for n in tree.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='_run')
+        ending=next(n.finalbody for n in ast.walk(run) if isinstance(n,ast.Try) and any(
+            isinstance(v,ast.Expr) and isinstance(v.value,ast.Await)
+            and isinstance(v.value.value,ast.Call) and isinstance(v.value.value.func,ast.Attribute)
+            and isinstance(v.value.value.func.value,ast.Name) and v.value.value.func.value.id=='coordinator'
+            and v.value.value.func.attr=='stop' for v in n.finalbody))
+        function=ast.AsyncFunctionDef(name='finish',args=ast.arguments(posonlyargs=[],args=[],
+            kwonlyargs=[],kw_defaults=[],defaults=[]),body=ending,decorator_list=[])
+        namespace=dict(adapter.__dict__,current=self.current,coordinator=coordinator,runtime=self.runtime,
+            route={'project_id':adapter.PROJECT},route_evidence={},loop=SimpleNamespace(remove_signal_handler=Mock()))
+        exec(compile(ast.fix_missing_locations(ast.Module(body=[function],type_ignores=[])),
+                     '<actual qualification shutdown finalizer>','exec'),namespace)
+        async def finish():
+            namespace['service']=asyncio.create_task(asyncio.sleep(0))
+            await namespace['finish']()
+        with self.assertRaisesRegex(capacity.AdmissionError,'qualification_shutdown_unresolved'):
+            asyncio.run(finish())
+        self.assertIs(self.current._qualification_children[str(directory)],process)
+        self.assertEqual(self.record['qualification_intent'],original_intent)
+        self.assertEqual(next(r['status'] for r in pool.status() if r['id']==lease),'running')
+        self.assertNotIn('stopped',self.current.state)
+        self.assertNotIn('child_cleanup_proven',self.current.state)
+        self.assertFalse((self.runtime/'coordinator-finished.json').exists())
+        close.assert_not_awaited();process.kill.assert_not_called()
+        # A later acknowledgment belongs to that same original supervisor.
+        def supervisor_cleanup():
+            checkpoint(directory/'result.json',dict(origin='native-qualification',lease=lease,
+                status='failed',child_tree_gone=True))
+            pool.finish(lease,True,'failed')
+            process.returncode=0
+        process.terminate.side_effect=supervisor_cleanup
+        asyncio.run(finish())
+        self.assertFalse(self.current._qualification_children)
+        self.assertTrue(self.current.state['stopped'])
+        self.assertTrue(self.current.state['child_cleanup_proven'])
+        self.assertTrue((self.runtime/'coordinator-finished.json').is_file())
+        self.assertEqual(self.record['qualification_intent'],original_intent)
+        process.kill.assert_not_called();close.assert_awaited_once()
+
+
+if __name__=='__main__':
+    unittest.main()

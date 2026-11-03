@@ -858,6 +858,63 @@ class CurrentWork:
         return dict(authority=previous,reference=record['reference'],handoff=record['handoff'],
                     disposition='source-requalified-before-publication')
 
+    def _qualification_readiness(self, issue, resources, *, output=None, lease=None):
+        """Provisional existing-policy gate before checkout or launch effects."""
+        from contextlib import closing
+        from symphony_capacity import host_snapshot
+        from stokowski_refill import ready_refill
+        self.guard()
+        if self.read_only or self.stopping or (self.runtime/'cancel.json').exists():
+            raise AdmissionError('qualification_admission_deferred:runtime-cancelled')
+        if (not re.fullmatch(r'UIF-[1-9][0-9]*',issue)
+            or output not in (None,'qualification-output.json','qualification-output-'+issue+'.json')):
+            raise AdmissionError('intake_qualification_spec')
+        capacity = read_record(self.runtime/'capacity-policy.json')
+        database = Path(capacity['symphony']['pool_path'])/'state.sqlite'
+        try:
+            if database!=database.resolve() or database.is_symlink():
+                raise AdmissionError('qualification_pool_unavailable')
+            try: info=database.stat()
+            except FileNotFoundError: rows=[]
+            else:
+                if not stat.S_ISREG(info.st_mode):
+                    raise AdmissionError('qualification_pool_unavailable')
+                with closing(sqlite3.connect(database.as_uri()+'?mode=ro',uri=True,timeout=1)) as db:
+                    rows=[dict(id=r[0],binding=json.loads(r[1]),status=r[2])
+                          for r in db.execute('SELECT id,binding,status FROM leases')]
+                if any(r['status'] not in ('running','cancel_requested','uncertain','finished','failed') for r in rows):
+                    raise AdmissionError('qualification_pool_unavailable')
+        except (OSError,ValueError,sqlite3.Error):
+            raise AdmissionError('qualification_pool_unavailable') from None
+        if lease is not None and any(row['id']==lease for row in rows):
+            raise AdmissionError('qualification_retained_lease')
+        proof = getattr(self,'_qualification_provider_proof',None)
+        if proof is None:
+            proof_path=self.runtime/'provider-proof.json'
+            if proof_path!=proof_path.resolve() or proof_path.is_symlink():
+                raise AdmissionError('qualification_provider_custody')
+            proof = read_record(proof_path) if proof_path.exists() else None
+        checked=proof.get('checked_at') if isinstance(proof,dict) else None
+        if (type(checked) not in (int,float) or not math.isfinite(checked)
+            or not time.time()-capacity['symphony']['provider_proof_ttl_seconds']<=checked<=time.time()+5):
+            module='tools/delivery/symphony_launch.py'
+            if self.config['source_sha256'].get(module)!=file_sha(SOURCE/module):
+                raise AdmissionError('qualification_provider_source_pin')
+            import symphony_launch
+            if Path(symphony_launch.__file__).resolve()!=SOURCE/module:
+                raise AdmissionError('qualification_provider_source_pin')
+            proof=symphony_launch.provider_proof(MODEL,capacity['symphony']['provider_session_ceiling'])
+            if proof.get('requested_model')!=MODEL:
+                raise AdmissionError('provider_unavailable_or_stale')
+        self._qualification_provider_proof=proof
+        provisional=ready_refill({'tasks':{issue:dict(resources=resources,
+            allowed_paths=[output or 'qualification-output-'+issue+'.json'])}},proof,rows,
+            host_snapshot(self.runtime),capacity,cancelled=self.read_only or self.stopping
+            or (self.runtime/'cancel.json').exists())
+        if provisional['status']!='ready-refill':
+            raise AdmissionError('qualification_admission_deferred:'+provisional.get('reason',provisional['status']))
+        return provisional
+
     def _qualification_boundary(self, record, policy, authority):
         # One finite worker process, observed only at native poll boundaries.
         # Persist launch intent before Popen; an unknown launch is never retried.
@@ -876,14 +933,61 @@ class CurrentWork:
         result_path = directory/'result.json'
         if record.get('qualification_intent'):
             child = getattr(self, '_qualification_children', {}).get(str(directory))
-            if child is not None and child.poll() is not None:
+            reaped = child is not None and child.poll() is not None
+            if reaped:
                 child.wait()
             if result_path.exists():
                 result = read_record(result_path)
                 record['qualification_result'] = dict(path=str(result_path), sha256=file_sha(result_path), record=result)
+                if reaped:
+                    from contextlib import closing
+                    capacity=read_record(self.runtime/'capacity-policy.json')
+                    database=Path(capacity['symphony']['pool_path'])/'state.sqlite'
+                    binding=dict(branch=spec['branch'],head=spec['head'],owner=authority['owner'],
+                        write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
+                    lease='qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
+                    intent_path=directory/'intent.json'
+                    if (database!=database.resolve() or intent_path!=intent_path.resolve()
+                        or directory!=directory.resolve()):
+                        raise AdmissionError('qualification_terminal_custody')
+                    intent=read_record(intent_path)
+                    reservation=record['qualification_intent'].get('reservation')
+                    if reservation is not None and (reservation.get('intent_sha256')!=file_sha(intent_path)
+                        or reservation.get('binding_sha256')!=digest(binding)
+                        or reservation.get('lease')!=lease or record['qualification_intent'].get('pid')!=child.pid):
+                        raise AdmissionError('qualification_terminal_binding')
+                    with closing(sqlite3.connect(database.as_uri()+'?mode=ro',uri=True,timeout=1)) as db:
+                        row=db.execute('SELECT binding,fingerprint,status,outcome FROM leases WHERE id=?',(lease,)).fetchone()
+                    expected=('finished','succeeded') if result.get('status')=='succeeded' else ('failed','failed')
+                    if (intent.get('lease')==lease and intent.get('binding')==binding
+                        and result.get('lease')==lease and result.get('origin')=='native-qualification'
+                        and result.get('child_tree_gone') is True
+                        and result.get('status') in ('succeeded','failed','cancelled','timed_out',
+                            'process_budget','memory_budget','log_budget')
+                        and row is not None and json.loads(row[0])==binding and row[1]==digest(binding)
+                        and row[2:]==expected):
+                        self._qualification_children.pop(str(directory),None)
             raise AdmissionError('qualification_proposal_requires_owner_handoff; retained intent forbids replay')
+        # Reserve under the existing Pool transaction BEFORE any launch intent.
+        # A capacity refusal is ordinary eligibility, not an unknown child.
+        from symphony_capacity import Pool, host_snapshot
+        if directory.exists() or directory.is_symlink():
+            raise AdmissionError('qualification_retained_runtime')
+        capacity = read_record(self.runtime/'capacity-policy.json')
+        binding = dict(branch=spec['branch'],head=spec['head'],owner=authority['owner'],
+            write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
+        lease = 'qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
+        self._qualification_readiness(authority['issue'],spec['resources'],output=spec['output'],lease=lease)
+        pool = Pool(capacity['symphony']['pool_path'],capacity)
+        proof = self._qualification_provider_proof
+        admitted = pool.admit(lease,binding,proof,host_snapshot(workspace))
+        if admitted.get('reused'):
+            raise AdmissionError('qualification_retained_lease')
         directory.mkdir(mode=0o700, parents=False, exist_ok=False)
-        record['qualification_intent'] = dict(spec=qualification, directory=str(directory), at=time.time())
+        checkpoint(directory/'intent.json',dict(lease=lease,binding=binding,provider=proof))
+        record['qualification_intent'] = dict(spec=qualification,directory=str(directory),at=time.time(),
+            reservation=dict(lease=lease,binding_sha256=digest(binding),
+                intent_sha256=file_sha(directory/'intent.json'),parent_pid=os.getpid()))
         self.save()
         # No credentials or JSON callbacks; child reopens pinned owner config.
         child = subprocess.Popen([sys.executable, str(SOURCE/'tools/delivery/stokowski_adapter.py'),
@@ -894,7 +998,47 @@ class CurrentWork:
             self._qualification_children = {}
         self._qualification_children[str(directory)] = child
         record['qualification_intent']['pid'] = child.pid
+        self.save()  # Child validates this exact PID before consuming the reservation.
         raise AdmissionError('qualification_proposal_pending: owner handoff required before publication')
+
+    async def _drain_qualification_children(self):
+        """Give owned supervisors their existing TERM/three-second tree cleanup.
+
+        Never kill the supervisor before it can reap its model. Unproven result
+        or Pool completion retains the original handle and fails caller checks.
+        """
+        children=getattr(self,'_qualification_children',{})
+        if not children:
+            return
+        if not self.stopping:
+            raise AdmissionError('qualification_stop_required')
+        for child in list(children.values()):
+            if child.poll() is None:
+                try: child.terminate()
+                except OSError: pass  # Unknown outcome stays owned below.
+        deadline=time.monotonic()+5
+        while children:
+            pending=False
+            for directory,child in list(children.items()):
+                if child.poll() is None:
+                    pending=True
+                    continue
+                child.wait()
+                records=[r for r in self.state.get('intake',{}).values()
+                    if r.get('qualification_intent',{}).get('directory')==directory]
+                if len(records)!=1:
+                    continue
+                record=records[0]
+                try:
+                    authority=record['authority']
+                    spec=self._private_pin(authority['qualification'])
+                    self._qualification_boundary(record,dict(resources=spec['resources']),authority)
+                except (AdmissionError,OSError,ValueError,KeyError,TypeError,sqlite3.Error):
+                    pass  # Only the original terminal receipt/Pool proof removes a handle.
+            if not pending or time.monotonic()>=deadline:
+                break
+            await asyncio.sleep(.05)
+        self.save()
 
     def _scope_reusable(self, issue):
         # Only an archived published request may release its exact prior scope.
@@ -4225,8 +4369,11 @@ def install_adapters(runtime, manifest, key, current=None, *, native_harness_ada
                 await asyncio.gather(loop_task, return_exceptions=True)
         if current:
             # The settled loop can have just registered its last owned child.
+            await current._drain_qualification_children()
             for identifier in list(getattr(current,'_native_review_children',{})):
                 await current.continue_native_review(identifier)
+            if getattr(current,'_qualification_children',{}):
+                raise AdmissionError('qualification_shutdown_unresolved')
             if getattr(current,'_native_review_children',{}):
                 raise AdmissionError('native_review_shutdown_unresolved')
         if owner._linear:
@@ -4464,6 +4611,8 @@ async def _run(runtime, duration, dry_run=False, current_mode=False):
         await coordinator.stop()
         await asyncio.gather(service, return_exceptions=True)
         if current:
+            if getattr(current, '_qualification_children', {}):
+                raise AdmissionError('qualification_shutdown_unresolved')
             if getattr(current, '_native_review_children', {}):
                 raise AdmissionError('native_review_shutdown_unresolved')
             for issue in current.state.get('references', {}):
@@ -4546,18 +4695,60 @@ def qualification_child(runtime, reference):
     if any(not name.startswith('qualification-runtime/') for name in before):
         raise AdmissionError('qualification_dirty_source')
     capacity = read_record(runtime/'capacity-policy.json')
-    from symphony_launch import provider_proof
-    proof = provider_proof(MODEL, capacity['symphony']['provider_session_ceiling'])
     binding = dict(branch=spec['branch'], head=spec['head'], owner=authority['owner'],
         write_roots=[spec['output']], resources=spec['resources'], task_sha256=digest(spec))
     lease = 'qualification-' + digest(dict(runtime=str(runtime), reference=reference))[:48]
     pool = Pool(capacity['symphony']['pool_path'], capacity)
-    if pool.admit(lease, binding, proof, host_snapshot(workspace)).get('reused'):
-        raise AdmissionError('qualification_retained_lease')
+    parent_intent = parent_record['qualification_intent']
+    reserved = 'reservation' in parent_intent
+    if reserved:
+        # Popen can start us before the parent's atomic PID checkpoint. This
+        # bounded startup wait has no model/Pool effect and never retries work.
+        deadline = time.monotonic()+5
+        while 'pid' not in parent_intent and time.monotonic()<deadline:
+            time.sleep(.01)
+            parent_record = read_record(current.state_path).get('intake',{}).get(authority['issue'],{})
+            if parent_record.get('authority')!=authority:
+                raise AdmissionError('qualification_owner_intent')
+            parent_intent = parent_record.get('qualification_intent',{})
+        reservation = parent_intent.get('reservation')
+        intent_path = directory/'intent.json'
+        if (not isinstance(reservation,dict)
+            or set(reservation)!={'lease','binding_sha256','intent_sha256','parent_pid'}
+            or reservation['lease']!=lease or reservation['binding_sha256']!=digest(binding)
+            or reservation['parent_pid']!=os.getppid() or parent_intent.get('pid')!=os.getpid()
+            or parent_intent.get('spec')!=authority['qualification']
+            or parent_intent.get('directory')!=str(directory)
+            or directory!=directory.resolve() or intent_path!=intent_path.resolve()
+            or file_sha(intent_path)!=reservation['intent_sha256']):
+            raise AdmissionError('qualification_reservation_launch')
+        intent = read_record(intent_path)
+        if (set(intent)!={'lease','binding','provider'} or intent['lease']!=lease
+            or intent['binding']!=binding):
+            raise AdmissionError('qualification_reservation_binding')
+        proof = intent['provider']
+        rows = [row for row in pool.status() if row['id']==lease]
+        if (len(rows)!=1 or rows[0]['binding']!=binding or rows[0]['fingerprint']!=digest(binding)
+            or rows[0]['status']!='running' or rows[0]['outcome'] is not None):
+            raise AdmissionError('qualification_reservation_lease')
+        # The original parent PID plus exact child PID prevent loose adoption;
+        # exclusive entry also rejects a second call in that same child process.
+        fd = os.open(directory/'worker-start.json',os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+        with os.fdopen(fd,'w') as stream:
+            json.dump(dict(lease=lease,pid=os.getpid(),parent_pid=os.getppid(),
+                intent_sha256=reservation['intent_sha256']),stream)
+            stream.flush();os.fsync(stream.fileno())
+    else:
+        # Retained legacy workers retain their original no-reused-lease path.
+        from symphony_launch import provider_proof
+        proof = provider_proof(MODEL, capacity['symphony']['provider_session_ceiling'])
+        if pool.admit(lease, binding, proof, host_snapshot(workspace)).get('reused'):
+            raise AdmissionError('qualification_retained_lease')
     result = dict(status='uncertain', child_tree_gone=False, origin='native-qualification', lease=lease,
         requested_model=MODEL, requested_effort='medium', provider_route='codex-chatgpt',
         resolved_model=None, resolution_status='unknown', accepted_delivery=False, authority='proposal-only')
-    checkpoint(directory/'intent.json', dict(lease=lease, binding=binding, provider=proof))
+    if not reserved:
+        checkpoint(directory/'intent.json', dict(lease=lease, binding=binding, provider=proof))
     try:
         command = codex_command(workspace, workspace/spec['output'])
         command[command.index('--sandbox')+1] = 'read-only'

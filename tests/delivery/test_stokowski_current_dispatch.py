@@ -884,7 +884,14 @@ class CurrentDispatchTests(unittest.TestCase):
     def controlled_qualification(self, uncertain=False):
         issue, client, authority, spec = self.intake_fixture()
         import stokowski_worker as worker
-        with patch.object(adapter.subprocess, 'Popen') as launch:
+        import symphony_launch
+        host = dict(cpu_millis=64000, available_memory_bytes=128*1024**3, available_disk_bytes=1024**4)
+        parent_pid=os.getpid()
+        with patch('symphony_capacity.host_snapshot',return_value=host), \
+             patch.object(symphony_launch,'__file__',str(self.source/'tools/delivery/symphony_launch.py')), \
+             patch.object(symphony_launch,'provider_proof',return_value=dict(route='codex-chatgpt',available=True,
+                 requested_model=adapter.MODEL,checked_at=time.time(),session_ceiling=8)), \
+             patch.object(adapter.subprocess, 'Popen') as launch:
             launch.return_value.pid = 12345
             self.assertEqual(self.select(issue, client), [])
             self.assertEqual(self.select(issue, client), [])
@@ -902,6 +909,8 @@ class CurrentDispatchTests(unittest.TestCase):
             yield environment
         host = dict(cpu_millis=64000, available_memory_bytes=128*1024**3, available_disk_bytes=1024**4)
         with patch.object(worker,'supervise',side_effect=supervised), \
+             patch.object(worker.os,'getpid',return_value=12345), \
+             patch.object(worker.os,'getppid',return_value=parent_pid), \
              patch.object(worker,'git',side_effect=lambda root,*args:'a'*40 if args[0]=='rev-parse' else spec['branch']), \
              patch.object(worker,'changed_paths',return_value=[]), \
              patch('symphony_codex.isolated_codex_environment',isolated), \
@@ -918,7 +927,7 @@ class CurrentDispatchTests(unittest.TestCase):
                              'running' if uncertain else 'finished')
             self.assertEqual(commands[0][commands[0].index('--sandbox')+1], 'read-only')
             with self.assertRaises(AdmissionError):adapter.qualification_child(self.runtime, 'owner/finite-341')
-            provider.assert_called_once()
+            provider.assert_not_called()  # Original parent reservation owns provider admission.
         self.assertNotIn('successor_request', self.current.state)
         reopened = adapter.CurrentWork(self.runtime)
         self.assertEqual(asyncio.run(reopened.candidates(client,[issue])), [])
