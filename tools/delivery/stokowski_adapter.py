@@ -2692,7 +2692,7 @@ class CurrentWork:
 
     async def continue_native_harness(self, adapters_factory=None, *, linear_client=None):
         """One finite owner-bound consumption in the existing locked poll."""
-        if self.read_only or self.stopping:
+        if self.read_only or self.stopping or (self.runtime/'cancel.json').exists():
             return
         module = self._native_harness_module() if (self.config.get('native_harness_boundaries') or self.config.get('native_review_template')) else None
         if module is None:
@@ -2710,6 +2710,8 @@ class CurrentWork:
                     task.setdefault('native_publication',{}).update(status='held',reason=str(error) if isinstance(error,AdmissionError) else type(error).__name__)
                     self.save()
                 break
+        if self.stopping or (self.runtime/'cancel.json').exists():
+            return
         eligible = [i for i in self.entries if i in self.config.get('native_harness_boundaries',{}) or self.state['tasks'].get(i,{}).get('native_publication',{}).get('selection')]
         if not eligible:
             return
@@ -2720,6 +2722,11 @@ class CurrentWork:
         task = self.state['tasks'].setdefault(identifier, {})
         state = task.setdefault('native_harness', {})
         self._native_harness_refill = None
+        def stopped():
+            if self.stopping or (self.runtime/'cancel.json').exists():
+                state.update(status='held', reason='native_harness_owner_stopping')
+                return True
+            return False
         try:
             module = self._native_harness_module()
             selection = self._native_harness_selection(identifier)
@@ -2755,9 +2762,13 @@ class CurrentWork:
                 adapters = adapters_factory(self, issue, binding, selection, linear_client=linear_client)
                 if inspect.isawaitable(adapters):
                     adapters = await adapters
+                if stopped():
+                    raise AdmissionError('native_harness_owner_stopping')
                 if type(adapters) is not module.OwnerAdapters:
                     raise AdmissionError('native_harness_adapters_required')
                 async def authorize(current, native_issue, admitted):
+                    if stopped():
+                        raise AdmissionError('native_harness_owner_stopping')
                     self.guard()
                     if (current is not self or admitted != binding
                         or self._native_harness_selection(identifier) != selection):
@@ -2766,7 +2777,10 @@ class CurrentWork:
                     if module.fingerprint(self.gate_binding(native_issue, observation=True)) != binding.unit_sha256:
                         raise AdmissionError('native_harness_unit_drift')
                     value = adapters.authorize(current, native_issue, admitted)
-                    return (await value if inspect.isawaitable(value) else value) is True
+                    value = await value if inspect.isawaitable(value) else value
+                    if stopped():
+                        raise AdmissionError('native_harness_owner_stopping')
+                    return value is True
                 async def load(admitted):
                     packet = adapters.load(admitted)
                     if inspect.isawaitable(packet):
@@ -2781,6 +2795,8 @@ class CurrentWork:
                     adapters.observe, adapters.step,
                     integration_acceptance=acceptance, prepare_unit=preparation)
                 result = await module.consume_boundary(self, issue, binding=binding, adapters=trusted)
+                if stopped():
+                    return result, authorize
                 # Approved native publication is one delivery, not one poll per
                 # Git object. Preserve the existing transaction and its RPCs.
                 if (fixed_publisher and binding.phase == 'integration'
@@ -2812,6 +2828,8 @@ class CurrentWork:
             result, authorize = (await consume() if fixed_publisher else
                 await asyncio.wait_for(consume(), timeout=60))
             state.update(status=result['status'], projection=result)
+            if stopped():
+                return
             effect = result.get('effect', {})
             if (result.get('operation_id') == binding.operation_id
                 and result.get('status') in ('observed', 'advanced')
@@ -2822,6 +2840,8 @@ class CurrentWork:
                     await asyncio.wait_for(authorize(self, issue, binding), timeout=10))
                 if authorized is not True:
                     raise AdmissionError('native_harness_owner_authority_missing')
+                if stopped():
+                    return
                 if ('owner_intake_policy' in self.config
                     and identifier not in self.config.get('native_harness_boundaries', {})):
                     from stokowski_prepare import owner_intake_policy, owner_policy_contract
@@ -2835,14 +2855,22 @@ class CurrentWork:
                         if Path(tail.__file__).resolve() != SOURCE/name:
                             raise AdmissionError('source_outcome_module_path')
                         canonical = await module.verified_canonical_source(self, issue, binding)
+                        if stopped():
+                            return
                         packet = self._private_pin(selection['packet'])
                         review_path = self.private(str(self.unit_review_path(identifier)))
                         outcome = dict(effect=effect, handoff=packet['handoff'],
                             review=dict(path=str(review_path), sha256=file_sha(review_path)),
                             canonical=canonical['evidence'])
-                        state['source_outcome'] = await tail.finalize_source_outcome(
+                        source_outcome = await tail.finalize_source_outcome(
                             self, issue, binding, policy=policy, outcome=outcome,
                             linear_client=linear_client)
+                        if stopped():
+                            # Retain the interrupted attempt separately from the
+                            # previous completed outcome; restart reauthenticates it.
+                            state['source_outcome_interruption'] = source_outcome
+                            return
+                        state['source_outcome'] = source_outcome
                         if state['source_outcome'].get('refill_eligible') is not True:
                             state.update(status='held', reason=state['source_outcome'].get(
                                 'reason', state['source_outcome']['status']))
@@ -2852,6 +2880,8 @@ class CurrentWork:
                 if 'owner_intake_policy' in self.config:
                     from stokowski_prepare import owner_policy_refill
                     await owner_policy_refill(self, linear_client)
+                if stopped():
+                    return
                 self._successor_boundary()
         except asyncio.CancelledError:
             state.update(status='unknown', reason='owner-cancelled-reconcile-existing-operation')
