@@ -3021,7 +3021,7 @@ class CurrentWork:
             or marker['prior_incoming']['path']!=str(self.runtime/('unit-review-'+issue+'.json'))):
             raise AdmissionError('native_review_rework_history')
         old_policy=worker.pinned_record(marker['prior_policy'])
-        grant=worker.pinned_record(marker['grant'])
+        grant=json.loads(protected_owner_bytes(Path(marker['grant']['path'])))
         if worker.review_control_revision(history[0]['native_review'])!=grant['prior_control_head']:
             raise AdmissionError('native_review_rework_runtime_predecessor')
         old=worker.pinned_record(marker['prior_receipt'])
@@ -3059,7 +3059,8 @@ class CurrentWork:
             or self.config.get('native_review_runtime_rework') is None):
             return
         grant=self._native_review_rework_grant()
-        if worker.review_control_revision(task['native_review'])!=worker.pinned_record(grant)['prior_control_head']:
+        grant_body=json.loads(protected_owner_bytes(Path(grant['path'])))
+        if worker.review_control_revision(task['native_review'])!=grant_body['prior_control_head']:
             return
         runtime,request,unit=self.native_review_context(issue)
         old=worker.qualify_review(runtime,issue,request)
