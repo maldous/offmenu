@@ -74,7 +74,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                     issue=Issue(id=f'00000000-0000-4000-8000-{number:012d}',
                         identifier=f'UIF-{number}',title='Inspect existing source',state=state)
                     remote.update(id=issue.id,identifier=issue.identifier,title=issue.title,
-                        description='Inspect exact behavior without coding replay.',project=dict(id=adapter.PROJECT),
+                        description='Inspect exact behavior without coding replay.'+'x'*16384,project=dict(id=adapter.PROJECT),
                         assignee=None,delegate=None,labels=dict(nodes=[]),state=dict(name=state),
                         inverseRelations=dict(nodes=[]))
                     with self.assertRaisesRegex(AdmissionError,'owner_policy_discovery_only'):
@@ -85,6 +85,8 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                     spec,_=prepare.owner_qualification_spec(current.config,policy,record['selection'])
                     self.assertIn('src/offmenu/delivery/engine.py',spec['prompt'])
                     self.assertIn('never propose replaying coding',spec['prompt'])
+                    self.assertIn('CONTROL checkout '+str(prepare.SOURCE),spec['prompt'])
+                    self.assertIn('an older TASK snapshot alone',spec['prompt'])
                 self.assertEqual(len(launches),5)
                 self.assertEqual(clone.call_count,5)
                 promote.assert_not_called();publication.assert_not_called()
