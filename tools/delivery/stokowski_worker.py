@@ -441,16 +441,13 @@ def review_attempt(runtime, issue, request, policy, binding, *, current=None):
     previous=pending.get('previous_attempt')
     if previous is not None and previous.get('receipt')!=ref:
         raise AdmissionError('native_review_prelaunch_predecessor_changed')
-    if (Path(policy['current_runtime'])/('unit-review-'+issue+'.json')).exists():
-        # A completed successor has an incoming packet; its original failed
-        # predecessor remains the same immutable selection, never another retry.
-        if previous is None:
-            raise AdmissionError('native_review_prelaunch_already_reviewed')
     result=pinned_record(ref)
     if not (result.get('status')=='failed' and result.get('child_started') is False
             and result.get('child_tree_gone') is True
             and result.get('launch_classification')=='confinement-prelaunch-refusal'):
         return base,directory,None
+    if (Path(policy['current_runtime'])/('unit-review-'+issue+'.json')).exists() and previous is None:
+        raise AdmissionError('native_review_prelaunch_already_reviewed')
     intent=json.loads((directory/'intent.json').read_text())
     if (result.get('origin')!=REVIEW_ORIGIN or result.get('lease')!=base
         or result.get('request')!=request or result.get('parent_binding')!=binding
