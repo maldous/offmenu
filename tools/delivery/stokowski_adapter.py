@@ -1512,7 +1512,7 @@ class CurrentWork:
                 if any(row[0] == lease for row in rows):
                     raise AdmissionError('current_retained_lease_requires_reconciliation')
                 for _,status,binding in rows:
-                    if status != 'finished' and any(overlap(a,b) for a in task['allowed_paths']
+                    if status not in ('finished','failed') and any(overlap(a,b) for a in task['allowed_paths']
                             for b in json.loads(binding)['write_roots']):
                         raise AdmissionError('current_first_dispatch_ownership_conflict')
             from symphony_workspace import workspace_processes
@@ -1534,27 +1534,46 @@ class CurrentWork:
             and time.time()-checked > policy['symphony']['provider_proof_ttl_seconds']):
             # Requalify finite owner authority; a published entry is not permission
             # to manufacture proof freshness after its approved authority expires.
-            record = self.state.get('intake',{}).get(issue,{})
-            if not isinstance(record.get('reference'),str):
-                raise AdmissionError('current_first_dispatch_authority_missing')
-            _, authority = self._intake_authority(record['reference'],
-                self.admitted_route(manifest['project_id']))
-            pending = self.state.get('successor_request',{})
-            if (record.get('status') != 'qualified' or record.get('authority') != authority
-                or authority['decision'] != 'owner-qualified'
-                or authority['issue_id'] != entry['issue_id']
-                or authority['accepted_scope'] != task['allowed_paths']
-                or authority['acceptance'] != task['acceptance']
-                or pending.get('status') not in ('published','duplicate')
-                or pending.get('handoff') != authority['handoff']):
-                raise AdmissionError('current_first_dispatch_authority_or_publication')
-            handoff = self._private_pin(authority['handoff'])
-            packet = self._private_pin(handoff['task_packet'])
-            if (packet['selected_current']['task_runtime'] != str(runtime)
-                or packet['execution_outcome']['uuid'] != entry['issue_id']
-                or type(packet.get('expires_at')) not in (int,float)
-                or not math.isfinite(packet['expires_at']) or packet['expires_at'] < time.time()):
-                raise AdmissionError('current_first_dispatch_authority_expired')
+            if 'owner_intake_policy' in self.config:
+                from stokowski_prepare import (owner_intake_policy, owner_policy_contract,
+                                               owner_policy_task_source)
+                delegated = owner_intake_policy(self.config, creating=True)
+                contract = owner_policy_contract(self.config, delegated, issue)
+                selected = owner_policy_task_source(self.config,issue,manifest['project_id'])
+                if (delegated['coordinator_runtime'] != str(self.runtime)
+                    or contract['issue_id'] != entry['issue_id']
+                    or contract['project_id'] != manifest['project_id']
+                    or contract['scope'] != task['allowed_paths']
+                    or contract['acceptance'] != task['acceptance']
+                    or contract['resources'] != task['resources']
+                    or contract['prompt'] != approved['prompt']
+                    or contract['timeout_seconds'] != approved['timeout_seconds']
+                    or selected['head'] != manifest['base_revision']
+                    or selected['branch'] != manifest['branch']
+                    or selected['checkout'] != str(source)):
+                    raise AdmissionError('current_first_dispatch_owner_policy_binding')
+            else:
+                record = self.state.get('intake',{}).get(issue,{})
+                if not isinstance(record.get('reference'),str):
+                    raise AdmissionError('current_first_dispatch_authority_missing')
+                _, authority = self._intake_authority(record['reference'],
+                    self.admitted_route(manifest['project_id']))
+                pending = self.state.get('successor_request',{})
+                if (record.get('status') != 'qualified' or record.get('authority') != authority
+                    or authority['decision'] != 'owner-qualified'
+                    or authority['issue_id'] != entry['issue_id']
+                    or authority['accepted_scope'] != task['allowed_paths']
+                    or authority['acceptance'] != task['acceptance']
+                    or pending.get('status') not in ('published','duplicate')
+                    or pending.get('handoff') != authority['handoff']):
+                    raise AdmissionError('current_first_dispatch_authority_or_publication')
+                handoff = self._private_pin(authority['handoff'])
+                packet = self._private_pin(handoff['task_packet'])
+                if (packet['selected_current']['task_runtime'] != str(runtime)
+                    or packet['execution_outcome']['uuid'] != entry['issue_id']
+                    or type(packet.get('expires_at')) not in (int,float)
+                    or not math.isfinite(packet['expires_at']) or packet['expires_at'] < time.time()):
+                    raise AdmissionError('current_first_dispatch_authority_expired')
             proof_path = runtime/'provider-proof.json'
             before = proof_path.read_bytes()
             if str(proof_path) in admission['inputs'] or proof_path.with_suffix('.pending').exists():

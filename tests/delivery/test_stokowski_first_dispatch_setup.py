@@ -1,6 +1,7 @@
 """First coding setup only: synthetic provider authority and real local Git.
 
-No provider, Pool, protected writer, service or coding child is invoked.
+No real provider, protected writer, service or coding child is invoked.
+Pool lifecycle checks use only disposable fixture custody.
 """
 import asyncio
 import hashlib
@@ -19,6 +20,7 @@ from unittest.mock import Mock, patch
 import test_stokowski_current_dispatch as fixtures
 import stokowski_adapter as adapter
 from symphony_capacity import AdmissionError
+from symphony_capacity import Pool
 
 REAL_CHECK_OUTPUT = subprocess.check_output
 
@@ -94,6 +96,68 @@ class FirstDispatchSetupTests(unittest.TestCase):
         with self.assertRaisesRegex(AdmissionError,'provider_source_pin'):
             f.current.context(issue)
         probe.assert_not_called()
+
+    def test_failed_terminal_pool_lease_does_not_reserve_first_dispatch_scope(self):
+        f, issue, runtime, probe = self.provider_fixture()
+        task = json.loads((runtime/'manifest.json').read_text())['tasks'][issue]
+        binding = dict(branch='bugfix/terminal-lease', head='a'*40, owner='previous-unit',
+            write_roots=task['allowed_paths'], resources=task['resources'], task_sha256='b'*64)
+        pool = Pool(f.policy['symphony']['pool_path'], f.policy)
+        provider = dict(route='codex-chatgpt',available=True,checked_at=time.time(),session_ceiling=1)
+        host = dict(cpu_millis=64000,available_memory_bytes=128*1024**3,available_disk_bytes=1024**4)
+        pool.admit('previous-failed-unit',binding,provider,host)
+        pool.finish('previous-failed-unit',True,'failed')
+        self.assertEqual(pool.status()[0]['status'],'failed')
+        f.current.context(issue)
+        probe.assert_called_once()
+        pool.admit('different-active-unit',binding,provider,host)
+        with self.assertRaisesRegex(AdmissionError,'current_first_dispatch_ownership_conflict'):
+            f.current.context(issue)
+        pool.cancel('different-active-unit')
+        with self.assertRaisesRegex(AdmissionError,'current_first_dispatch_ownership_conflict'):
+            f.current.context(issue)
+        self.assertEqual(pool.status()[1]['status'],'failed')
+
+    def test_owner_policy_first_dispatch_refreshes_only_same_frozen_contract(self):
+        f, issue, runtime, probe = self.provider_fixture()
+        c = f.current
+        manifest = json.loads((runtime/'manifest.json').read_text())
+        task = manifest['tasks'][issue]
+        request = json.loads((runtime/'requests'/(issue+'.json')).read_text())
+        c.config['owner_intake_policy'] = dict(path=str(f.temp/'sealed-policy'),sha256='c'*64)
+        contract = dict(issue_id=task['issue_id'],project_id=manifest['project_id'],
+            scope=task['allowed_paths'],acceptance=task['acceptance'],resources=task['resources'],
+            prompt=request['prompt'],timeout_seconds=request['timeout_seconds'])
+        selected = dict(head=manifest['base_revision'],branch=manifest['branch'],
+            checkout=json.loads((runtime/'current-admission.json').read_text())['source'])
+        import stokowski_prepare as prepare
+        authority = f.stack.enter_context(patch.object(prepare,'owner_intake_policy',
+            return_value=dict(coordinator_runtime=str(c.runtime))))
+        f.stack.enter_context(patch.object(prepare,'owner_policy_contract',return_value=contract))
+        f.stack.enter_context(patch.object(prepare,'owner_policy_task_source',return_value=selected))
+        legacy = f.stack.enter_context(patch.object(c,'_intake_authority',
+            side_effect=AssertionError('Owner policy must not use legacy intake')))
+        before = (runtime/'provider-proof.json').read_bytes()
+        immutable = {name:(runtime/name).read_bytes() for name in
+                     ('current-admission.json','manifest.json','requests/'+issue+'.json')}
+        c.context(issue)
+        authority.assert_called_once_with(c.config,creating=True)
+        probe.assert_called_once()
+        legacy.assert_not_called()
+        self.assertEqual((runtime/'provider-proof-history'/
+            (hashlib.sha256(before).hexdigest()+'.json')).read_bytes(),before)
+        self.assertEqual(immutable,{name:(runtime/name).read_bytes() for name in immutable})
+        (runtime/'provider-proof.json').write_bytes(before)
+        selected['head'] = 'd'*40
+        with self.assertRaisesRegex(AdmissionError,'current_first_dispatch_owner_policy_binding'):
+            c.context(issue)
+        self.assertEqual((runtime/'provider-proof.json').read_bytes(),before)
+        probe.assert_called_once()
+        selected['head'] = manifest['base_revision']
+        authority.side_effect = AdmissionError('owner_policy_binding')
+        with self.assertRaisesRegex(AdmissionError,'owner_policy_binding'):
+            c.context(issue)
+        probe.assert_called_once()
 
     def test_normal_workspace_seam_uses_self_contained_bundle_and_refuses_dirty_retained(self):
         f = self.fixture()
