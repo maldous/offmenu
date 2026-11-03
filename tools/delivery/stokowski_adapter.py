@@ -2782,9 +2782,15 @@ class CurrentWork:
                     integration_acceptance=acceptance, prepare_unit=preparation)
                 result = await module.consume_boundary(self, issue, binding=binding, adapters=trusted)
                 return result, authorize
-            # The fixed publisher transport has its own 25-second bound. Leave
-            # room for the original owner proofs before entering that transport.
-            result, authorize = await asyncio.wait_for(consume(), timeout=60)
+            # Local proof readers are synchronous and finitely bounded. An
+            # aggregate async timer can expire during them, then cancel the
+            # already-recorded intent at helper spawn. The fixed helper owns
+            # its transport deadline; other adapter routes retain their bound.
+            fixed_publisher = (adapters_factory is module.owner_adapters
+                and binding.phase in ('integration','release')
+                and 'publisher_invocation' in selection['context'])
+            result, authorize = (await consume() if fixed_publisher else
+                await asyncio.wait_for(consume(), timeout=60))
             state.update(status=result['status'], projection=result)
             effect = result.get('effect', {})
             if (result.get('operation_id') == binding.operation_id
@@ -2792,7 +2798,9 @@ class CurrentWork:
                 and result.get('next_action') == 'existing-unit-consumer'
                 and effect.get('operation_id') == binding.operation_id
                 and effect.get('status') == 'verified' and effect.get('child_tree_gone') is True):
-                if await asyncio.wait_for(authorize(self, issue, binding), timeout=10) is not True:
+                authorized = (await authorize(self, issue, binding) if fixed_publisher else
+                    await asyncio.wait_for(authorize(self, issue, binding), timeout=10))
+                if authorized is not True:
                     raise AdmissionError('native_harness_owner_authority_missing')
                 if ('owner_intake_policy' in self.config
                     and identifier not in self.config.get('native_harness_boundaries', {})):
