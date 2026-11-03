@@ -40,6 +40,8 @@ MANIFEST_LIMIT = 16*1024*1024
 PUBLIC_CA = 'venv/lib/python3.12/site-packages/certifi/cacert.pem'
 LIMIT = 65536
 WIRE_LIMIT = 16384
+# The reader returns two separately bounded 1 MiB values plus JSON framing.
+PREPARE_REPLY_LIMIT = 2 * 1048576 + 64
 TIMEOUT = 180
 ENV = {'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8',
        'LANGSMITH_TRACING': 'false', 'LANGCHAIN_TRACING_V2': 'false'}
@@ -919,9 +921,10 @@ class _Host:
         child=subprocess.run(['/usr/bin/sudo','-n','-u','#1000','--',str(OWNER_PYTHON),'-I','-B',
             str(code),'--qualify-native'],input=wire(dict(config=base,request=r),1048576),
             stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=60,cwd=INSTALL,env=ENV)
-        require(child.returncode == 0 and len(child.stdout) <= 1048576,'native_prepare_reader')
-        value=decode(child.stdout,1048576)
+        require(child.returncode == 0 and len(child.stdout) <= PREPARE_REPLY_LIMIT,'native_prepare_reader')
+        value=decode(child.stdout,PREPARE_REPLY_LIMIT)
         require(exact(value,{'config','objects'}),'native_prepare_reader_fields')
+        wire(value['config'],1048576);wire(value['objects'],1048576)
         config=value['config'];n=config['snapshot']['native_runtime'];key=fingerprint(config['binding'])
         inner=dict(version=1,mode='observe',operation_id=key,source_sha256=fingerprint(n['source']),
             **{k:n[k] for k in ('issue_id','project_id','owner','unit_sha256','packet_sha256')})
@@ -1362,7 +1365,9 @@ def main():
         require(current.config['source_head'] == p['source_head']
             and all(current.config['source_sha256'].get(k) == v for k,v in p['source_sha256'].items()),
             'native_prepare_reader_source')
-        sys.stdout.buffer.write(wire(qualify_native_publication(body['config'],body['request'],current),1048576))
+        value=qualify_native_publication(body['config'],body['request'],current)
+        wire(value['config'],1048576);wire(value['objects'],1048576)
+        sys.stdout.buffer.write(wire(value,PREPARE_REPLY_LIMIT))
         return
     require(len(sys.argv) == 1, 'arguments')
     os.umask(0o077)
