@@ -327,6 +327,22 @@ def review_source(source):
     return digest(files)
 
 
+def infrastructure_review_rework(findings):
+    return (isinstance(findings,list) and bool(findings) and all(isinstance(value,str)
+        and 'bwrap' in value and 'NETLINK_ROUTE' in value
+        and 'Operation not permitted' in value for value in findings))
+
+
+def review_control_revision(pending):
+    return pending.get('control_revision',pending.get('precontract_recovery',{}).get('control_revision'))
+
+
+def review_stage_identity(policy):
+    if 'owner_rework' in policy:
+        return digest(dict(validation_identity=policy['validation_identity'],owner_rework=policy['owner_rework']))
+    return policy['validation_identity']
+
+
 def review_contract(runtime, issue, request):
     manifest = load_manifest(runtime/'manifest.json', expected_branch=None)
     task = manifest['tasks'][issue]
@@ -342,11 +358,13 @@ def review_contract(runtime, issue, request):
     current = None
     if not staged:
         fields |= {'current_runtime', 'validation_receipt'}
+        if 'owner_rework' in policy:
+            fields.add('owner_rework')
     if (set(policy) != fields or policy['schema'] != REVIEW_ORIGIN
         or policy['issue'] != issue or policy['project_id'] != manifest['project_id']
         or not isinstance(policy['reviewer_owner'],str) or not policy['reviewer_owner'].strip() or not policy['owner']
         or policy['reviewer_owner'] in policy['excluded_owners']
-        or policy['stage_identity'] != (task['stage_binding']['identity'] if staged else policy['validation_identity'])
+        or policy['stage_identity'] != (task['stage_binding']['identity'] if staged else review_stage_identity(policy))
         or policy['resources'] != task['resources'] or policy['acceptance'] != task['acceptance']
         or (policy['provider'],policy['model'],policy['effort']) != ('codex-chatgpt',MODEL,'medium')
         or policy['require_stopped_child'] is not True
@@ -358,7 +376,7 @@ def review_contract(runtime, issue, request):
         # of coordinator memory before admitting any native child.
         from stokowski_adapter import CurrentWork
         current = CurrentWork(Path(policy['current_runtime']), read_only=True)
-        qualified_runtime, qualified_request, unit = current.native_review_binding(issue)
+        qualified_runtime, qualified_request, unit = current.native_review_binding(issue,request=request)
         if qualified_runtime != runtime or qualified_request != request or unit != policy['unit_binding']:
             raise AdmissionError('native_review_current_binding')
     capacity = json.loads((runtime/'capacity-policy.json').read_text())
@@ -409,6 +427,17 @@ def review_contract(runtime, issue, request):
     lease = 'review-' + digest(dict(runtime=str(runtime),issue=issue,stage=policy['stage_identity']))
     if any(a['lease'] == lease for a in authors):
         raise AdmissionError('native_review_author_lease')
+    if policy.get('owner_rework'):
+        old,incoming=current._native_review_rework_shape(issue,policy)
+        marker=policy['owner_rework']
+        prior=qualify_review(runtime,issue,dict(kind=REVIEW_ORIGIN,policy=marker['prior_policy']))
+        expected=dict(version=1,origin=REVIEW_ORIGIN,issue=issue,unit_binding=policy['unit_binding'],
+            policy=marker['prior_policy'],receipt=marker['prior_receipt'],lease=prior['lease'],
+            native_session_id=prior['session_id'],source=prior['artifact']['source'],
+            verdict=prior['artifact']['verdict'],findings=prior['artifact']['findings'],
+            accepted_delivery=False,action=None,merge_effect='not-applicable')
+        if prior!=old or incoming!=expected:
+            raise AdmissionError('native_review_rework_prior_qualification')
     return policy, binding, review_attempt(runtime,issue,request,policy,binding,current=current)[0]
 
 
@@ -418,6 +447,8 @@ def base_review_lease(runtime, issue, policy):
 
 def review_directory(runtime, issue, policy, lease):
     name='review-'+issue
+    if policy.get('owner_rework'):
+        name+='-owner-rework-'+policy['stage_identity']
     if lease!=base_review_lease(runtime,issue,policy):
         name+=('-startup-' if lease.startswith('review-startup-') else '-prelaunch-')+lease[-12:]
     return Path(runtime)/'attempts'/name
@@ -431,13 +462,16 @@ def review_attempt(runtime, issue, request, policy, binding, *, current=None):
     """
     base=base_review_lease(runtime,issue,policy)
     directory=review_directory(runtime,issue,policy,base)
+    if policy.get('owner_rework'):
+        return base,directory,None  # One owner generation; no automatic successors.
     path=directory/'receipt.json'
     if 'current_runtime' not in policy or not path.exists():
         return base,directory,None
     ref=dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
     if current is None:
         raise AdmissionError('native_review_prelaunch_owner')
-    pending=current.state['tasks'][issue].get('native_review',{})
+    pending=(current.native_review_state(issue,request) if hasattr(current,'native_review_state')
+             else current.state['tasks'][issue].get('native_review',{}))
     earlier=pending.get('earlier_attempts',[])
     if not isinstance(earlier,list) or len(earlier)>1:
         raise AdmissionError('native_review_predecessor_chain')
@@ -663,7 +697,8 @@ def review_precontract_absence(runtime, issue, request):
     if 'current_runtime' not in policy:
         raise AdmissionError('native_review_precontract_scope')
     directory = review_directory(runtime,issue,policy,lease)
-    incoming = Path(policy['current_runtime'])/('unit-review-'+issue+'.json')
+    suffix=('-owner-rework-'+digest(policy['owner_rework'])) if policy.get('owner_rework') else ''
+    incoming = Path(policy['current_runtime'])/('unit-review-'+issue+suffix+'.json')
     if os.path.lexists(directory) or os.path.lexists(incoming):
         raise AdmissionError('native_review_precontract_artifact')
     capacity = json.loads((runtime/'capacity-policy.json').read_text())
@@ -708,7 +743,7 @@ def review_provider_selection(runtime, issue, request, policy, lease, *, launchi
         return json.loads((runtime/'provider-proof.json').read_text()), None
     from stokowski_adapter import CurrentWork
     current = CurrentWork(Path(policy['current_runtime']),read_only=True)
-    pending = current.state['tasks'][issue].get('native_review',{})
+    pending = current.native_review_state(issue,request)
     identity = digest(dict(runtime=str(runtime),request=request,unit=policy['unit_binding']))
     if (pending.get('identity') != identity or pending.get('request') != request
         or (launching and pending.get('status') != 'launch-intent')):
@@ -754,7 +789,7 @@ def execute_review(runtime, issue, request):
             checkpoint(intent_path,intent)
         # A crash during admission remains uncertain; never infer no effect.
         provider, provider_ref = review_provider_selection(runtime,issue,request,policy,lease,launching=True)
-        if lease!=base_review_lease(runtime,issue,policy):
+        if lease!=base_review_lease(runtime,issue,policy) or policy.get('owner_rework'):
             review_process_absence(runtime,policy,ignore_pid=os.getpid())
             if review_contract(runtime,issue,request)[2]!=lease:
                 raise AdmissionError('native_review_prelaunch_selection_changed')

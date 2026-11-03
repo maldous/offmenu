@@ -532,7 +532,7 @@ async def prepare_native_unit(current, identifier, *, linear_client=None):
     spec,state=map(json.loads,row)
     native=current._completed_native_evidence(identifier,original,manifest)
     review=qualify_native_review(current,identifier)
-    require(review == read_record(current.runtime/('unit-review-'+identifier+'.json'))
+    require(review == read_record(current.unit_review_path(identifier))
             and review['unit_binding']==unit and review['verdict']=='accept' and not review['findings'], 'native_prepare_independent_review')
     policy=load_release_policy(SOURCE/'config/delivery-release-policy.json')
     def ref(path):
@@ -544,7 +544,7 @@ async def prepare_native_unit(current, identifier, *, linear_client=None):
     handoff=dict(version=1,kind='delivery-handoff-v1',issue_id=issue.id,project_id=manifest['project_id'],
         owner=current.config['owner'],origin=dict(kind='native-coding-v1',evidence=author),source=source,
         outputs=[dict(path=n,sha256=h) for n,h in sorted(spec['outputs'].items())],
-        evidence=[author,ref(current.runtime/('unit-review-'+identifier+'.json'))],
+        evidence=[author,ref(current.unit_review_path(identifier))],
         attempt=dict(id=native['session_id'],lease_id=native['lease'],admission=ref(original/'current-admission.json')),
         operation=dict(id=selected['operation_key'],backend='windmill',job_id=state['logical_job_id'],status='succeeded',
             command_sha256=read_record(original/'validation-receipt.json')['command_sha256'],
@@ -723,7 +723,7 @@ def owner_adapters(current, issue, binding, selection, *, linear_client=None):
         require(bound.phase in ('integration', 'release'), 'review_owner_phase')
         if 'native_runtime' in selected['context']:
             from stokowski_adapter import read_record
-            return read_record(current.private(str(current.runtime/('unit-review-'+issue.identifier+'.json'))))
+            return read_record(current.private(str(current.unit_review_path(issue.identifier))))
         return pinned_private(current, selected['context']['unit_review'])
     def integration_acceptance(bound, review_packet, handoff, candidate):
         authorize(current, issue, bound)
@@ -777,7 +777,7 @@ def owner_adapters(current, issue, binding, selection, *, linear_client=None):
         authorize(current,issue,bound)
         context=selected['context']
         native_journal_acceptance(current,issue,context['native_runtime'],handoff)
-        incoming=current.runtime/('unit-review-'+issue.identifier+'.json')
+        incoming=current.unit_review_path(issue.identifier)
         if incoming.exists():
             packet=review(current,issue,bound)
             require(current._check_unit_review(packet) == current.gate_binding(issue,observation=True),
@@ -1027,7 +1027,7 @@ def completed_native_continuation(current, issue, binding, packet, selection):
     require(fingerprint(unit) == binding.unit_sha256
             and context['pending_unit_review']['unit_binding'] == unit,
             'completed_native_unit')
-    review=read_record(current.private(str(current.runtime/('unit-review-'+issue.identifier+'.json'))))
+    review=read_record(current.private(str(current.unit_review_path(issue.identifier))))
     gate=current.state['tasks'][issue.identifier].get('unit_gate',{})
     require(gate.get('binding') == unit and gate.get('disposition') == 'approved'
             and gate.get('handled') is True and gate.get('unit_review') == 'approved'

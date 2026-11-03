@@ -253,7 +253,7 @@ class CurrentWork:
         self.read_only = read_only
         self.runtime = runtime.resolve()
         self.config, self.config_path, self.owner_custody = current_config(runtime)
-        if set(self.config) - {'qualified_successor', 'project_route', 'project_routes', 'completed_native_validations', 'completed_executor_revisions', 'normal_intake', 'native_review_policies', 'native_review_template', 'catalog_versions', 'native_harness_boundaries', 'owner_intake_policy'} != {'version', 'owner', 'runtime_root', 'catalog',
+        if set(self.config) - {'qualified_successor', 'project_route', 'project_routes', 'completed_native_validations', 'completed_executor_revisions', 'normal_intake', 'native_review_policies', 'native_review_template', 'native_review_runtime_rework', 'catalog_versions', 'native_harness_boundaries', 'owner_intake_policy'} != {'version', 'owner', 'runtime_root', 'catalog',
                                'source_head', 'source_sha256', 'workflow_sha256', 'policy_sha256', 'installation_sha256'}:
             raise AdmissionError('current_config_fields')
         validated_project_route(self.config.get('project_route', project_route(PROJECT)))
@@ -946,7 +946,7 @@ class CurrentWork:
                     row = db.execute('SELECT status,outcome FROM leases WHERE id=?', (lease,)).fetchone()
                 if row != ('finished', 'succeeded'):
                     return False
-            review = read_record(self.runtime/('unit-review-' + issue + '.json'))
+            review = read_record(self.unit_review_path(issue))
             return (digest(review) == gate['review_sha256']
                 and self._check_unit_review(review) == gate['binding']
                 and self.gate_binding(SimpleNamespace(identifier=issue, id=entry['issue_id']),
@@ -997,7 +997,7 @@ class CurrentWork:
         else:
             if not self._reconciled_unit(issue):
                 raise AdmissionError('successor_prior_unit_unreconciled')
-            review = self.runtime/('unit-review-' + issue + '.json')
+            review = self.unit_review_path(issue)
             history['terminal_review'] = dict(path=str(review), sha256=file_sha(review))
             history['terminal_unit'] = self.state['tasks'][issue]['unit_gate']['binding']
         self.state.setdefault('successor_history', []).append(history)
@@ -1087,7 +1087,7 @@ class CurrentWork:
         import copy
         view = copy.copy(self)
         view.entries = {issue: entry}
-        review = read_record(self.runtime/('unit-review-' + issue + '.json'))
+        review = read_record(self.unit_review_path(issue))
         # This checks the actual journal status, cancellation/reconciliation,
         # immutable operation, native output and independent review evidence.
         if (digest(review) != trigger['review_sha256']
@@ -2808,7 +2808,7 @@ class CurrentWork:
                             raise AdmissionError('source_outcome_module_path')
                         canonical = await module.verified_canonical_source(self, issue, binding)
                         packet = self._private_pin(selection['packet'])
-                        review_path = self.private(str(self.runtime/('unit-review-'+identifier+'.json')))
+                        review_path = self.private(str(self.unit_review_path(identifier)))
                         outcome = dict(effect=effect, handoff=packet['handoff'],
                             review=dict(path=str(review_path), sha256=file_sha(review_path)),
                             canonical=canonical['evidence'])
@@ -2957,12 +2957,177 @@ class CurrentWork:
             raise AdmissionError('native_review_template_not_materialized')
         return policy_ref
 
-    def native_review_binding(self, issue):
+    def unit_review_path(self, issue):
+        pending=self.state['tasks'].get(issue,{}).get('native_review',{})
+        marker=pending.get('owner_rework')
+        suffix=('-owner-rework-'+digest(marker)) if marker else ''
+        return self.runtime/('unit-review-'+issue+suffix+'.json')
+
+    def native_review_state(self, issue, request):
+        """Select current or exactly retained review state, never rewrite it."""
+        task=self.state['tasks'][issue]
+        pending=task.get('native_review',{})
+        if pending.get('policy')==request['policy'] or pending.get('request')==request:
+            return pending
+        history=task.get('native_review_history',[])
+        if (len(history)==1 and pending.get('owner_rework')
+            and history[0]['native_review'].get('policy')==request['policy']):
+            return history[0]['native_review']
+        raise AdmissionError('native_review_generation_selection')
+
+    def _native_review_rework_grant(self):
+        ref=self.config.get('native_review_runtime_rework')
+        if ref is None:
+            return None
+        if (not self.owner_custody or not isinstance(ref,dict) or set(ref)!={'path','sha256'}):
+            raise AdmissionError('native_review_rework_owner')
+        raw=protected_owner_bytes(Path(ref['path']))
+        grant=json.loads(raw)
+        if (hashlib.sha256(raw).hexdigest()!=ref['sha256']
+            or set(grant)!={'schema','owner','failure_class','guard_sha256','prior_guard_sha256',
+                           'prior_control_head','max_generations'}
+            or grant['schema']!='native-review-runtime-rework-v1'
+            or grant['owner']!=self.config['owner']
+            or grant['failure_class']!='bwrap-netlink-route-eperm'
+            or type(grant['max_generations']) is not int or grant['max_generations']!=1
+            or not re.fullmatch('[0-9a-f]{40}',str(grant['prior_control_head']))
+            or not re.fullmatch('[0-9a-f]{64}',str(grant['prior_guard_sha256']))
+            or grant['prior_guard_sha256']==grant['guard_sha256']):
+            raise AdmissionError('native_review_rework_grant')
+        from coding_child_launch import installed_policy, GUARD
+        if installed_policy()['sha256'][GUARD]!=grant['guard_sha256']:
+            raise AdmissionError('native_review_rework_runtime')
+        self._source_git('merge-base','--is-ancestor',grant['prior_control_head'],self.config['source_head'])
+        return ref
+
+    def _native_review_rework_shape(self, issue, policy):
+        """Reopen the owner grant and retained terminal generation independently."""
+        import stokowski_worker as worker
+        marker=policy['owner_rework']
+        if (not isinstance(marker,dict) or set(marker)!={'schema','generation','grant',
+                'prior_policy','prior_receipt','prior_incoming','prior_state_sha256'}
+            or marker['schema']!='native-review-owner-rework-v1'
+            or type(marker['generation']) is not int or marker['generation']!=1
+            or marker['grant']!=self._native_review_rework_grant()):
+            raise AdmissionError('native_review_rework_binding')
+        task=self.state['tasks'][issue]
+        history=task.get('native_review_history',[])
+        if (task.get('native_review',{}).get('owner_rework')!=marker
+            or len(history)!=1 or set(history[0])!={'native_review','unit_gate','incoming'}
+            or digest(history[0])!=marker['prior_state_sha256']
+            or history[0]['native_review'].get('owner_rework')
+            or history[0]['native_review'].get('policy')!=marker['prior_policy']
+            or history[0]['incoming']!=marker['prior_incoming']
+            or marker['prior_incoming']['path']!=str(self.runtime/('unit-review-'+issue+'.json'))):
+            raise AdmissionError('native_review_rework_history')
+        old_policy=worker.pinned_record(marker['prior_policy'])
+        grant=worker.pinned_record(marker['grant'])
+        if worker.review_control_revision(history[0]['native_review'])!=grant['prior_control_head']:
+            raise AdmissionError('native_review_rework_runtime_predecessor')
+        old=worker.pinned_record(marker['prior_receipt'])
+        incoming=worker.pinned_record(marker['prior_incoming'])
+        gate=history[0]['unit_gate']
+        if (old_policy.get('owner_rework') or old.get('status')!='succeeded'
+            or old.get('child_tree_gone') is not True or old.get('exit_code')!=0
+            or not old.get('session_id') or not old.get('turn_completed')
+            or old.get('artifact',{}).get('verdict')!='rework'
+            or not worker.infrastructure_review_rework(old['artifact'].get('findings'))
+            or incoming.get('receipt')!=marker['prior_receipt']
+            or incoming.get('policy')!=marker['prior_policy']
+            or incoming.get('verdict')!='rework' or incoming.get('unit_binding')!=policy['unit_binding']
+            or gate.get('binding')!=policy['unit_binding'] or gate.get('handled') is not True
+            or gate.get('unit_review')!='rework' or gate.get('accepted_delivery') is not False
+            or gate.get('review_sha256')!=digest(incoming)):
+            raise AdmissionError('native_review_rework_terminal')
+        expected=dict(old_policy,owner_rework=marker,
+            stage_identity=worker.review_stage_identity(policy),
+            excluded_sessions=old_policy['excluded_sessions']+[old['session_id']])
+        if policy!=expected:
+            raise AdmissionError('native_review_rework_scope')
+        return old, incoming
+
+    def prepare_native_review_rework(self, issue, *, materialize=True):
+        """One normal owner admission after a corrected infrastructure-only review.
+
+        The original incoming, Pool leases, policies and terminal gate remain
+        retained. This generation gets a distinct policy, directory and incoming.
+        """
+        import stokowski_worker as worker
+        task=self.state['tasks'][issue]
+        if ((self.read_only and materialize) or task.get('native_review_history')
+            or task.get('unit_gate',{}).get('unit_review')!='rework'
+            or self.config.get('native_review_runtime_rework') is None):
+            return
+        grant=self._native_review_rework_grant()
+        if worker.review_control_revision(task['native_review'])!=worker.pinned_record(grant)['prior_control_head']:
+            return
+        runtime,request,unit=self.native_review_context(issue)
+        old=worker.qualify_review(runtime,issue,request)
+        if not worker.infrastructure_review_rework(old['artifact'].get('findings')):
+            return  # Code rework retains the original fresh-owner coding hold.
+        policy=worker.pinned_record(request['policy'])
+        if policy.get('owner_rework') or old['artifact']['verdict']!='rework':
+            raise AdmissionError('native_review_rework_recursive')
+        incoming_path=self.unit_review_path(issue)
+        incoming_ref=dict(path=str(incoming_path),sha256=file_sha(incoming_path))
+        incoming=worker.pinned_record(incoming_ref)
+        if (self._check_unit_review(incoming)!=unit
+            or task['native_review'].get('status')!='qualified'
+            or task['unit_gate'].get('handled') is not True
+            or task['unit_gate'].get('accepted_delivery') is not False
+            or task['unit_gate'].get('review_sha256')!=digest(incoming)):
+            raise AdmissionError('native_review_rework_unit')
+        prior=dict(native_review=json.loads(json.dumps(task['native_review'])),
+            unit_gate=json.loads(json.dumps(task['unit_gate'])),incoming=incoming_ref)
+        directory=worker.review_directory(runtime,issue,policy,old['lease'])
+        marker=dict(schema='native-review-owner-rework-v1',generation=1,grant=grant,
+            prior_policy=request['policy'],prior_receipt=dict(path=str(directory/'receipt.json'),
+            sha256=file_sha(directory/'receipt.json')),prior_incoming=incoming_ref,prior_state_sha256=digest(prior))
+        fresh=dict(policy,owner_rework=marker,excluded_sessions=policy['excluded_sessions']+[old['session_id']])
+        fresh['stage_identity']=worker.review_stage_identity(fresh)
+        path=runtime/('native-review-owner-rework-'+digest(marker)+'.json')
+        raw=(json.dumps(fresh,sort_keys=True,indent=2)+'\n').encode()
+        ref=dict(path=str(path),sha256=hashlib.sha256(raw).hexdigest())
+        lease=worker.base_review_lease(runtime,issue,fresh)
+        new_directory=worker.review_directory(runtime,issue,fresh,lease)
+        new_incoming=self.runtime/('unit-review-'+issue+'-owner-rework-'+digest(marker)+'.json')
+        capacity=read_record(runtime/'capacity-policy.json')
+        database=Path(capacity['symphony']['pool_path'])/'state.sqlite'
+        worker.review_process_absence(runtime,policy)
+        with sqlite3.connect(database.as_uri()+'?mode=ro',uri=True) as db:
+            if db.execute('SELECT 1 FROM leases WHERE id=?',(lease,)).fetchone():
+                raise AdmissionError('native_review_rework_retained_lease')
+        if os.path.lexists(new_directory) or os.path.lexists(new_incoming):
+            raise AdmissionError('native_review_rework_retained_artifact')
+        if not materialize:
+            return dict(policy=ref,body=fresh,prior=prior,lease=lease,
+                directory=str(new_directory),incoming=str(new_incoming))
+        if path.exists():
+            if path.is_symlink() or path.read_bytes()!=raw:
+                raise AdmissionError('native_review_rework_policy_conflict')
+        else:
+            with path.open('xb') as stream:
+                os.fchmod(stream.fileno(),0o600);stream.write(raw);stream.flush();os.fsync(stream.fileno())
+            descriptor=os.open(runtime,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+            try:os.fsync(descriptor)
+            finally:os.close(descriptor)
+        identity=digest(dict(runtime=str(runtime),request=dict(kind=worker.REVIEW_ORIGIN,policy=ref),unit=unit))
+        task['native_review_history']=[prior]
+        task['native_review']=dict(policy=ref,owner_rework=marker,identity=identity,
+            request=dict(kind=worker.REVIEW_ORIGIN,policy=ref),status='policy-bound',lease=lease)
+        task['unit_gate']=dict(binding=unit,disposition='waiting',owner_rework_generation=digest(marker),
+                               accepted_delivery=False)
+        self.save()  # New owner generation, before any availability/admission effect.
+
+    def native_review_binding(self, issue, *, request=None):
         """Owner-selected native policy; original validation must be terminal."""
         import stokowski_worker as worker
-        ref = self.config.get('native_review_policies', {}).get(issue)
+        pending=self.state['tasks'][issue].get('native_review',{})
+        ref=pending['policy'] if pending.get('owner_rework') else self.config.get('native_review_policies', {}).get(issue)
         if ref is None:
             ref = self.native_review_template_policy(issue)
+        if request is not None and request['policy']!=ref:
+            ref=self.native_review_state(issue,request)['policy']
         self.private(ref['path'])
         runtime, manifest, _ = self.context(issue, review=True, observation=True)
         task = manifest['tasks'][issue]
@@ -2987,8 +3152,11 @@ class CurrentWork:
             worker.pinned_record(receipt_ref)
             self.private(receipt_ref['path'])
             if (policy.get('current_runtime') != str(self.runtime)
-                or policy.get('stage_identity') != identity or policy.get('owner') != task['owner']):
+                or policy.get('stage_identity') != worker.review_stage_identity(policy)
+                or policy.get('owner') != task['owner']):
                 raise AdmissionError('native_review_current_binding')
+            if policy.get('owner_rework'):
+                self._native_review_rework_shape(issue,policy)
             pins = {receipt_ref['path']:receipt_ref['sha256']}
         self._check_reviewed_terminal(spec,state,pins)
         request = dict(kind=worker.REVIEW_ORIGIN,policy=ref)
@@ -3071,7 +3239,9 @@ class CurrentWork:
         import stokowski_worker as worker
         task = self.state['tasks'][issue]
         try:
-            if issue not in self.config.get('native_review_policies', {}):
+            self.prepare_native_review_rework(issue)
+            if (issue not in self.config.get('native_review_policies', {})
+                and not task.get('native_review',{}).get('owner_rework')):
                 self.native_review_template_policy(issue, materialize=True)
             runtime, request, unit = self.native_review_context(issue)
             identity = digest(dict(runtime=str(runtime),request=request,unit=unit))
@@ -3106,6 +3276,14 @@ class CurrentWork:
                              and worker.confirmed_review_refusal(runtime,issue,request))
             precontract_recovery = False
             prepared = pending.get('precontract_recovery') if pending is not None else None
+            if (pending is not None and pending.get('owner_rework')
+                and pending.get('status')=='policy-bound' and prepared is None):
+                prepared=dict(phase='prepared',prior_status='policy-bound',
+                    prior_hold='owner-runtime-rework-generation',identity=identity,request=request,
+                    unit=unit,control_revision=self.config['source_head'],
+                    proof=worker.review_precontract_absence(runtime,issue,request))
+                pending['precontract_recovery']=prepared
+                self.save()
             if (pending is not None
                 and ((pending.get('status') == 'held'
                       and pending.get('hold') == 'native_review_launch_unknown: reconcile retained intent; no retry'
@@ -3147,7 +3325,8 @@ class CurrentWork:
                     prepared['launch_proof'] = worker.review_precontract_absence(runtime,issue,request)
                     prepared['phase'] = 'launch-intent'
                 task.setdefault('native_review', {}).update(identity=identity,status='launch-intent',
-                    request=request,provider_proof=provider_ref,lease=review_lease)
+                    request=request,provider_proof=provider_ref,lease=review_lease,
+                    control_revision=self.config['source_head'])
                 self.save()  # Before actual subprocess or Pool effect.
                 proc = None
                 try:
@@ -3182,7 +3361,7 @@ class CurrentWork:
                 raise AdmissionError('native_review_launch_unknown: reconcile retained intent; no retry')
             from stokowski_unit_review import qualify_native_review
             packet = qualify_native_review(self,issue)
-            path = self.runtime/('unit-review-'+issue+'.json')
+            path = self.unit_review_path(issue)
             if path.exists():
                 if read_record(path) != packet:
                     raise AdmissionError('native_review_incoming_conflict')
@@ -3219,7 +3398,7 @@ class CurrentWork:
                 packet['decision'] != envelope['decision']):
                 raise AdmissionError('unit_review_transport_binding')
             self._check_unit_review(packet)
-            path = self.runtime/('unit-review-' + packet['issue'] + '.json')
+            path = self.unit_review_path(packet['issue'])
             raw = json.dumps(packet, sort_keys=True, separators=(',', ':')).encode()
             if path.exists():
                 if path.is_symlink() or path.read_bytes() != raw:
@@ -3443,7 +3622,7 @@ class CurrentWork:
         # exclusive root lock. Only this consumer updates current-owner.json;
         # the independent writer publishes immutable incoming evidence above.
         for issue in self.entries:
-            path = self.runtime/('unit-review-' + issue + '.json')
+            path = self.unit_review_path(issue)
             if not path.exists():
                 if self.state['tasks'][issue].get('unit_gate', {}).get('review_sha256'):
                     self._hold_unit_review(issue)
