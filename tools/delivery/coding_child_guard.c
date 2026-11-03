@@ -9,6 +9,7 @@
 #include <linux/audit.h>
 #include <linux/capability.h>
 #include <linux/filter.h>
+#include <linux/netlink.h>
 #include <linux/seccomp.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -145,10 +146,17 @@ static struct sock_filter filter[]={
     BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ALLOW),
     BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ERRNO|EPERM),
     /* /proc/PID/fd open cannot duplicate sockets; pidfd_getfd is denied above. */
-    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,SYS_socket,0,4),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,SYS_socket,0,9),
     BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(struct seccomp_data,args[0])),
-    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AF_INET,2,0),
-    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AF_INET6,1,0),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AF_INET,7,0),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AF_INET6,6,0),
+    /* Bubblewrap's isolated-netns loopback setup needs this exact route
+     * socket. Host mutations still require CAP_NET_ADMIN, dropped above. */
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AF_NETLINK,0,4),
+    BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(struct seccomp_data,args[1])),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,SOCK_RAW|SOCK_CLOEXEC,0,2),
+    BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(struct seccomp_data,args[2])),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,NETLINK_ROUTE,1,0),
     BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ERRNO|EPERM),
     BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ALLOW)
 };

@@ -242,6 +242,11 @@ class GuardContracts(unittest.TestCase):
             self.assertEqual(self.evaluate(53,socket.AF_UNIX,kind=kind),0x50001)
         self.assertEqual(self.evaluate(53,socket.AF_INET,kind=socket.SOCK_STREAM),0x50001)
         self.assertEqual(self.evaluate(53,socket.AF_UNIX,kind=socket.SOCK_STREAM,protocol=1),0x50001)
+        self.assertEqual(self.evaluate(41,socket.AF_NETLINK,kind=socket.SOCK_RAW|socket.SOCK_CLOEXEC),0x7fff0000)
+        for kind in (socket.SOCK_RAW,socket.SOCK_DGRAM|socket.SOCK_CLOEXEC,
+                     socket.SOCK_RAW|socket.SOCK_CLOEXEC|socket.SOCK_NONBLOCK):
+            self.assertEqual(self.evaluate(41,socket.AF_NETLINK,kind=kind),0x50001)
+        self.assertEqual(self.evaluate(41,socket.AF_NETLINK,kind=socket.SOCK_RAW|socket.SOCK_CLOEXEC,protocol=16),0x50001)
         self.assertEqual(self.evaluate(42), 0x7fff0000)
 
     def test_production_guard_rejects_current_bad_context_before_mutation(self):
