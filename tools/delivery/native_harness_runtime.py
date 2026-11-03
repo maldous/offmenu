@@ -1148,7 +1148,10 @@ async def invocation_transaction(current, binding, packet, selection, mode, call
             return dict(operation_id=binding.operation_id,status='pending',child_tree_gone=False)
     latest = record['invocations'][-1] if record and record['invocations'] else None
     reobserve = False
-    if mode == 'observe' and latest and latest['status'] == 'complete':
+    retained_observation = bool(latest and latest['status'] == 'unknown'
+        and latest['result'] is not None
+        and latest['last_request'] == {**latest['envelope'], 'mode': 'observe'})
+    if mode == 'observe' and latest and (latest['status'] == 'complete' or retained_observation):
         try:
             prior = invocation_projection(module, latest['result'], latest['envelope'], capability, binding.phase)
         except RuntimeHold as error:
@@ -1159,7 +1162,8 @@ async def invocation_transaction(current, binding, packet, selection, mode, call
         # privileged helper's fresh prior-receipt/Controller gates. Verified
         # effects are instead re-read from their protected original receipt;
         # caller-cached JSON alone must not authorize final-unit/refill progress.
-        if prior and prior['status'] == 'ready' and latest['envelope']['request']['mode'] == 'observe':
+        if (latest['status'] == 'complete' and prior and prior['status'] == 'ready'
+            and latest['envelope']['request']['mode'] == 'observe'):
             return prior
         context = selection['context']
         if (prior and prior['status'] == 'verified' and binding.phase == 'integration'
@@ -1172,13 +1176,25 @@ async def invocation_transaction(current, binding, packet, selection, mode, call
             canonical = await verified_canonical_source(current,
                 SimpleNamespace(identifier=identifier,id=binding.issue_id),binding)
             ref = canonical['fact']['helper_receipt']
-            originals = invocation_epochs(module,record,binding,packet,complete=True)
+            qualified = record
+            if retained_observation:
+                require(ref == dict(path=str(module.CLAIM/('transaction-'+binding.operation_id)/
+                    ('native-invocation-'+latest['envelope']['invocation_id']+'.json')),
+                    sha256=latest['result']['receipt']['sha256']),
+                    'accepted_source_observation_receipt')
+                # The failed OBSERVE left the original complete result intact.
+                # Validate a read-only completion view of that result, not a new
+                # receipt. Keep status/last_request/history unchanged in custody.
+                qualified = json.loads(json.dumps(record))
+                qualified['invocations'][-1]['status'] = 'complete'
+            originals = invocation_epochs(module,qualified,binding,packet,complete=True)
             require(any(ref == dict(path=str(module.CLAIM/('transaction-'+binding.operation_id)/
                 ('native-invocation-'+original['invocation_id']+'.json')),
                 sha256=original['receipt_sha256']) for original in originals),
                 'accepted_source_original_receipt')
             # Resume the existing source/Linear/refill tail on EVERY turn.
             return prior
+        require(not retained_observation, 'publisher_invocation_observation_unresolved')
         reobserve = bool(prior and prior['status'] in ('verified', 'denied', 'failed'))
     if calls[0]:
         raise RuntimeHold('publisher_next_boundary_required')

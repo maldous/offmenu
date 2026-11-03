@@ -179,6 +179,113 @@ class ShutdownResumeTests(unittest.TestCase):
                     selection, 'observe', [0], lambda *_: True))
             wire.assert_not_awaited()
 
+    def retained_observation(self):
+        f = continuation.ContinuationTests('runTest')
+        f.setUp()
+        self.addCleanup(f.doCleanups)
+        selection = {**f.selection, 'context': {'native_runtime': str(f.root),
+            'pending_unit_review': {'issue': 'UIF-96'}, 'publisher_invocation': f.oldcap}}
+        record = copy.deepcopy(f.old)
+        record['selection_sha256'] = runtime.fingerprint(selection)
+        # Actual failure shape: 21 complete UUIDs and one unknown observation
+        # retaining its original complete VERIFIED inner-STEP result/receipt.
+        for index in range(20):
+            envelope = dict(version=1, mode='invoke', invocation_id=str(uuid4()),
+                request=runtime.publisher_request(f.binding, f.packet,
+                    'step' if index == 19 else 'observe'))
+            proof = terminal(envelope['request'])
+            if index == 19:
+                proof['response']['status'] = 'verified'
+                proof['response_sha256'] = helper.fingerprint(proof['response'])
+            with patch.object(helper, '_supervise', return_value=proof):
+                value = helper._invoke(helper.wire(envelope), f.host)
+            record['invocations'].append(dict(envelope=envelope, last_request=envelope,
+                status='complete', result=value))
+        latest = record['invocations'][-1]
+        latest.update(status='unknown', last_request={**envelope, 'mode': 'observe'})
+        c = f.current
+        c.state[runtime.INVOCATIONS][f.binding.operation_id] = record
+        c.state['tasks']['UIF-96']['native_harness']['source_outcome'] = {
+            'status': 'held', 'reason': 'source_outcome_owner_required'}
+        c.save()
+        c.state = json.loads(c.state_path.read_text())
+        ref = dict(path=str(helper.CLAIM/('transaction-'+f.binding.operation_id)/
+            ('native-invocation-'+envelope['invocation_id']+'.json')), sha256=value['receipt']['sha256'])
+        return f, selection, AsyncMock(return_value={'fact': {'helper_receipt': ref}, 'evidence': {}})
+
+    def test_retained_verified_step_after_failed_observe_runs_full_tail_without_helper(self):
+        f, selection, canonical = self.retained_observation()
+        c, module, tail, refill, _, adapters = self.owner()
+        c.entries = {'UIF-96': {'issue_id': f.binding.issue_id}}
+        c.state = copy.deepcopy(f.current.state)
+        c.state['tasks']['UIF-96']['native_publication'] = {'selection': {'synthetic': True}}
+        c.state['tasks']['UIF-96']['native_harness'].pop('selection_sha256')
+        c.config['source_sha256'].update(f.current.config['source_sha256'])
+        c.gate_binding.return_value = f.unit
+        c._native_harness_selection.return_value = selection
+        c._private_pin.return_value = f.packet
+        module.verified_canonical_source = canonical
+        async def consume(current, issue, *, binding, adapters):
+            effect = await runtime.invocation_transaction(current, binding, f.packet,
+                selection, 'observe', [0], lambda *_: True)
+            return dict(status='observed', operation_id=binding.operation_id,
+                next_action='existing-unit-consumer', effect=effect)
+        module.consume_boundary.side_effect = consume
+        original = copy.deepcopy(c.state[runtime.INVOCATIONS])
+        with patch.object(runtime, 'verified_canonical_source', new=canonical), \
+             patch.object(runtime, 'fixed_invocation_wire', new=AsyncMock(
+                 side_effect=AssertionError('no helper replay'))) as wire:
+            asyncio.run(c.continue_native_harness(lambda *a, **kw: adapters))
+            wire.assert_not_awaited()
+        tail.finalize_source_outcome.assert_awaited_once()
+        refill.assert_awaited_once()
+        c._successor_boundary.assert_called_once()
+        self.assertEqual(canonical.await_count, 2)  # Original proof + normal tail.
+        self.assertEqual(c.state[runtime.INVOCATIONS], original)
+        latest = c.state[runtime.INVOCATIONS][f.binding.operation_id]['invocations'][-1]
+        self.assertEqual(latest['status'], 'unknown')  # Failed observation remains evidence.
+        self.assertEqual(len(original[f.binding.operation_id]['invocations']), 22)
+
+    def test_retained_observation_missing_fact_foreign_request_and_real_unknown_refuse(self):
+        f, selection, canonical = self.retained_observation()
+        original = copy.deepcopy(f.current.state)
+        with patch.object(runtime, 'verified_canonical_source', new=canonical), \
+             patch.object(runtime, 'fixed_invocation_wire', new=AsyncMock(
+                 side_effect=AssertionError('no helper replay'))) as wire:
+            canonical_value = copy.deepcopy(canonical.return_value)
+            reasons = {'missing_fact': 'accepted_source_missing',
+                'foreign_request': 'publisher_invocation_transport_request',
+                'foreign_receipt': 'accepted_source_observation_receipt',
+                'result_none': 'publisher_next_boundary_required'}
+            for case, reason in reasons.items():
+                f.current.state = copy.deepcopy(original)
+                latest = f.current.state[runtime.INVOCATIONS][f.binding.operation_id]['invocations'][-1]
+                canonical.reset_mock()
+                canonical.return_value = copy.deepcopy(canonical_value)
+                canonical.side_effect = None
+                if case == 'missing_fact':
+                    canonical.side_effect = runtime.RuntimeHold('accepted_source_missing')
+                elif case == 'foreign_request':
+                    latest['last_request']['request'] = {**latest['envelope']['request'], 'mode': 'observe'}
+                elif case == 'foreign_receipt':
+                    other = f.current.state[runtime.INVOCATIONS][f.binding.operation_id]['invocations'][0]
+                    canonical.return_value['fact']['helper_receipt'] = dict(
+                        path=str(helper.CLAIM/('transaction-'+f.binding.operation_id)/
+                            ('native-invocation-'+other['envelope']['invocation_id']+'.json')),
+                        sha256=other['result']['receipt']['sha256'])
+                else:
+                    latest['result'] = None
+                before = copy.deepcopy(f.current.state)
+                with self.subTest(case=case), self.assertRaisesRegex(runtime.RuntimeHold, reason):
+                    asyncio.run(runtime.invocation_transaction(f.current, f.binding, f.packet,
+                        selection, 'observe', [1], lambda *_: True))
+                self.assertEqual(f.current.state, before)
+                wire.assert_not_awaited()
+                if case in ('missing_fact', 'foreign_receipt'):
+                    canonical.assert_awaited_once()
+                else:
+                    canonical.assert_not_awaited()
+
 
 if __name__ == '__main__':
     unittest.main()
