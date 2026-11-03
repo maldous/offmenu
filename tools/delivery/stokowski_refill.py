@@ -9,7 +9,7 @@ from pathlib import Path
 import sqlite3
 import time
 
-from symphony_capacity import AdmissionError, host_snapshot, overlap
+from symphony_capacity import AdmissionError, host_snapshot, overlap, resource_values
 from symphony_tasks import load_manifest, runtime_lease_ids
 
 
@@ -36,9 +36,12 @@ def ready_refill(manifest, provider, rows, host, policy, retained=(), cancelled=
                 'memory_bytes':min(p['memory_budget_bytes'],host['available_memory_bytes']-h['memory_reserve_bytes']),
                 'io_slots':p['io_slots'],
                 'output_bytes':host['available_disk_bytes']-h['disk_reserve_bytes']}
+    for row in active:
+        resource_values(row['binding']['resources'])
     for issue,task in sorted(manifest['tasks'].items()):
         if issue in retained:
             continue
+        resource_values(task['resources'])
         if any(overlap(a,b) for a in task['allowed_paths'] for r in active for b in r['binding']['write_roots']):
             continue
         if any(task['resources'][key]+sum(r['binding']['resources'][key] for r in active)>limit

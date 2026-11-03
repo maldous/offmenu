@@ -12,9 +12,9 @@ from pathlib import Path
 import re
 from uuid import UUID
 try:
-    from .symphony_capacity import AdmissionError, BRANCH, positive, scope, valid_branch
+    from .symphony_capacity import AdmissionError, BRANCH, resource_values, scope, valid_branch
 except ImportError:
-    from symphony_capacity import AdmissionError, BRANCH, positive, scope, valid_branch
+    from symphony_capacity import AdmissionError, BRANCH, resource_values, scope, valid_branch
 
 PROJECT_ID='ce60c1ab-a732-4a71-8471-14c9dc393886'
 TASK_IDENTIFIER_PATTERN=r'UIF-[1-9][0-9]*'
@@ -95,7 +95,7 @@ def load_manifest(path,expected_head=None,expected_branch=BRANCH):
         if type(t['attempt_limit']) is not int or not 1<=t['attempt_limit']<=3:raise AdmissionError('task_attempts')
         resources=t['resources']
         if not isinstance(resources,dict) or set(resources)!={'cpu_millis','memory_bytes','io_slots','output_bytes'}:raise AdmissionError('task_resources')
-        for k,v in resources.items():positive(v,k,k=='output_bytes')
+        resource_values(resources)
     return d
 
 

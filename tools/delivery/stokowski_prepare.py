@@ -690,7 +690,7 @@ def owner_policy_contract(config, policy, name):
 def owner_intake_policy(config, *, creating=False):
     """Root-sealed finite preauthorization, never a tracker/body permission."""
     from stokowski_adapter import protected_owner_bytes
-    from symphony_capacity import AdmissionError, scope, valid_branch
+    from symphony_capacity import AdmissionError, resources_within, scope, valid_branch
     from uuid import UUID
     ref = config.get('owner_intake_policy')
     def require(ok):
@@ -721,8 +721,7 @@ def owner_intake_policy(config, *, creating=False):
         require(p.is_absolute() and p == p.resolve() and p.is_relative_to(root))
     ceiling = policy['resource_ceiling']
     limits = dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912)
-    require(set(ceiling) == {'cpu_millis','memory_bytes','io_slots','output_bytes'}
-            and all(type(v) is int and 0 < v <= limits[k] for k,v in ceiling.items()))
+    require(resources_within(ceiling,limits))
     if 'workclass' in policy:
         w = policy['workclass']
         require(set(w)-{'source_outcome','discovery'} == {'assignee_id','project_ids','allowed_files','max_files','resources',
@@ -734,8 +733,7 @@ def owner_intake_policy(config, *, creating=False):
             and set(w['allowed_files']) == OWNER_CODE_FILES and len(w['allowed_files']) == 6
             and w['max_files'] == 4 and type(w['max_files']) is int
             and type(w['timeout_seconds']) is int and 1 <= w['timeout_seconds'] <= 600
-            and set(w['resources']) == set(limits)
-            and all(type(v) is int and 0 < v <= min(limits[k],ceiling[k]) for k,v in w['resources'].items())
+            and resources_within(w['resources'],ceiling)
             and w['acceptance'] == OWNER_CODE_ACCEPTANCE
             and isinstance(w['selection_label'],str)
             and (w['selection_label'].strip() or 'discovery' in w))
@@ -791,8 +789,7 @@ def owner_intake_policy(config, *, creating=False):
             and all(isinstance(contract[k],str) and contract[k].strip() and len(contract[k]) <= 32768
                     for k in ('prompt','purpose'))
             and type(contract['timeout_seconds']) is int and 1 <= contract['timeout_seconds'] <= 600
-            and set(contract['resources']) == set(ceiling)
-            and all(type(v) is int and 0 < v <= ceiling[k] for k,v in contract['resources'].items())
+            and resources_within(contract['resources'],ceiling)
             and isinstance(contract['dependencies'], list)
             and len(set(contract['dependencies'])) == len(contract['dependencies']))
         for dependency in contract['dependencies']:
