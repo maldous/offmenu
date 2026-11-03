@@ -868,7 +868,7 @@ class CurrentWork:
         spec = self._private_pin(qualification)
         if (set(spec) != {'workspace', 'branch', 'head', 'prompt', 'resources', 'output'}
             or spec['resources'] != policy['resources'] or spec['head'] != authority['source_head']
-            or spec['output'] != 'qualification-output.json'
+            or spec['output'] not in ('qualification-output.json', 'qualification-output-'+authority['issue']+'.json')
             or not isinstance(spec['prompt'], str) or not spec['prompt'].strip()):
             raise AdmissionError('intake_qualification_spec')
         workspace = self.private(spec['workspace'])
@@ -4369,7 +4369,7 @@ def qualification_child(runtime, reference):
         or git(workspace, 'branch', '--show-current') != spec['branch']):
         raise AdmissionError('qualification_source_drift')
     if (set(spec) != {'workspace', 'branch', 'head', 'prompt', 'resources', 'output'}
-        or spec['output'] != 'qualification-output.json' or spec['resources'] != policy['resources']
+        or spec['output'] not in ('qualification-output.json', 'qualification-output-'+authority['issue']+'.json') or spec['resources'] != policy['resources']
         or spec['head'] != authority['source_head'] or not isinstance(spec['prompt'], str)
         or not spec['prompt'].strip() or workspace == SOURCE or SOURCE.is_relative_to(workspace)
         or not directory.is_dir() or (workspace/spec['output']).exists()

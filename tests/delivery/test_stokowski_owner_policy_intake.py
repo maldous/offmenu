@@ -258,5 +258,85 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 asyncio.run(prepare.owner_policy_candidate(current,client,foreign,current.route))
 
 
+    def test_qualification_outputs_parallel_pool_limit_and_retained_legacy(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            capacity=json.loads((prepare.SOURCE/'tools/delivery/capacity-policy.json').read_bytes())
+            self.assertEqual(capacity['symphony']['max_concurrent_agents'],8)
+            self.assertEqual(capacity['symphony']['provider_session_ceiling'],8)
+            resources=capacity['symphony']['default_resources']
+            config=dict(owner='synthetic-owner',runtime_root=str(root/'runtime'),source_head='1'*40,
+                owner_intake_policy={'sha256':'a'*64})
+            policy=dict(workclass=dict(allowed_files=sorted(prepare.OWNER_CODE_FILES),
+                resources=resources,acceptance=prepare.OWNER_CODE_ACCEPTANCE))
+            source=dict(branch='bugfix/qualification-source',head='2'*40)
+            def selection(number):
+                return dict(identifier='UIF-'+str(number),issue_id='00000000-0000-4000-8000-'+str(number).zfill(12),
+                    project_id=adapter.PROJECT,dependencies=[])
+            def binding(spec):
+                return dict(branch=spec['branch'],head=spec['head'],owner=config['owner'],
+                    write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
+            # Only source selection/provider/host observations are synthetic;
+            # output production, both guards and the existing SQLite Pool run.
+            provider=dict(route='codex-chatgpt',available=True,checked_at=time.time(),session_ceiling=8)
+            host=dict(cpu_millis=capacity['host']['cpu_reserve']*1000+capacity['symphony']['cpu_budget_millis'],
+                available_memory_bytes=capacity['host']['memory_reserve_bytes']+capacity['symphony']['memory_budget_bytes'],
+                available_disk_bytes=capacity['host']['disk_reserve_bytes']+resources['output_bytes']*8+1)
+            pool=Pool(root/'isolated-pool',capacity)
+            with patch.object(prepare,'owner_policy_task_source',return_value=source):
+                specs=[prepare.owner_qualification_spec(config,policy,selection(n))[0] for n in range(801,810)]
+                self.assertEqual(specs[0]['output'],'qualification-output-UIF-801.json')
+                self.assertNotEqual(specs[0]['output'],specs[1]['output'])
+                pool.admit('qualifier-801',binding(specs[0]),provider,host)
+                pool.admit('qualifier-802',binding(specs[1]),provider,host)
+                same_issue=prepare.owner_qualification_spec(dict(config,owner_intake_policy={'sha256':'b'*64}),policy,selection(801))[0]
+                self.assertNotEqual(same_issue['workspace'],specs[0]['workspace'])
+                self.assertEqual(same_issue['output'],specs[0]['output'])
+                with self.assertRaisesRegex(AdmissionError,'ownership_conflict'):
+                    pool.admit('same-issue-other-workspace',binding(same_issue),provider,host)
+                for number,spec in zip(range(803,809),specs[2:8]):
+                    pool.admit('qualifier-'+str(number),binding(spec),provider,host)
+                with self.assertRaisesRegex(AdmissionError,'capacity_sessions'):
+                    pool.admit('qualifier-809',binding(specs[8]),provider,host)
+                # A retained old spec selects exactly its old output/hash. No
+                # lease, intent, spec or proposal is migrated to the new name.
+                legacy_new,legacy_authority=prepare.owner_qualification_spec(config,policy,selection(820))
+                legacy=dict(legacy_new,output='qualification-output.json')
+                path=Path(legacy_authority['qualification']['path']);path.parent.mkdir(parents=True)
+                old_bytes=prepare._publication_bytes(legacy);path.write_bytes(old_bytes)
+                legacy_spec,legacy_authority=prepare.owner_qualification_spec(config,policy,selection(820))
+                self.assertEqual(legacy_spec,legacy)
+                self.assertEqual(legacy_authority['qualification']['sha256'],adapter.hashlib.sha256(old_bytes).hexdigest())
+                self.assertEqual(path.read_bytes(),old_bytes)
+                self.assertEqual(digest(binding(legacy_spec)),digest(binding(legacy)))
+                modern,modern_authority=prepare.owner_qualification_spec(config,policy,selection(821))
+                launch='tools/delivery/symphony_launch.py'
+                current=SimpleNamespace(config={'source_sha256':{launch:adapter.file_sha(prepare.SOURCE/launch)}},
+                    private=lambda value:Path(value),_private_pin=lambda ref:active_spec,
+                    state={'intake':{}},_intake_authority=lambda reference:({'resources':resources},active_authority))
+                # Retained owner intent must hold before any Popen. The child
+                # similarly stops at missing owner intent after its name guard.
+                for active_spec,active_authority in ((modern,modern_authority),(legacy_spec,legacy_authority)):
+                    workspace=Path(active_spec['workspace']);(workspace/'qualification-runtime').mkdir(parents=True)
+                    with patch.object(adapter.subprocess,'Popen',side_effect=AssertionError('No provider launch')):
+                        with self.assertRaisesRegex(AdmissionError,'qualification_proposal_requires_owner_handoff'):
+                            adapter.CurrentWork._qualification_boundary(current,{'qualification_intent':True},
+                                {'resources':resources},active_authority)
+                    def observed_git(where,*args):
+                        if args==('rev-parse','HEAD'):return active_spec['head']
+                        if args==('branch','--show-current'):return active_spec['branch']
+                        raise AssertionError('Unexpected Git operation')
+                    with patch.object(adapter,'CurrentWork',return_value=current),patch('stokowski_worker.git',side_effect=observed_git):
+                        with self.assertRaisesRegex(AdmissionError,'qualification_owner_intent'):
+                            adapter.qualification_child(root,'synthetic-reference')
+                active_spec=dict(modern,output='qualification-output-UIF-999.json');active_authority=modern_authority
+                with self.assertRaisesRegex(AdmissionError,'intake_qualification_spec'):
+                    adapter.CurrentWork._qualification_boundary(current,{}, {'resources':resources},active_authority)
+                with patch.object(adapter,'CurrentWork',return_value=current),patch('stokowski_worker.git',side_effect=observed_git):
+                    with self.assertRaisesRegex(AdmissionError,'qualification_spec_or_cancellation'):
+                        adapter.qualification_child(root,'synthetic-reference')
+
+
 if __name__ == '__main__':
     unittest.main()

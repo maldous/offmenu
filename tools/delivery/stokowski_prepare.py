@@ -569,8 +569,21 @@ def owner_qualification_spec(config, policy, selection):
         'The plan cannot grant rights, choose resources/provider, approve review or authorize merge. '
         'Root-sealed CONTROL head: '+config['source_head']+'. Accepted TASK source head: '+source['head']+
         '. Requested metadata: '+json.dumps(selection,sort_keys=True))
+    if not re.fullmatch(r'UIF-[1-9][0-9]*',selection['identifier']):
+        from symphony_capacity import AdmissionError
+        raise AdmissionError('owner_qualification_issue')
     spec=dict(workspace=str(workspace),branch=source['branch'],head=source['head'],
-        prompt=instructions,resources=w['resources'],output='qualification-output.json')
+        prompt=instructions,resources=w['resources'],
+        output='qualification-output-'+selection['identifier']+'.json')
+    # Retained legacy attempts keep their exact spec digest/output/lease. Only
+    # an otherwise byte-identical existing legacy spec selects the old name.
+    retained=workspace.parent/'qualification-spec.json'
+    if retained!=retained.resolve():
+        from symphony_capacity import AdmissionError
+        raise AdmissionError('owner_qualification_spec_alias')
+    legacy=dict(spec,output='qualification-output.json')
+    if retained.is_file() and retained.read_bytes()==_publication_bytes(legacy):
+        spec=legacy
     ref=dict(path=str(workspace.parent/'qualification-spec.json'),
              sha256=hashlib.sha256(_publication_bytes(spec)).hexdigest())
     authority=dict(schema='offmenu-intake-authority/1',owner=config['owner'],source_head=source['head'],
