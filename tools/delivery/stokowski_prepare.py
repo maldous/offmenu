@@ -763,11 +763,13 @@ def owner_intake_policy(config, *, creating=False):
                 and type(w['source_outcome']['full_issue_contract']) is bool)
     ids = set()
     requirements = policy['provider_requirements']
+    capacity = json.loads((SOURCE/'tools/delivery/capacity-policy.json').read_bytes())
     require(set(requirements) == {'requested_model','requested_effort','route','session_ceiling',
         'max_age_seconds','checked_at_max_future_skew_seconds'}
         and requirements['requested_model'] == MODEL and requirements['route'] == 'codex-chatgpt'
         and requirements['requested_effort'] == 'medium'
-        and type(requirements['session_ceiling']) is int and 1 <= requirements['session_ceiling'] <= 8
+        and type(requirements['session_ceiling']) is int
+        and 1 <= requirements['session_ceiling'] <= capacity['symphony']['provider_session_ceiling']
         and type(requirements['max_age_seconds']) is int and 1 <= requirements['max_age_seconds'] <= 300
         and type(requirements['checked_at_max_future_skew_seconds']) is int
         and 0 <= requirements['checked_at_max_future_skew_seconds'] <= 5)
@@ -1142,13 +1144,15 @@ def main():
     if not args.current:
         checkpoint(runtime/'manifest.json',manifest)
     shutil.copyfile(SOURCE/'tools/delivery/capacity-policy.json',runtime/'capacity-policy.json')
+    capacity = json.loads((runtime/'capacity-policy.json').read_bytes())
     shutil.copyfile((root if args.current else SOURCE/'.delivery/stokowski')/'installation.json',
                     runtime/'installation.json')
     (runtime/'task.md').write_text('Qualified immutable request is supplied by the existing owner.\n' if args.current else args.prompt.read_text())
     workflow = {
         'tracker':{'kind':'linear','project_slug':route['project_slug'],'api_key':'$OFFMENU_LINEAR_API_KEY'},
         'workspace':{'root':str(runtime/'workspaces')},
-        'polling':{'interval_ms':5000}, 'agent':{'max_concurrent_agents':8,'max_retry_backoff_ms':10000},
+        'polling':{'interval_ms':5000},
+        'agent':{'max_concurrent_agents':capacity['symphony']['max_concurrent_agents'],'max_retry_backoff_ms':10000},
         'claude':{'model':MODEL,'turn_timeout_ms':180000,'stall_timeout_ms':90000},
         'linear_states':{'todo':'Todo','active':'In Progress','review':'In Review',
                          'gate_approved':'OffMenu Verified','rework':'OffMenu Rework',
@@ -1186,7 +1190,7 @@ def main():
             'policy_sha256':file_sha(runtime/'capacity-policy.json')})
         CurrentWork(runtime)
     print(json.dumps({'status':'prepared','source_head':head,'project_id':route['project_id'],
-                      'runtime':str(runtime),'coding_ceiling':8,'model_calls':False}))
+                      'runtime':str(runtime),'coding_ceiling':capacity['symphony']['max_concurrent_agents'],'model_calls':False}))
 
 
 if __name__ == '__main__':

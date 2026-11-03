@@ -4326,7 +4326,7 @@ async def _run(runtime, duration, dry_run=False, current_mode=False):
                upstream_revision=PIN, dry_run=dry_run, credential_exported=False))
     if dry_run:
         print(json.dumps({'status':'ready','candidates':[i.identifier for i in candidates],
-                          'coding_ceiling':8,'credential_exported':False}))
+                          'coding_ceiling':definition.config.agent.max_concurrent_agents,'credential_exported':False}))
         return
     coordinator = orchestration.MultiOrchestrator(runtime/'workflow.yaml')
     service = asyncio.create_task(coordinator.start())
