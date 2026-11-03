@@ -7,6 +7,7 @@ import sys
 from types import SimpleNamespace
 from pathlib import Path
 import time
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -18,6 +19,66 @@ import test_stokowski_current_dispatch as fixtures
 
 
 class OwnerPolicyIntakeTests(unittest.TestCase):
+    def test_broad_discovery_preserves_ownership_and_never_promotes_coding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            owner='00000000-0000-4000-8000-000000000901'
+            other='00000000-0000-4000-8000-000000000902'
+            resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912)
+            discovery=dict(states=['Backlog','Todo','In Progress','In Review','Review'],
+                assignee_ids=[owner],allow_unassigned=True,read_files=['src/offmenu/delivery/engine.py'])
+            policy=dict(contracts={},coordinator_runtime=str(root),workclass=dict(
+                assignee_id=owner,project_ids=[adapter.PROJECT],selection_label='',discovery=discovery,
+                resources=resources,timeout_seconds=60,allowed_files=sorted(prepare.OWNER_CODE_FILES),
+                acceptance=prepare.OWNER_CODE_ACCEPTANCE))
+            current=SimpleNamespace(config=dict(owner=owner,owner_intake_policy=dict(path='sealed',sha256='a'*64),
+                source_head='b'*40,runtime_root=str(root),native_harness_boundaries={'UIF-102':{}}),
+                owner_custody=True,read_only=False,stopping=False,runtime=root,entries={},state={},
+                guard=lambda:None,save=lambda:None,private=lambda path:Path(path))
+            launches=[]
+            def boundary(record,limits,authority):
+                launches.append(record['selection'])
+                raise AdmissionError('qualification_proposal_pending')
+            current._qualification_boundary=boundary
+            remote={}
+            class Client:
+                async def _graphql(self,*args):return dict(issue=copy.deepcopy(remote))
+            with patch.object(prepare,'owner_intake_policy',return_value=policy), \
+                 patch.object(prepare,'owner_policy_task_source',return_value=dict(
+                     head='c'*40,branch='bugfix/discovery',checkout=str(root/'source'))), \
+                 patch.object(adapter,'clone_current_workspace',side_effect=lambda source,workspace,*args:
+                     workspace.mkdir(parents=True)) as clone, \
+                 patch.object(prepare,'owner_policy_contract') as promote, \
+                 patch.object(prepare,'owner_policy_artifacts') as publication:
+                # An unrelated unknown legacy boundary cannot block readonly discovery.
+                prepare.owner_policy_permit(current)
+                for number,state in enumerate(discovery['states'],801):
+                    issue=Issue(id=f'00000000-0000-4000-8000-{number:012d}',
+                        identifier=f'UIF-{number}',title='Inspect existing source',state=state)
+                    remote.update(id=issue.id,identifier=issue.identifier,title=issue.title,
+                        description='Inspect exact behavior without coding replay.',project=dict(id=adapter.PROJECT),
+                        assignee=None,delegate=None,labels=dict(nodes=[]),state=dict(name=state),
+                        inverseRelations=dict(nodes=[]))
+                    with self.assertRaisesRegex(AdmissionError,'owner_policy_discovery_only'):
+                        asyncio.run(prepare.owner_policy_candidate(current,Client(),issue,dict(project_id=adapter.PROJECT)))
+                    record=current.state['intake'][issue.identifier]
+                    self.assertTrue(record['selection']['discovery_only'])
+                    self.assertIsNone(record['selection']['assignee_id'])
+                    spec,_=prepare.owner_qualification_spec(current.config,policy,record['selection'])
+                    self.assertIn('src/offmenu/delivery/engine.py',spec['prompt'])
+                    self.assertIn('never propose replaying coding',spec['prompt'])
+                self.assertEqual(len(launches),5)
+                self.assertEqual(clone.call_count,5)
+                promote.assert_not_called();publication.assert_not_called()
+                # Other owners, delegates and incomplete dependencies stay held before launch.
+                for changes in (dict(assignee=dict(id=other)),dict(delegate=dict(id=other)),
+                    dict(inverseRelations=dict(nodes=[dict(type='blocks',issue=dict(id=other,state=dict(name='Todo')))]))):
+                    original=copy.deepcopy(remote);remote.update(changes)
+                    with self.assertRaises(AdmissionError):
+                        asyncio.run(prepare.owner_policy_candidate(current,Client(),issue,dict(project_id=adapter.PROJECT)))
+                    remote.clear();remote.update(original)
+                self.assertEqual(len(launches),5)
+
     def test_two_contracts_native_boundary_and_refusals(self):
         real_git_output=subprocess.check_output
         fixture = fixtures.CurrentDispatchTests('runTest')

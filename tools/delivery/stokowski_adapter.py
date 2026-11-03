@@ -3872,7 +3872,13 @@ def install_adapters(runtime, manifest, key, current=None, *, native_harness_ada
         if route is None:
             raise AdmissionError('Wrong Linear project')
         try:
-            issues = await original_fetch(client, project_slug, ['Todo','In Progress'] if current else states)
+            candidate_states = ['Todo','In Progress'] if current else states
+            if current and 'owner_intake_policy' in current.config:
+                from stokowski_prepare import owner_intake_policy
+                discovery = owner_intake_policy(current.config).get('workclass',{}).get('discovery')
+                if discovery is not None:
+                    candidate_states = list(dict.fromkeys(candidate_states + discovery['states']))
+            issues = await original_fetch(client, project_slug, candidate_states)
         except Exception as error:
             if not current:
                 raise
