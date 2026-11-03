@@ -1161,6 +1161,24 @@ async def invocation_transaction(current, binding, packet, selection, mode, call
         # caller-cached JSON alone must not authorize final-unit/refill progress.
         if prior and prior['status'] == 'ready' and latest['envelope']['request']['mode'] == 'observe':
             return prior
+        context = selection['context']
+        if (prior and prior['status'] == 'verified' and binding.phase == 'integration'
+            and set(context) == {'native_runtime','pending_unit_review','publisher_invocation'}):
+            identifier = context['pending_unit_review']['issue']
+            outcome = current.state['tasks'][identifier].get('native_harness',{}).get('source_outcome',{})
+            if outcome.get('status') == 'verified':
+                from types import SimpleNamespace
+                canonical = await verified_canonical_source(current,
+                    SimpleNamespace(identifier=identifier,id=binding.issue_id),binding)
+                ref = canonical['fact']['helper_receipt']
+                originals = invocation_epochs(module,record,binding,packet,complete=True)
+                require(any(ref == dict(path=str(module.CLAIM/('transaction-'+binding.operation_id)/
+                    ('native-invocation-'+original['invocation_id']+'.json')),
+                    sha256=original['receipt_sha256']) for original in originals),
+                    'accepted_source_original_receipt')
+                # Fresh publisher-custody fact pins the original stopped receipt.
+                # Resume the existing source/Linear/refill tail on EVERY turn.
+                return prior
         reobserve = bool(prior and prior['status'] in ('verified', 'denied', 'failed'))
     if calls[0]:
         raise RuntimeHold('publisher_next_boundary_required')

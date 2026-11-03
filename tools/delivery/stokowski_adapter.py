@@ -1135,13 +1135,13 @@ class CurrentWork:
             self.stage_origin(issue, task)
         return manifest, task
 
-    def _successor_boundary(self, *, trigger_issue=None):
+    def _successor_boundary(self):
         # This service has Linear credentials only. Authentication/publication
         # remains with the existing GitHub owner; no automatic association exists.
         ref = self.state.get('intake_handoff') or self.config.get('qualified_successor')
         if ref is None:
             self.state['intake_no_ready_reason'] = 'owner-qualified intake/reference required'
-            return True  # No legacy successor is selected for this turn.
+            return
         pending = self.state.get('successor_request')
         rearming = False
         try:
@@ -1158,8 +1158,6 @@ class CurrentWork:
             config = pinned(handoff['owner_config'])
             if packet['owner_config'] != handoff['owner_config']:
                 raise AdmissionError('successor_config_drift')
-            if trigger_issue is not None and packet['trigger']['issue'] != trigger_issue:
-                return True  # This native unit does not own the other trigger.
             if not self._native_harness_refill_allowed(packet['trigger']['issue']):
                 raise AdmissionError('native_harness_refill_readback_required')
             identity = digest(dict(handoff=ref, owner_config=packet['owner_config'], trigger=packet['trigger']))
@@ -1191,9 +1189,7 @@ class CurrentWork:
                 rearming = False
             if 'native_publication' in config or pending and 'native_request' in pending:
                 self._native_successor(ref, handoff, packet, config, identity, pending)
-                result = self.state.get('successor_request', {})
-                return (result.get('identity') == identity and result.get('handoff') == ref
-                        and result.get('status') in ('published', 'duplicate'))
+                return
             # Publication owns the journal. Only this coordinator writes its
             # state, at its existing locked boundary; no gateway state callback.
             journal = self.root/('owner-bridge-' + ref['sha256'] + '.json')
@@ -1214,7 +1210,7 @@ class CurrentWork:
                         or file_sha(runtime/'current-admission.json') != plan['catalog_after']['entries'][-1]['admission_sha256']):
                         raise AdmissionError('successor_publication_drift')
                 pending['status'] = status if status in ('published', 'duplicate', 'refused') else 'uncertain'
-                return pending['status'] in ('published', 'duplicate')
+                return
             self.qualify_successor(ref, packet, config)
             for name, sha in packet['inputs'].items():
                 path = Path(name)
@@ -1234,7 +1230,6 @@ class CurrentWork:
                     owner_config=packet['owner_config'], created_at=time.time(), status='pending')
             elif pending['status'] != 'pending':
                 raise AdmissionError('successor_request_held')
-            return False  # Pending reconciliation must retain the consumer permit.
         except Exception as error:
             terminal = pending is not None and pending.get('status') in ('published', 'duplicate')
             if terminal and 'native_request' in pending:
@@ -1245,7 +1240,6 @@ class CurrentWork:
             if pending is not None and not rearming and not terminal:
                 pending['status'] = 'held'
             self.state['successor_hold'] = type(error).__name__ + ': ' + str(error)
-            return False
 
     def _native_publication_cli(self, data):
         """Fixed launch seam: no executable, environment or argv from a packet."""
@@ -2745,17 +2739,6 @@ class CurrentWork:
             self.context(identifier, review=True, observation=True)
             if module.fingerprint(self.gate_binding(issue, observation=True)) != binding.unit_sha256:
                 raise AdmissionError('native_harness_unit_drift')
-            outcome = state.get('source_outcome', {})
-            completed_refill = state.get('refill_checked_outcome')
-            if (identifier not in self.config.get('native_harness_boundaries', {})
-                and isinstance(completed_refill, str)
-                and re.fullmatch('[0-9a-f]{64}', completed_refill)
-                and completed_refill == outcome.get('outcome_id')
-                and outcome.get('status') == 'verified' and outcome.get('closed') is True
-                and state.get('operation_id') == binding.operation_id
-                and state.get('unit_sha256') == binding.unit_sha256):
-                await module.verified_canonical_source(self, issue, binding)
-                return  # The actual source outcome AND owner refill already ran.
             if continuation is not None:
                 self.state[module.INVOCATIONS][binding.operation_id] = continuation
             state.update(selection_sha256=selected_sha, operation_id=binding.operation_id,
@@ -2866,16 +2849,10 @@ class CurrentWork:
                             return
                 self._native_harness_refill = (identifier, selected_sha,
                                                binding.operation_id, binding.unit_sha256)
-                refill_project = None
                 if 'owner_intake_policy' in self.config:
                     from stokowski_prepare import owner_policy_refill
-                    refill_project = await owner_policy_refill(self, linear_client)
-                successor_checked = self._successor_boundary(trigger_issue=identifier)
-                outcome = state.get('source_outcome', {})
-                if (refill_project == binding.project_id and successor_checked is True
-                    and outcome.get('status') == 'verified'
-                    and outcome.get('closed') is True):
-                    state['refill_checked_outcome'] = outcome['outcome_id']
+                    await owner_policy_refill(self, linear_client)
+                self._successor_boundary()
         except asyncio.CancelledError:
             state.update(status='unknown', reason='owner-cancelled-reconcile-existing-operation')
             raise

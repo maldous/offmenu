@@ -1019,7 +1019,7 @@ async def owner_policy_refill(current, client):
     """Consume only the latest native candidate observation under fresh permit."""
     observation=getattr(current,'_owner_policy_observation',None)
     if observation is None or client is None:
-        return None
+        return
     issues,route=observation
     for issue in issues:
         if issue.identifier in current.entries:
@@ -1030,7 +1030,6 @@ async def owner_policy_refill(current, client):
             from symphony_capacity import AdmissionError
             current.defer(issue.identifier,str(error) if isinstance(error,AdmissionError)
                           else 'owner_policy_input_or_tracker_unavailable')
-    return route['project_id']  # Actual observation consumed, including empty.
 
 
 def main():
