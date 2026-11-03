@@ -104,6 +104,190 @@ def completed_native(runtime, issue):
 
 
 
+
+def _immutable_validation_record(path, value):
+    """Publish complete private bytes once; a conflicting replay stays held."""
+    import tempfile
+    raw=(json.dumps(value,sort_keys=True,indent=2)+'\n').encode()
+    if path != path.resolve(): raise OperationError('Aliased validation record')
+    path.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+    if path.exists():
+        if path.read_bytes()!=raw: raise OperationError('Conflicting immutable validation record')
+    else:
+        fd,temporary=tempfile.mkstemp(prefix='.validation-record-',dir=path.parent)
+        try:
+            with os.fdopen(fd,'wb') as stream:
+                os.fchmod(stream.fileno(),0o600);stream.write(raw);stream.flush();os.fsync(stream.fileno())
+            try: os.link(temporary,path)
+            except FileExistsError:
+                if path.read_bytes()!=raw: raise OperationError('Conflicting immutable validation record')
+            directory=os.open(path.parent,os.O_RDONLY|os.O_DIRECTORY)
+            try: os.fsync(directory)
+            finally: os.close(directory)
+        finally: os.unlink(temporary)
+    return dict(path=str(path),sha256=file_hash(path))
+
+
+def _failed_unit_receipt(spec, state, receipt):
+    from stokowski_operations import bridge_arguments
+    if (spec['profile']!=UNIT_PROFILE or spec['version']!=1
+        or state.get('status')!='failed' or state.get('cancel_requested') is not False
+        or state.get('reconcile_required')
+        or state.get('accepted_output_sha256')!={}
+        or state.get('acceptance_sha256')!=spec['acceptance_sha256']
+        or state.get('receipt_sha256')!=digest(receipt)
+        or receipt.get('status') not in ('failed','timed_out')
+        or type(receipt.get('exit_code')) is not int or receipt['exit_code']==0
+        or receipt.get('child_tree_gone') is not True or receipt.get('reconcile_required') is not False
+        or receipt.get('job_id')!=state.get('logical_job_id')
+        or receipt.get('mode')!='read'
+        or receipt.get('runner_sha256')!=spec['runner_sha256']
+        or receipt.get('capacity_policy_sha256')!=spec['policy_sha256']
+        or receipt.get('command_sha256')!=hashlib.sha256(bridge_arguments(spec)['command'].encode()).hexdigest()):
+        raise OperationError('Original focused validation is not a reconciled stopped failure')
+
+
+async def retain_failed_native_validation(runtime, key, transport):
+    """Retain the observed failed body by original operation, never a rerun."""
+    from stokowski_operations import bridge_arguments, observation_matches
+    runtime=Path(runtime)
+    journal=Journal(runtime/'operations');spec,state=journal.read(key)
+    if spec.get('profile')!=UNIT_PROFILE or state.get('status')!='failed': return None
+    path=runtime/('validation-receipt-'+key+'.json')
+    if path.exists():
+        if path!=path.resolve(): raise OperationError('Aliased failed receipt')
+        _failed_unit_receipt(spec,state,json.loads(path.read_bytes()))
+        return dict(path=str(path),sha256=file_hash(path))
+    remote=await transport.inspect(state['windmill_job_id'])  # Read only; never submit.
+    if not observation_matches(remote,state['windmill_job_id'],bridge_arguments(spec)):
+        raise OperationError('Original failed job observation mismatched')
+    result=remote.get('result') if isinstance(remote,dict) else None
+    if not isinstance(result,dict) or not isinstance(result.get('receipt'),dict):
+        # Journal may have closed the business failure through its EXISTING
+        # status observer after a failed wrapper discarded the receipt. Read
+        # that reserved observer only; never create another observation here.
+        from uuid import uuid5, NAMESPACE_URL
+        sequence=state.get('observation_sequence',0)
+        if type(sequence) is not int or sequence<0: raise OperationError('Invalid original observer')
+        observer=str(uuid5(NAMESPACE_URL,'offmenu:observe:'+key+':'+str(sequence)))
+        remote=await transport.inspect(observer)
+        if not observation_matches(remote,observer,bridge_arguments(spec,'status')):
+            raise OperationError('Original failed status observation unavailable')
+        result=remote.get('result')
+    if (remote.get('type','').lower()!='completedjob' or remote.get('running') is not False
+        or not isinstance(result,dict) or result.get('job_id')!=state['logical_job_id']
+        or result.get('job_succeeded') is not False or not isinstance(result.get('receipt'),dict)):
+        raise OperationError('Original failed backend receipt unavailable')
+    _failed_unit_receipt(spec,state,result['receipt'])
+    return _immutable_validation_record(path,result['receipt'])
+
+
+def qualify_failed_native_validation(runtime, issue, *, operation_key=None):
+    """Read-only original-unit/failed-Journal/per-key receipt qualification."""
+    from uuid import uuid5, NAMESPACE_URL
+    from stokowski_operations import operation_key as key_for
+    runtime=Path(runtime);manifest,native=completed_native(runtime,issue)
+    bindings=json.loads((runtime/'validation-bindings.json').read_bytes())
+    if (set(bindings)!={'version','issues','history'} or bindings['version']!=1
+        or set(bindings['issues'])!={issue} or len(bindings['history'])>1):
+        raise OperationError('Invalid focused validation history')
+    candidates=[bindings['issues'][issue]]+[dict((k,v) for k,v in old.items() if k!='issue')
+        for old in bindings['history'] if old.get('issue')==issue]
+    key=operation_key or bindings['issues'][issue]['operation_key']
+    matches=[v for v in candidates if v.get('operation_key')==key]
+    if len(matches)!=1: raise OperationError('Ambiguous failed predecessor')
+    selected=matches[0]
+    database=runtime/'operations/operations.sqlite'
+    if database!=database.resolve() or not database.is_file(): raise OperationError('Missing original Journal')
+    with sqlite3.connect(database.as_uri()+'?mode=ro',uri=True) as db:
+        row=db.execute('SELECT spec,state FROM operations WHERE key=?',(key,)).fetchone()
+    if row is None: raise OperationError('Missing failed predecessor')
+    spec,state=map(json.loads,row);validated(spec)
+    if (row[0]!=json.dumps(spec,sort_keys=True) or key_for(spec)!=key
+        or spec['profile']!=UNIT_PROFILE or spec['version']!=1 or spec['issue']!=issue
+        or spec['issue_id']!=manifest['tasks'][issue]['issue_id']
+        or spec['owner']!=manifest['tasks'][issue]['owner'] or spec['base']!=manifest['base_revision']
+        or spec['native_receipt_sha256']!=file_hash(runtime/'attempts'/issue/'receipt.json')
+        or spec['outputs']!=native['output_sha256']
+        or spec['acceptance_sha256']!=digest(dict(task=manifest['tasks'][issue],
+            native_receipt_sha256=spec['native_receipt_sha256'],profile=UNIT_PROFILE))
+        or selected!=dict(operation_key=key,source_head=spec['head'],native_receipt_sha256=spec['native_receipt_sha256'],
+            native_output_sha256=spec['outputs'],derivation={},derivation_reason=None,candidate_root=selected.get('candidate_root'))
+        or state.get('windmill_job_id')!=str(uuid5(NAMESPACE_URL,'offmenu:run:'+key))
+        or state.get('cancel_job_id')!=str(uuid5(NAMESPACE_URL,'offmenu:cancel:'+key))
+        or state.get('logical_job_id')!='offmenu-'+key[:48]):
+        raise OperationError('Failed predecessor binding mismatch')
+    candidate=Path(selected['candidate_root'])
+    if (not candidate.is_absolute() or candidate!=candidate.resolve()
+        or git(candidate,'rev-parse','HEAD')!=spec['head']
+        or git(candidate,'branch','--show-current')!=spec['branch']
+        or git(candidate,'rev-parse','HEAD^{tree}')!=spec['tree']
+        or git(candidate,'rev-list','--parents','-n','1',spec['head']).split()!=[spec['head'],spec['base']]
+        or git(candidate,'status','--porcelain','--untracked-files=all')
+        or set(git(candidate,'diff','--no-renames','--name-only',spec['base'],spec['head']).splitlines())!=set(spec['outputs'])):
+        raise OperationError('Failed predecessor candidate changed')
+    for name,sha in spec['outputs'].items():
+        path=candidate/name
+        if (path!=path.resolve() or not path.is_file() or file_hash(path)!=sha
+            or git(candidate,'ls-tree',spec['head'],'--',name).split()[:2] not in (['100644','blob'],['100755','blob'])
+            or hashlib.sha256(subprocess.check_output(['git','-C',str(candidate),'show',spec['head']+':'+name])).hexdigest()!=sha):
+            raise OperationError('Failed predecessor output changed')
+    path=runtime/('validation-receipt-'+key+'.json')
+    if path!=path.resolve() or not path.is_file(): raise OperationError('Original failed receipt not retained')
+    _failed_unit_receipt(spec,state,json.loads(path.read_bytes()))
+    return dict(operation_key=key,spec=spec,selected=selected,receipt=dict(path=str(path),sha256=file_hash(path)))
+
+
+def _prepare_target_correction(runtime, issue, candidate, template, original, spec_path):
+    """Caller holds producer.lock and has qualified the new Root association."""
+    import ast
+    old_template=original.get('template',{})
+    if (set(old_template)!=set(template) or
+        {k:v for k,v in old_template.items() if k!='validation_targets'}!=
+        {k:v for k,v in template.items() if k!='validation_targets'}
+        or old_template['validation_targets']==template['validation_targets']):
+        raise OperationError('Only one changed target association is recoverable')
+    if spec_path!=spec_path.resolve() or not spec_path.is_file(): raise OperationError('Missing original contribution spec')
+    old=json.loads(spec_path.read_bytes());old_key=operation_key(old)
+    failed=qualify_failed_native_validation(runtime,issue,operation_key=old_key)
+    if (failed['spec']!=old or original!=dict(runtime=str(runtime),issue=issue,candidate_root=str(candidate),
+        template=old_template,native_receipt_sha256=old['native_receipt_sha256'])
+        or failed['selected']['candidate_root']!=str(candidate)
+        or any(old[k]!=v for k,v in old_template.items() if k not in ('git_author','source_repository'))):
+        raise OperationError('Original contribution association changed')
+    spec=dict(old,validation_targets=template['validation_targets']);validated(spec)
+    for target in spec['validation_targets']:
+        module,cls,method=target.split('.');path=candidate/'tests/delivery'/(module+'.py')
+        if path!=path.resolve() or not path.is_file() or path.stat().st_size>1048576:
+            raise OperationError('Corrected target source missing')
+        classes=[n for n in ast.parse(path.read_bytes()).body if isinstance(n,ast.ClassDef) and n.name==cls]
+        if (len(classes)!=1 or not any((isinstance(b,ast.Attribute) and isinstance(b.value,ast.Name) and b.value.id=='unittest' and b.attr=='TestCase')
+            or (isinstance(b,ast.Name) and b.id=='TestCase') for b in classes[0].bases)
+            or len([n for n in classes[0].body if isinstance(n,ast.FunctionDef) and n.name==method])!=1):
+            raise OperationError('Corrected target method missing')
+    key=operation_key(spec);directory=spec_path.parent/'validation-selections'/key
+    parent=directory.parent
+    if parent!=parent.resolve() or (parent.exists() and any(p.name!=key for p in parent.iterdir())):
+        raise OperationError('A validation correction already exists')
+    bindings=json.loads((runtime/'validation-bindings.json').read_bytes());selected=bindings['issues'][issue]
+    if ((selected['operation_key']==old_key and bindings['history'])
+        or (selected['operation_key']==key and bindings['history']!=[dict(issue=issue,**failed['selected'])])
+        or selected['operation_key'] not in (old_key,key)):
+        raise OperationError('Conflicting validation correction selection')
+    record=dict(schema='native-validation-target-correction-v1',runtime=str(runtime),issue=issue,
+        candidate_root=str(candidate),native_receipt_sha256=old['native_receipt_sha256'],template=template,
+        original_intent=dict(path=str(spec_path.parent/'intent.json'),sha256=file_hash(spec_path.parent/'intent.json')),
+        original_spec=dict(path=str(spec_path),sha256=file_hash(spec_path)),predecessor=failed)
+    intent_ref=_immutable_validation_record(directory/'intent.json',record)
+    correction_spec=directory/'spec.json';_immutable_validation_record(correction_spec,spec)
+    if selected['operation_key']==old_key:
+        bind(runtime,spec,candidate_root=candidate)
+    elif selected!=dict(failed['selected'],operation_key=key):
+        raise OperationError('Corrected candidate selection drift')
+    return dict(operation_key=key,candidate_root=str(candidate),source_head=spec['head'],
+        spec_path=str(correction_spec),spec_sha256=file_hash(correction_spec),
+        predecessor_operation_key=old_key,validation_record=intent_ref)
+
 def prepare_completed_native(runtime, issue, *, candidate_root, template):
     """Assemble exact native output once; bind existing Journal, never execute it."""
     import fcntl
@@ -145,8 +329,15 @@ def prepare_completed_native(runtime, issue, *, candidate_root, template):
         intent=dict(runtime=str(runtime),issue=issue,candidate_root=str(candidate),template=template,native_receipt_sha256=sha)
         path=directory/'intent.json'
         if path.exists():
-            if path!=path.resolve() or json.loads(path.read_bytes())!=intent:
-                raise OperationError('Conflicting contribution intent')
+            if path!=path.resolve(): raise OperationError('Aliased contribution intent')
+            original=json.loads(path.read_bytes())
+            spec_path=directory/'spec.json'
+            superseded=False
+            if spec_path.is_file() and (runtime/'validation-bindings.json').is_file():
+                bindings=json.loads((runtime/'validation-bindings.json').read_bytes())
+                superseded=bindings['issues'][issue]['operation_key']!=operation_key(json.loads(spec_path.read_bytes()))
+            if original!=intent or superseded:
+                return _prepare_target_correction(runtime,issue,candidate,template,original,spec_path)
         else:
             if candidate.exists(): raise OperationError('Unowned candidate needs reconciliation')
             checkpoint(path,intent)
@@ -513,6 +704,16 @@ async def tick(runtime,transport=None):
     try:
         keys = [(issue,value['operation_key']) for issue,value in bindings['issues'].items()]
         results = await asyncio.gather(*(journal.tick(key,transport) for _,key in keys))
+        for index,(_,key) in enumerate(keys):
+            if results[index]['status']=='failed' and journal.read(key)[0].get('profile')==UNIT_PROFILE:
+                try:
+                    await retain_failed_native_validation(runtime,key,transport)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    # Terminal failure is unchanged; missing custody can only
+                    # hold correction, never authorize another operation.
+                    results[index]=dict(results[index],failed_receipt_retention='held')
         projection = {'version':1,
             'dispatcher_mode':'explicit-draft-test' if getattr(transport,'preview',False) else 'deployed',
             'issues':{issue:{'operation_key':key,**state,
