@@ -12,8 +12,16 @@
       "io_slots": 1,
       "output_bytes": 536870912
     },
+    "resource_profiles": {
+      "light": {
+        "cpu_millis": 125,
+        "memory_bytes": 536870912,
+        "io_slots": 0.125,
+        "output_bytes": 16777216
+      }
+    },
     "cpu_budget_millis": 8000,
-    "memory_budget_bytes": 12884901888,
+    "memory_budget_bytes": 34359738368,
     "io_slots": 8,
     "pool_path": "/home/user/src/offmenu-data/runtime/symphony-capacity"
   },

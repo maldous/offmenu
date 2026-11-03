@@ -28,6 +28,38 @@ def positive(value, name, zero=False):
     return value
 
 
+def io_weight(value):
+    """Positive cooperative I/O weight, in exact eighths; not device bandwidth.
+
+    Legacy integer slots keep their original cost. Fractions are explicit new
+    workload declarations, never inferred by relabeling retained reservations.
+    """
+    if type(value) is int:
+        return positive(value,'io_slots')
+    if (type(value) is not float or not math.isfinite(value) or value < .125
+        or not math.isfinite(value*8) or not (value*8).is_integer()):
+        raise AdmissionError('invalid_io_slots')
+    return value
+
+
+def resource_values(resources):
+    if not isinstance(resources,dict) or set(resources)!={'cpu_millis','memory_bytes','io_slots','output_bytes'}:
+        raise AdmissionError('invalid_resources')
+    for key,value in resources.items():
+        if key=='io_slots':io_weight(value)
+        else:positive(value,key,key=='output_bytes')
+    return resources
+
+
+def resources_within(resources, limits):
+    """Owner-policy per-job bounds retain strictly positive output reserves."""
+    try:
+        resource_values(resources);resource_values(limits)
+        return resources['output_bytes']>0 and all(resources[k]<=limits[k] for k in limits)
+    except AdmissionError:
+        return False
+
+
 def valid_branch(value):
     return (isinstance(value,str) and bool(re.fullmatch(r'(?:feature|bugfix)/[a-z0-9][a-z0-9/-]{0,159}',value))
             and not value.endswith('/') and '//' not in value)
@@ -109,8 +141,7 @@ class Pool:
         if not isinstance(paths,list) or (not paths and not readonly) or len(paths)>64 or len(set(paths))!=len(paths):raise AdmissionError('invalid_write_scope')
         for p in paths:scope(p)
         resources=binding['resources']
-        if not isinstance(resources,dict) or set(resources)!={'cpu_millis','memory_bytes','io_slots','output_bytes'}:raise AdmissionError('invalid_resources')
-        for k,v in resources.items():positive(v,k,k=='output_bytes')
+        resource_values(resources)
         if not isinstance(binding['task_sha256'],str) or not re.fullmatch(r'[0-9a-f]{64}',binding['task_sha256']):raise AdmissionError('invalid_task_digest')
         fingerprint=digest(binding)
         now=time.time();ttl=self.policy['symphony']['provider_proof_ttl_seconds']

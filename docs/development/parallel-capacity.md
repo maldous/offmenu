@@ -17,11 +17,14 @@ windows are also separate from session concurrency and from paid API entitlement
 
 `tools/delivery/capacity-policy.json` is the reviewed source of settings.
 [ADR 0004](../adr/0004-resource-aware-parallel-capacity.md) records the historical
-eight-session selection and budget partitions. The 2026-11-04 direction replaces
-only the Foo-local session count and local provider-session budget with 64.
-Native CPU remains 8,000 millicores, RAM 12 GiB and I/O eight units; each default
-job still reserves 1,000 millicores, 1.5 GiB and one I/O unit. Thus eight default
-jobs fill those budgets, and even lighter jobs retain the eight-unit I/O bound.
+eight-session selection and original budget partitions.
+[ADR 0010](../adr/0010-weighted-native-workload-reservations.md) proposes the
+2026-11-04 resource-aware continuation: Foo-local count/provider ceilings 64,
+native CPU 8,000 millicores, RAM 32 GiB and I/O weight budget eight. The native
+RAM partition grows from 12 to 32 GiB; Windmill's remainder of the same 54 GiB
+execution budget falls from 42 to 22 GiB. Each default heavy job still reserves
+1,000 millicores, 1.5 GiB, one full I/O weight and 512 MiB output. Eight default
+jobs fill the CPU and I/O budgets.
 Host reserves remain four CPUs, eight GiB RAM and 70 GiB free disk. The local
 provider-session ceiling is a selected budget, not measured vendor entitlement.
 No 64-session saturation or provider run is implied. Existing automatic execution,
@@ -29,6 +32,46 @@ integration, schedules and telemetry permissions remain unchanged. Existing
 Codex/Antigravity allowances and OpenRouter
 free models are authorized; this implementation selects the existing Codex
 ChatGPT session route and configures no alternative paid API provider.
+
+## Explicit light workload reservations
+
+`symphony.resource_profiles.light` proposes 125 millicores, 512 MiB memory,
+`io_slots: 0.125` and 16 MiB output per job. A qualified manifest or sealed owner
+contract must explicitly declare these resources. No automatic downgrade of a
+default, existing lease or unknown workload occurs. This is appropriate only for
+bounded work qualified to fit that memory/output envelope, such as a small
+read-only metadata/review task without a build or large child process tree.
+Historical Codex processes often exceed 512 MiB; they need a larger declaration.
+The profile is a reservation assumption, not proof that every review is light.
+
+The legacy `io_slots` name denotes cooperative concurrency weight, not hardware
+queues, bandwidth or IOPS. Positive integer weights keep their original cost;
+new explicit weights may use positive exact eighths, with minimum 0.125. All
+resource declarations remain positive (output may be zero only where the
+existing manifest contract already allowed it). Windmill keeps its separate
+integer I/O units and 32-unit remainder; its contract is unchanged.
+
+| Declared mix | Session count | CPU reservation | RAM reservation | I/O weight |
+| --- | --- | --- | --- | --- |
+| 64 light | 64 | 8 CPUs | 32 GiB | 8 |
+| 4 heavy + 32 light | 36 | 8 CPUs | 22 GiB | 8 |
+| 8 heavy | 8 | 8 CPUs | 12 GiB | 8 |
+
+These are aggregate reservation limits, not measured throughput. Each admission
+still requires a fresh provider proof, disjoint write scope, host reserves and
+available resources. The existing conservative memory check compares all active
+reservations plus the candidate with current MemAvailable minus eight GiB; it
+can bind earlier as resident processes consume memory. A 32 GiB light set needs
+at least 40 GiB currently available at the final admission. The runtime filesystem
+must retain 70 GiB free **plus** declared outputs; low disk space refuses even
+one light task. No disk cleanup or host-memory availability is assumed here.
+
+CPU is declared demand within the existing shared eight-CPU affinity partition,
+not a per-task 125-millicore hard quota. The worker samples descendant RSS and
+stops memory overshoot, but this is not hard cgroup isolation. I/O consumption is
+not sampled. Keep heavy or unqualified work on its larger explicit declaration;
+qualify the light workload separately before operational selection. No 64-child
+or provider saturation run forms part of source validation.
 
 ## Native tasks
 

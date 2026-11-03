@@ -45,14 +45,12 @@ class CapacityPolicy(unittest.TestCase):
         self.assertTrue(self.admit(0)['reused'])
 
     def test_sixty_four_session_limit_independent_of_resource_limits(self):
-        # Synthetic pool only: permit 64 I/O units so the count limit can be
-        # exercised. The reviewed eight-unit I/O budget is never changed.
-        policy=json.loads(json.dumps(POLICY))
-        policy['symphony']['io_slots']=64
-        pool=Pool(Path(self.temp.name)/'count-only',policy)
+        # Actual selected policy and explicit light declarations; no budget
+        # override and no provider process. Only SQLite admission is exercised.
+        pool=Pool(Path(self.temp.name)/'light',POLICY)
         for n in range(64):
             binding=self.binding(n)
-            binding['resources']=dict(cpu_millis=1,memory_bytes=1,io_slots=1,output_bytes=0)
+            binding['resources']=dict(POLICY['symphony']['resource_profiles']['light'])
             pool.admit('count-'+str(n),binding,self.provider,self.host)
         with self.assertRaisesRegex(AdmissionError,'capacity_sessions'):
             pool.admit('count-64',self.binding(64),self.provider,self.host)
@@ -62,11 +60,14 @@ class CapacityPolicy(unittest.TestCase):
         for resource,expected in (('memory_bytes','capacity_memory_bytes'),('io_slots','capacity_io_slots')):
             with self.subTest(resource=resource):
                 pool=Pool(Path(self.temp.name)/resource,POLICY)
-                for n in range(9):
+                maximum=(POLICY['symphony']['memory_budget_bytes']//POLICY['symphony']['default_resources']['memory_bytes']
+                    if resource=='memory_bytes' else POLICY['symphony']['io_slots'])
+                for n in range(maximum+1):
                     binding=self.binding(n)
                     binding['resources']['cpu_millis']=1
                     if resource=='io_slots':binding['resources']['memory_bytes']=1
-                    if n<8:pool.admit('bound-'+str(n),binding,self.provider,self.host)
+                    else:binding['resources']['io_slots']=.125
+                    if n<maximum:pool.admit('bound-'+str(n),binding,self.provider,self.host)
                     else:
                         with self.assertRaisesRegex(AdmissionError,expected):
                             pool.admit('bound-'+str(n),binding,self.provider,self.host)

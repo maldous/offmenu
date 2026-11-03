@@ -66,6 +66,7 @@ class LocalCapacityConfiguration(unittest.TestCase):
             source=Path(directory).resolve()
             path=source/'tools/delivery/capacity-policy.json';path.parent.mkdir(parents=True)
             resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912)
+            light=dict(cpu_millis=125,memory_bytes=536870912,io_slots=.125,output_bytes=16777216)
             config=dict(owner='synthetic',source_head='a'*40,runtime_root=str(source))
             policy=dict(schema='offmenu-owner-policy-intake/1',owner='synthetic',source_head='a'*40,
                 source_branch='feature/synthetic',coordinator_runtime=str(source/'current'),
@@ -75,7 +76,7 @@ class LocalCapacityConfiguration(unittest.TestCase):
                 contracts={'UIF-801':dict(issue_id='00000000-0000-4000-8000-000000000801',
                     project_id=adapter.PROJECT,purpose='Synthetic',scope=['tests/example.py'],input_paths=[],
                     acceptance=['Synthetic'],prompt='Synthetic',timeout_seconds=60,
-                    resources=resources,dependencies=[],assignee_id=None)})
+                    resources=light,dependencies=[],assignee_id=None)})
             for ceiling in (4,64):
                 path.write_text(json.dumps(dict(symphony=dict(provider_session_ceiling=ceiling))))
                 for requested,accepted in ((1,True),(ceiling,True),(ceiling+1,False),(True,False)):
