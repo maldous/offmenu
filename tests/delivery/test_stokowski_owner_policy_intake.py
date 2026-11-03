@@ -37,6 +37,85 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
             policy['contracts']['UIF-801']=sealed
             self.assertIs(prepare.owner_policy_contract(config,policy,'UIF-801'),sealed)
 
+    def test_weak_observation_can_enter_discovery_without_resetting_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);owner='00000000-0000-4000-8000-000000000901'
+            issue=Issue(id='00000000-0000-4000-8000-000000000801',identifier='UIF-801',title='Synthetic',state='Review')
+            resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912)
+            discovery=dict(states=['Review'],assignee_ids=[owner],allow_unassigned=False,
+                read_files=['src/offmenu/delivery/engine.py'])
+            policy=dict(contracts={},coordinator_runtime=str(root),workclass=dict(assignee_id=owner,
+                project_ids=[adapter.PROJECT],selection_label='',discovery=discovery,resources=resources,
+                timeout_seconds=60,allowed_files=sorted(prepare.OWNER_CODE_FILES),acceptance=prepare.OWNER_CODE_ACCEPTANCE))
+            weak=dict(issue_id=issue.id,status='held',
+                reason='intake_authoritative_identity_or_state',
+                required_actor=owner,required_input='fresh owner-qualified private authority and exact accepted scope/handoff')
+            current=SimpleNamespace(config=dict(owner=owner,owner_intake_policy=dict(path='sealed',sha256='a'*64),
+                source_head='b'*40,runtime_root=str(root)),owner_custody=True,read_only=False,stopping=False,
+                runtime=root,entries={},state={'intake':{issue.identifier:copy.deepcopy(weak)}},
+                guard=lambda:None,save=lambda:None,private=lambda path:Path(path))
+            record=current.state['intake'][issue.identifier];launches=[]
+            def boundary(observed,limits,authority):
+                launches.append(copy.deepcopy(observed))
+                observed['qualification_intent']=dict(spec=authority['qualification'])
+                raise AdmissionError('qualification_proposal_pending')
+            current._qualification_boundary=boundary
+            remote=dict(id=issue.id,identifier=issue.identifier,project={'id':adapter.PROJECT},
+                assignee={'id':owner},delegate=None,state={'name':'Review'},title='Synthetic review',
+                description='Observe only',inverseRelations={'nodes':[]},labels={'nodes':[]})
+            class Client:
+                after_read=None
+                async def _graphql(self,*args):
+                    value=copy.deepcopy(remote)
+                    if self.after_read:self.after_read()
+                    return {'issue':value}
+            client=Client()
+            def run():
+                return asyncio.run(prepare.owner_policy_candidate(current,client,issue,{'project_id':adapter.PROJECT}))
+            with patch.object(prepare,'owner_intake_policy',return_value=policy), \
+                 patch.object(prepare,'owner_policy_permit'), \
+                 patch.object(prepare,'owner_policy_task_source',return_value=dict(head='c'*40,
+                     branch='bugfix/discovery',checkout=str(root/'source'))), \
+                 patch.object(adapter,'clone_current_workspace',side_effect=lambda source,workspace,*args:
+                     workspace.mkdir(parents=True)) as clone, \
+                 patch.object(prepare,'owner_policy_contract') as promote, \
+                 patch.object(prepare,'owner_policy_artifacts') as publication:
+                with self.assertRaisesRegex(AdmissionError,'owner_policy_discovery_only'):run()
+                self.assertIs(current.state['intake'][issue.identifier],record)
+                self.assertEqual({k:record[k] for k in weak},weak)
+                self.assertEqual(record['prior_observation'],weak)
+                self.assertIsNot(record['prior_observation'],record)
+                self.assertTrue(record['selection']['discovery_only'])
+                self.assertEqual(record['owner_policy'],current.config['owner_intake_policy'])
+                self.assertEqual(len(launches),1);self.assertEqual(clone.call_count,1)
+                # Any authority, effect, attempt or unknown metadata stays held;
+                # no old record is cleared or normalized to admit discovery.
+                for extra in ({'effect':{'status':'unknown'}},
+                    {'authority':{},'reference':'original-reference'},
+                    {'qualification_intent':{},'qualification_result':{'status':'uncertain'}},
+                    {'issue_id':'different-id'},{'unknown_future_effect':None},
+                    {'reason':'source_ownership_denied'}):
+                    prior=dict(weak,**extra);current.state['intake'][issue.identifier]=prior
+                    before=copy.deepcopy(prior)
+                    with self.assertRaisesRegex(AdmissionError,'owner_policy_qualification_input_drift'):run()
+                    self.assertEqual(prior,before)
+                # Fresh tracker and stop checks precede metadata conversion.
+                prior=copy.deepcopy(weak);current.state['intake'][issue.identifier]=prior
+                remote['delegate']={'id':'other'}
+                with self.assertRaises(AdmissionError):run()
+                self.assertEqual(prior,weak);remote['delegate']=None
+                current.state['intake'][issue.identifier]=copy.deepcopy(weak)
+                client.after_read=lambda:setattr(current,'stopping',True)
+                with self.assertRaisesRegex(AdmissionError,'owner_policy_current_required'):run()
+                self.assertEqual(current.state['intake'][issue.identifier],weak)
+                current.stopping=False;client.after_read=None
+                # The same weak observation cannot be converted on coding route.
+                policy['workclass'].pop('discovery');remote['state']={'name':'Todo'}
+                with self.assertRaisesRegex(AdmissionError,'owner_policy_qualification_input_drift'):run()
+                self.assertEqual(current.state['intake'][issue.identifier],weak)
+                self.assertEqual(len(launches),1);self.assertEqual(clone.call_count,1)
+                promote.assert_not_called();publication.assert_not_called()
+
     def test_broad_discovery_preserves_ownership_and_never_promotes_coding(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

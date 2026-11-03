@@ -993,6 +993,23 @@ async def owner_policy_candidate(current, client, issue, route):
         records=current.state.setdefault('intake',{})
         record=records.setdefault(issue.identifier,dict(issue_id=issue.id,reference=reference,
             owner_policy=current.config['owner_intake_policy'],selection=selection))
+        # Older intake can retain a held metadata observation without ever
+        # admitting an attempt. Only explicit read-only discovery may add fresh
+        # authority to that exact weak shape; every original field stays intact.
+        weak_fields={'issue_id','reason','required_actor','required_input','status'}
+        weak_reasons=('intake_reference_missing',
+            'intake_reference_missing: qualified owner must supply offmenu-intake reference',
+            'intake_authoritative_identity_or_state','intake_disabled','intake_cancelled')
+        if (discovery is not None and selection.get('discovery_only') is True
+            and set(record)==weak_fields and record.get('issue_id')==issue.id
+            and record.get('status')=='held' and record.get('reason') in weak_reasons
+            and record.get('required_actor')==current.config['owner']
+            and record.get('required_input')=='fresh owner-qualified private authority and exact accepted scope/handoff'):
+            current.guard()
+            if current.read_only or current.stopping or (current.runtime/'cancel.json').exists():
+                raise AdmissionError('owner_policy_current_required')
+            record['prior_observation']=dict(record)
+            record.update(reference=reference,owner_policy=current.config['owner_intake_policy'],selection=selection)
         if (record.get('reference')!=reference or record.get('selection')!=selection
             or record.get('owner_policy')!=current.config['owner_intake_policy']):
             raise AdmissionError('owner_policy_qualification_input_drift')
