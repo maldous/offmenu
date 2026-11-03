@@ -1,6 +1,8 @@
 """Real retained qualification verification; native model transport is synthetic."""
 import asyncio
 import copy
+import difflib
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -17,6 +19,34 @@ from stokowski.models import Issue
 
 
 class GeneralPythonCodingTests(unittest.TestCase):
+    def test_large_same_file_diffs_keep_all_hashes_and_fair_utf8_previews(self):
+        paths=['tools/delivery/preview_'+str(n)+'.py' for n in range(16)]
+        original={name:('old é🙂\n'*(20000 if n==0 else 600) if n<15 else 'old=1\n').encode()
+            for n,name in enumerate(paths)}
+        updated={name:('new 漢🙂\n'*(20000 if n==0 else 600) if n<15 else 'old=2\n').encode()
+            for n,name in enumerate(paths)}
+        for name,raw in original.items():(self.repo/name).write_bytes(raw)
+        self.git('add','.');self.commit('large TASK');task=self.git('rev-parse','HEAD')
+        for name,raw in updated.items():(self.repo/name).write_bytes(raw)
+        self.git('add','.');self.commit('large CONTROL');control=self.git('rev-parse','HEAD')
+        result=prepare._coding_source_comparison(dict(source_head=control),
+            dict(checkout=str(self.repo),head=task),paths)
+        self.assertEqual([item['path'] for item in result],sorted(paths))
+        total=0;full_total=0
+        for item in result:
+            name=item['path'];preview=item['diff'].encode('utf-8');total+=len(preview)
+            full=''.join(difflib.unified_diff(original[name].decode().splitlines(True),
+                updated[name].decode().splitlines(True),fromfile='TASK/'+name,tofile='CONTROL/'+name)).encode()
+            full_total+=len(full)
+            self.assertEqual(item['task_sha256'],hashlib.sha256(original[name]).hexdigest())
+            self.assertEqual(item['control_sha256'],hashlib.sha256(updated[name]).hexdigest())
+            self.assertEqual(item['diff_bytes'],len(full))
+            self.assertLessEqual(len(preview),4096);self.assertTrue(full.startswith(preview))
+            self.assertEqual(item['diff_truncated'],len(full)>len(preview))
+            if name!=paths[-1]:self.assertGreaterEqual(len(preview),4093)
+            else:self.assertEqual(preview,full);self.assertFalse(item['diff_truncated'])
+        self.assertGreater(full_total,65536);self.assertLessEqual(total,65536)
+
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name).resolve();self.repo=self.root/'source';self.repo.mkdir()
