@@ -3080,7 +3080,24 @@ class CurrentWork:
                 raise AdmissionError('native_review_intent_rebind')
             if pending is not None and 'identity' not in pending:
                 pending = None
-            directory = runtime/'attempts'/('review-'+issue)
+            policy, review_binding, review_lease = worker.review_contract(runtime,issue,request)
+            directory = worker.review_directory(runtime,issue,policy,review_lease)
+            base_lease = worker.base_review_lease(runtime,issue,policy)
+            if (pending is not None and review_lease!=base_lease
+                and pending.get('lease',base_lease)!=review_lease):
+                _,_,predecessor = worker.review_attempt(runtime,issue,request,policy,review_binding,current=self)
+                proof = worker.review_precontract_absence(runtime,issue,request)
+                previous = dict(lease=base_lease,receipt=predecessor,identity=identity,
+                    request=request,status=pending.get('status'),hold=pending.get('hold'),
+                    provider_proof=pending.get('provider_proof'),
+                    precontract_recovery=pending.get('precontract_recovery'))
+                pending.update(lease=review_lease,previous_attempt=previous)
+                pending.pop('provider_proof',None)
+                pending['precontract_recovery'] = dict(phase='prepared',
+                    prior_status=previous['status'],prior_hold='terminal-prelaunch-successor',
+                    identity=identity,request=request,unit=unit,
+                    control_revision=self.config['source_head'],proof=proof,predecessor=predecessor)
+                self.save()
             retry_refusal = (pending is not None and pending.get('status') == 'deferred'
                              and worker.confirmed_review_refusal(runtime,issue,request))
             precontract_recovery = False
@@ -3108,6 +3125,13 @@ class CurrentWork:
                 precontract_recovery = True
             if pending is None or retry_refusal or precontract_recovery:
                 try:
+                    root=Path(policy['source']['root'])
+                    if root==runtime/'contributions'/issue/'candidate':
+                        import stokowski_stage as stage
+                        custody=stage.prepare_review_candidate(runtime,issue,root)
+                        task.setdefault('native_review',{})['source_custody']=custody
+                    from coding_child_launch import qualified_native_source
+                    qualified_native_source('read-only',root)
                     provider_ref = self._refresh_native_review_provider(runtime,issue,request)
                 except Exception as error:
                     if retry_refusal:
@@ -3119,7 +3143,7 @@ class CurrentWork:
                     prepared['launch_proof'] = worker.review_precontract_absence(runtime,issue,request)
                     prepared['phase'] = 'launch-intent'
                 task.setdefault('native_review', {}).update(identity=identity,status='launch-intent',
-                    request=request,provider_proof=provider_ref)
+                    request=request,provider_proof=provider_ref,lease=review_lease)
                 self.save()  # Before actual subprocess or Pool effect.
                 proc = None
                 try:

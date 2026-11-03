@@ -21,6 +21,17 @@ import stokowski_worker as worker
 
 
 class LaunchContracts(unittest.TestCase):
+    def test_readonly_candidate_paths_follow_canonical_task_identity(self):
+        base=launch.RUNTIME/'normal-unit'/'contributions'
+        for issue in ('UIF-1','UIF-294','UIF-100000'):
+            root=str(base/issue/'candidate')
+            self.assertTrue(launch.source_allowed('read-only',root))
+            self.assertFalse(launch.source_allowed('workspace-write',root))
+        for tail in ('UIF-0/candidate','UIF-01/candidate','UIF-2/candidate/extra',
+                     'UIF-2/other','UIF-2/nested/candidate'):
+            self.assertFalse(launch.source_allowed('read-only',str(base/tail)))
+        self.assertFalse(launch.source_allowed('read-only',str(launch.RUNTIME/'nested/unit/contributions/UIF-2/candidate')))
+
     def test_root_control_rejects_writable_parent_and_symlink(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root)/'policy'
@@ -170,6 +181,12 @@ class GuardContracts(unittest.TestCase):
         subprocess.run(['cc','-Wall','-Wextra','-Werror',str(harness),'-o',str(cls.root/'filter')],
                        check=True, capture_output=True)
         cls.instructions = list(struct.iter_unpack('HBBI',subprocess.check_output([str(cls.root/'filter')])))
+        predicate=cls.root/'predicate.c'
+        predicate.write_text('#define main guard_main\n#include "'+str(TOOLS/'coding_child_guard.c')+'"\n'
+            '#undef main\nint main(int argc,char **argv) { if(argc!=3)return 2; '
+            'return source_allowed(argv[1],argv[2])?0:1; }\n')
+        subprocess.run(['cc','-Wall','-Wextra','-Werror',str(predicate),'-o',str(cls.root/'predicate')],
+                       check=True,capture_output=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -194,6 +211,18 @@ class GuardContracts(unittest.TestCase):
                 return k
             else:
                 self.fail('unexpected actual BPF opcode')
+
+    def test_compiled_readonly_candidate_predicate_matches_python(self):
+        base=launch.RUNTIME/'normal-unit'/'contributions'
+        roots=[str(base/issue/'candidate') for issue in ('UIF-1','UIF-294','UIF-100000')]
+        roots += [str(base/tail) for tail in ('UIF-0/candidate','UIF-01/candidate',
+            'UIF-2/candidate/extra','UIF-2/other','UIF-2/nested/candidate')]
+        roots += [str(launch.RUNTIME/'nested/unit/contributions/UIF-2/candidate')]
+        for mode in ('read-only','workspace-write'):
+            for root in roots:
+                with self.subTest(mode=mode,root=root):
+                    result=subprocess.run([str(self.root/'predicate'),mode,root],capture_output=True)
+                    self.assertEqual(result.returncode==0,launch.source_allowed(mode,root))
 
     def test_real_filter_offline_arch_x32_socket_uring_process_denials(self):
         self.assertEqual(self.evaluate(0,arch=0x40000003), 0x80000000)

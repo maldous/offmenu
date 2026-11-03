@@ -7,9 +7,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import stat
 
 from symphony_protocol import BINARY
+from symphony_tasks import TASK_IDENTIFIER_PATTERN
 
 POLICY = Path('/etc/offmenu/coding-confinement.json')
 DROPPER = '/usr/local/libexec/offmenu-coding-dropper'
@@ -70,9 +72,31 @@ def owned_path(value, *, missing=False):
     return str(path)
 
 
+def source_allowed(mode, root):
+    if mode not in {'read-only','workspace-write'}:
+        return False
+    if '/workspaces/' in root:
+        return True
+    try:
+        parts=Path(root).relative_to(RUNTIME).parts
+    except ValueError:
+        return False
+    return (mode=='read-only' and len(parts)==4 and parts[1]=='contributions'
+            and re.fullmatch(TASK_IDENTIFIER_PATTERN,parts[2]) is not None
+            and parts[3]=='candidate')
+
+
+def qualified_native_source(mode, workspace):
+    """Metadata-only preflight; no child, authentication read or policy override."""
+    installed_policy()
+    root=owned_path(workspace)
+    if not source_allowed(mode,root):
+        raise ConfinementError('confinement_attempt_paths')
+    return root
+
+
 def bind_native(command, workspace, environment):
     """Accept only the exact reviewed native argv; no path/policy override API."""
-    installed_policy()
     if len(command) != 17 or command[0] != BINARY:
         raise ConfinementError('confinement_native_argv')
     mode = command[5]
@@ -83,12 +107,12 @@ def bind_native(command, workspace, environment):
     # Keep this comparison exact; arbitrary executable/options are not forwarded.
     if mode not in {'read-only', 'workspace-write'} or command != expected:
         raise ConfinementError('confinement_native_argv')
-    root = owned_path(workspace)
+    root = qualified_native_source(mode,workspace)
     output = owned_path(command[-2], missing=True)
     home = owned_path(environment.get('CODEX_HOME', ''))
     state = owned_path(environment.get('CODEX_SQLITE_HOME', ''), missing=True)
     if (
-            '/workspaces/' not in root or '/attempts/' not in output
+            '/attempts/' not in output
             or Path(output).name != 'final-message.txt'
             or not Path(home).name.startswith('codex-home-')
             or Path(state).name != 'codex-state'

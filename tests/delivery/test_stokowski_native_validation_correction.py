@@ -74,6 +74,8 @@ class NativeValidationCorrectionTests(unittest.TestCase):
             remote=Remote()
             with patch.object(stage,'SOURCE',repo),patch('stokowski_refill.observe_refill',return_value={'fixture_only':True}):
                 original=stage.prepare_completed_native(runtime,'UIF-138',candidate_root=candidate,template=template)
+                self.assertFalse((runtime/'contributions').stat().st_mode&0o022)
+                self.assertFalse(candidate.stat().st_mode&0o022)
                 old_key=original['operation_key'];journal=operations.Journal(runtime/'operations');spec,state=journal.read(old_key)
                 old_selected=json.loads((runtime/'validation-bindings.json').read_bytes())['issues']['UIF-138']
                 preserved=[runtime/'manifest.json',runtime/'current-admission.json',attempt/'receipt.json',attempt/'intent.json',

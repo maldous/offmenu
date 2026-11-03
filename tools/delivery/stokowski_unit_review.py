@@ -68,9 +68,11 @@ def qualify_native_review(current, issue):
     runtime, request, unit = current.native_review_context(issue)
     result = worker.qualify_review(runtime,issue,request)
     artifact = result['artifact']
+    policy=worker.pinned_record(request['policy'])
+    directory=worker.review_directory(runtime,issue,policy,result['lease'])
     return dict(version=1,origin=worker.REVIEW_ORIGIN,issue=issue,unit_binding=unit,
-        policy=request['policy'],receipt=dict(path=str(runtime/'attempts'/('review-'+issue)/'receipt.json'),
-        sha256=file_sha(runtime/'attempts'/('review-'+issue)/'receipt.json')),
+        policy=request['policy'],receipt=dict(path=str(directory/'receipt.json'),
+        sha256=file_sha(directory/'receipt.json')),
         lease=result['lease'],native_session_id=result['session_id'],
         source=artifact['source'],verdict=artifact['verdict'],findings=artifact['findings'],
         accepted_delivery=False,action=None,merge_effect='not-applicable')

@@ -339,6 +339,7 @@ def review_contract(runtime, issue, request):
               'unit_binding','validation_identity','source','author_receipts',
               'excluded_sessions','excluded_owners','provider','model','effort',
               'resources','acceptance','timeout_seconds','require_stopped_child'}
+    current = None
     if not staged:
         fields |= {'current_runtime', 'validation_receipt'}
     if (set(policy) != fields or policy['schema'] != REVIEW_ORIGIN
@@ -408,12 +409,90 @@ def review_contract(runtime, issue, request):
     lease = 'review-' + digest(dict(runtime=str(runtime),issue=issue,stage=policy['stage_identity']))
     if any(a['lease'] == lease for a in authors):
         raise AdmissionError('native_review_author_lease')
-    return policy, binding, lease
+    return policy, binding, review_attempt(runtime,issue,request,policy,binding,current=current)[0]
+
+
+def base_review_lease(runtime, issue, policy):
+    return 'review-'+digest(dict(runtime=str(runtime),issue=issue,stage=policy['stage_identity']))
+
+
+def review_directory(runtime, issue, policy, lease):
+    name='review-'+issue
+    if lease!=base_review_lease(runtime,issue,policy):
+        name+='-prelaunch-'+lease[-12:]
+    return Path(runtime)/'attempts'/name
+
+
+def review_attempt(runtime, issue, request, policy, binding, *, current=None):
+    """One deterministic successor for a proven terminal no-child refusal.
+
+    The original Pool row/receipt never changes. A successor is never derived
+    from an uncertain launch, an actual provider child, or another successor.
+    """
+    base=base_review_lease(runtime,issue,policy)
+    directory=review_directory(runtime,issue,policy,base)
+    path=directory/'receipt.json'
+    if 'current_runtime' not in policy or not path.exists():
+        return base,directory,None
+    ref=dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    if current is None:
+        raise AdmissionError('native_review_prelaunch_owner')
+    pending=current.state['tasks'][issue].get('native_review',{})
+    previous=pending.get('previous_attempt')
+    if previous is not None and previous.get('receipt')!=ref:
+        raise AdmissionError('native_review_prelaunch_predecessor_changed')
+    if (Path(policy['current_runtime'])/('unit-review-'+issue+'.json')).exists():
+        # A completed successor has an incoming packet; its original failed
+        # predecessor remains the same immutable selection, never another retry.
+        if previous is None:
+            raise AdmissionError('native_review_prelaunch_already_reviewed')
+    result=pinned_record(ref)
+    if not (result.get('status')=='failed' and result.get('child_started') is False
+            and result.get('child_tree_gone') is True
+            and result.get('launch_classification')=='confinement-prelaunch-refusal'):
+        return base,directory,None
+    intent=json.loads((directory/'intent.json').read_text())
+    if (result.get('origin')!=REVIEW_ORIGIN or result.get('lease')!=base
+        or result.get('request')!=request or result.get('parent_binding')!=binding
+        or result.get('binding_sha256')!=digest(binding) or result.get('policy_sha256')!=digest(policy)
+        or result.get('source_before')!=binding['source_sha256']
+        or result.get('session_id') or result.get('turn_completed') or result.get('artifact')
+        or result.get('exit_code') is not None
+        or (directory/'stdout.jsonl').exists() or (directory/'final-message.txt').exists()
+        or any(intent.get(k)!=v for k,v in dict(lease=base,binding=binding,request=request).items())
+        or intent.get('phase')!='spawn-pending'
+        or not isinstance(intent.get('history'),list)
+        or intent['history'][-3:]!=[{'phase':'admission-pending'},{'phase':'admitted'},{'phase':'spawn-pending'}]
+        or (intent['history'][:-3] and not review_capacity_history(intent['history'][:-3]))):
+        raise AdmissionError('native_review_prelaunch_predecessor')
+    capacity=json.loads((Path(runtime)/'capacity-policy.json').read_text())
+    database=Path(capacity['symphony']['pool_path'])/'state.sqlite'
+    with sqlite3.connect(database.as_uri()+'?mode=ro',uri=True) as db:
+        row=db.execute('SELECT binding,fingerprint,status,outcome FROM leases WHERE id=?',(base,)).fetchone()
+    if (row is None or json.loads(row[0])!=binding or row[1]!=digest(binding)
+        or row[2:]!=('failed','failed')):
+        raise AdmissionError('native_review_prelaunch_pool')
+    if result.get('provider_proof') is not None:
+        pinned_review_provider(runtime,issue,request,policy,base,result['provider_proof'])
+    successor='review-'+digest(dict(kind='terminal-prelaunch-successor-v1',base_lease=base,
+                                   predecessor=ref,request_sha256=digest(request)))
+    return successor,review_directory(runtime,issue,policy,successor),ref
 
 
 # Only refusals emitted by the actual Pool capacity checks are reconsiderable.
 REVIEW_CAPACITY_REFUSALS = frozenset({'capacity_sessions', 'capacity_cpu_millis',
     'capacity_memory_bytes', 'capacity_io_slots', 'capacity_output_bytes'})
+
+
+def review_capacity_history(history):
+    if not isinstance(history,list) or not history or len(history)%2:
+        return False
+    return all(history[i]=={'phase':'admission-pending'}
+        and isinstance(history[i+1],dict)
+        and set(history[i+1])=={'phase','reason'}
+        and history[i+1]['phase']=='confirmed-pre-admission-refusal'
+        and history[i+1]['reason'] in REVIEW_CAPACITY_REFUSALS
+        for i in range(0,len(history),2))
 
 
 def review_no_admission(directory, pool, intent, binding, lease, request):
@@ -427,15 +506,8 @@ def review_no_admission(directory, pool, intent, binding, lease, request):
         or intent['phase'] != 'confirmed-pre-admission-refusal'):
         return False
     history = intent['history']
-    if not isinstance(history,list) or not history or len(history)%2:
+    if not review_capacity_history(history):
         return False
-    for i in range(0,len(history),2):
-        if (history[i] != {'phase':'admission-pending'}
-            or not isinstance(history[i+1],dict)
-            or set(history[i+1]) != {'phase','reason'}
-            or history[i+1]['phase'] != 'confirmed-pre-admission-refusal'
-            or history[i+1]['reason'] not in REVIEW_CAPACITY_REFUSALS):
-            return False
     # No receipt, output, provider state or launch marker may exist, even empty.
     if any(p.name not in {'worker.lock','intent.json'} for p in directory.iterdir()):
         return False
@@ -445,7 +517,8 @@ def review_no_admission(directory, pool, intent, binding, lease, request):
 def confirmed_review_refusal(runtime, issue, request):
     """Coordinator observation only; worker revalidates under its own lock."""
     runtime = Path(runtime).resolve()
-    directory = runtime/'attempts'/('review-'+issue)
+    policy, binding, lease = review_contract(runtime,issue,request)
+    directory = review_directory(runtime,issue,policy,lease)
     if not (directory/'intent.json').is_file():
         return False
     with (directory/'worker.lock').open('a') as lock:
@@ -460,33 +533,13 @@ def confirmed_review_refusal(runtime, issue, request):
                                    binding,lease,request)
 
 
-def review_precontract_absence(runtime, issue, request):
-    """Qualify a returned launch which never reached the review directory.
-
-    execute_review creates that directory before any Pool/provider effect and
-    never removes it. This is separate from a recorded capacity refusal. Any
-    retained path, lease in any state, live matching process, or unknown process
-    observation keeps the original launch held.
-    """
-    runtime = Path(runtime).resolve()
-    policy, _, lease = review_contract(runtime, issue, request)
-    if 'current_runtime' not in policy:
-        raise AdmissionError('native_review_precontract_scope')
-    directory = runtime/'attempts'/('review-'+issue)
-    incoming = Path(policy['current_runtime'])/('unit-review-'+issue+'.json')
-    if os.path.lexists(directory) or os.path.lexists(incoming):
-        raise AdmissionError('native_review_precontract_artifact')
-    capacity = json.loads((runtime/'capacity-policy.json').read_text())
-    database = Path(capacity['symphony']['pool_path'])/'state.sqlite'
-    with sqlite3.connect(database.as_uri()+'?mode=ro', uri=True) as db:
-        if db.execute('SELECT 1 FROM leases WHERE id=?', (lease,)).fetchone():
-            raise AdmissionError('native_review_precontract_lease')
+def review_process_absence(runtime, policy, *, ignore_pid=None):
     source = os.fsencode(policy['source']['root'])
     selected_runtime = os.fsencode(str(runtime))
     selected_worker = os.fsencode(str(Path(__file__).resolve()))
     try:
         for process in Path('/proc').iterdir():
-            if not process.name.isdecimal():
+            if not process.name.isdecimal() or (ignore_pid is not None and int(process.name)==ignore_pid):
                 continue
             try:
                 if process.stat().st_uid != os.getuid():
@@ -504,6 +557,30 @@ def review_precontract_absence(runtime, issue, request):
                 continue  # Kernel confirms that this process has exited.
     except (OSError, ValueError, IndexError):
         raise AdmissionError('native_review_precontract_process_unknown') from None
+
+
+def review_precontract_absence(runtime, issue, request):
+    """Qualify a returned launch which never reached the review directory.
+
+    execute_review creates that directory before any Pool/provider effect and
+    never removes it. This is separate from a recorded capacity refusal. Any
+    retained path, lease in any state, live matching process, or unknown process
+    observation keeps the original launch held.
+    """
+    runtime = Path(runtime).resolve()
+    policy, _, lease = review_contract(runtime, issue, request)
+    if 'current_runtime' not in policy:
+        raise AdmissionError('native_review_precontract_scope')
+    directory = review_directory(runtime,issue,policy,lease)
+    incoming = Path(policy['current_runtime'])/('unit-review-'+issue+'.json')
+    if os.path.lexists(directory) or os.path.lexists(incoming):
+        raise AdmissionError('native_review_precontract_artifact')
+    capacity = json.loads((runtime/'capacity-policy.json').read_text())
+    database = Path(capacity['symphony']['pool_path'])/'state.sqlite'
+    with sqlite3.connect(database.as_uri()+'?mode=ro', uri=True) as db:
+        if db.execute('SELECT 1 FROM leases WHERE id=?', (lease,)).fetchone():
+            raise AdmissionError('native_review_precontract_lease')
+    review_process_absence(runtime,policy)
     # Recheck absence after the process observation; caller owns coordinator
     # custody, and execute_review rechecks the same lease at normal admission.
     if os.path.lexists(directory) or os.path.lexists(incoming):
@@ -553,7 +630,11 @@ def execute_review(runtime, issue, request):
     """Separately admitted finite review. Retained intent is never a replay grant."""
     runtime = Path(runtime).resolve()
     policy, binding, lease = review_contract(runtime, issue, request)
-    directory = runtime/'attempts'/('review-'+issue)
+    predecessor_ref = None
+    if lease!=base_review_lease(runtime,issue,policy):
+        predecessor_path=review_directory(runtime,issue,policy,base_review_lease(runtime,issue,policy))/'receipt.json'
+        predecessor_ref=dict(path=str(predecessor_path),sha256=hashlib.sha256(predecessor_path.read_bytes()).hexdigest())
+    directory = review_directory(runtime,issue,policy,lease)
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (directory/'worker.lock').open('a') as lock:
         try:
@@ -581,6 +662,14 @@ def execute_review(runtime, issue, request):
             checkpoint(intent_path,intent)
         # A crash during admission remains uncertain; never infer no effect.
         provider, provider_ref = review_provider_selection(runtime,issue,request,policy,lease,launching=True)
+        if lease!=base_review_lease(runtime,issue,policy):
+            review_process_absence(runtime,policy,ignore_pid=os.getpid())
+            if review_contract(runtime,issue,request)[2]!=lease:
+                raise AdmissionError('native_review_prelaunch_selection_changed')
+            database=Path(capacity['symphony']['pool_path'])/'state.sqlite'
+            with sqlite3.connect(database.as_uri()+'?mode=ro',uri=True) as db:
+                if db.execute('SELECT 1 FROM leases WHERE id=?',(lease,)).fetchone():
+                    raise AdmissionError('native_review_prelaunch_successor_already_admitted')
         phase('admission-pending')
         try:
             admitted = pool.admit(lease,binding,provider,host_snapshot(runtime))
@@ -644,6 +733,8 @@ def execute_review(runtime, issue, request):
                 provider_route='codex-chatgpt',accepted_delivery=False)
             if provider_ref is not None:
                 result['provider_proof'] = provider_ref
+            if lease!=base_review_lease(runtime,issue,policy):
+                result['predecessor'] = predecessor_ref
             result.setdefault('resolved_model',None)
             if result.get('resolution_status') != 'observed':
                 result['resolution_status'] = 'unknown'
@@ -658,8 +749,12 @@ def execute_review(runtime, issue, request):
 
 def qualify_review(runtime, issue, request):
     policy, binding, lease = review_contract(Path(runtime),issue,request)
-    directory = Path(runtime)/'attempts'/('review-'+issue)
+    directory = review_directory(runtime,issue,policy,lease)
     result = json.loads((directory/'receipt.json').read_text())
+    if lease!=base_review_lease(runtime,issue,policy):
+        predecessor_path=review_directory(runtime,issue,policy,base_review_lease(runtime,issue,policy))/'receipt.json'
+        if result.get('predecessor')!=dict(path=str(predecessor_path),sha256=hashlib.sha256(predecessor_path.read_bytes()).hexdigest()):
+            raise AdmissionError('native_review_prelaunch_predecessor_changed')
     if result.get('provider_proof') is not None:
         _, provider_ref = review_provider_selection(Path(runtime),issue,request,policy,lease,launching=False)
         if provider_ref != result['provider_proof']:

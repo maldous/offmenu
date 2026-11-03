@@ -95,9 +95,10 @@ class ReviewPrecontractChecks(unittest.TestCase):
             with sqlite3.connect(database) as db:
                 db.execute('CREATE TABLE leases(id TEXT PRIMARY KEY,status TEXT)')
             (runtime/'capacity-policy.json').write_text(json.dumps({'symphony':{'pool_path':str(pool)}}))
-            policy={'current_runtime':str(owner),'source':{'root':str(candidate)},'validation_identity':'v'}
+            policy={'current_runtime':str(owner),'source':{'root':str(candidate)},
+                    'validation_identity':'v','stage_identity':'b'*64}
             request={'policy':{'path':'synthetic-policy','sha256':'a'*64}}
-            lease='review-synthetic'
+            lease=worker.base_review_lease(runtime,'UIF-1',policy)
             with patch.object(worker,'review_contract',return_value=(policy,{},lease)):
                 proof=worker.review_precontract_absence(runtime,'UIF-1',request)
                 self.assertEqual(proof['lease'],lease)

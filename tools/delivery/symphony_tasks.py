@@ -17,6 +17,7 @@ except ImportError:
     from symphony_capacity import AdmissionError, BRANCH, positive, scope, valid_branch
 
 PROJECT_ID='ce60c1ab-a732-4a71-8471-14c9dc393886'
+TASK_IDENTIFIER_PATTERN=r'UIF-[1-9][0-9]*'
 PROJECT_ROUTES = {
     PROJECT_ID: 'ccd080f4f6f0',
     'ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0': '21558318e036',
@@ -66,7 +67,7 @@ def load_manifest(path,expected_head=None,expected_branch=BRANCH):
     if not isinstance(d['tasks'],dict) or not 1<=len(d['tasks'])<=256:raise AdmissionError('manifest_tasks')
     ids=set()
     for name,t in d['tasks'].items():
-        if not re.fullmatch(r'UIF-[1-9][0-9]*',name) or not isinstance(t,dict):raise AdmissionError('task_identity')
+        if not re.fullmatch(TASK_IDENTIFIER_PATTERN,name) or not isinstance(t,dict):raise AdmissionError('task_identity')
         fields={'issue_id','owner','purpose','allowed_paths','acceptance','resources','attempt_limit'}
         staged = 'stage' in t
         if set(t) != fields | ({'stage','input_paths','stage_binding'} if staged else set()):raise AdmissionError('task_fields')

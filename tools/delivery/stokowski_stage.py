@@ -288,6 +288,41 @@ def _prepare_target_correction(runtime, issue, candidate, template, original, sp
         spec_path=str(correction_spec),spec_sha256=file_hash(correction_spec),
         predecessor_operation_key=old_key,validation_record=intent_ref)
 
+def private_generated_directory(path, *, create=False):
+    """Tighten only an owned generated directory; never change source files."""
+    import stat
+    path=Path(path)
+    if path!=path.resolve():
+        raise OperationError('Aliased generated directory')
+    if create:
+        path.mkdir(mode=0o700,exist_ok=True)
+    descriptor=os.open(path,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        before=os.fstat(descriptor)
+        if not stat.S_ISDIR(before.st_mode) or before.st_uid!=os.getuid():
+            raise OperationError('Generated directory owner')
+        mode=stat.S_IMODE(before.st_mode)
+        if mode&0o022:
+            os.fchmod(descriptor,mode&~0o022)
+            os.fsync(descriptor)
+        after=os.fstat(descriptor);visible=path.lstat()
+        if (visible.st_dev,visible.st_ino)!=(after.st_dev,after.st_ino):
+            raise OperationError('Generated directory changed')
+        return dict(path=str(path),dev=after.st_dev,inode=after.st_ino,
+                    before_mode=mode,after_mode=stat.S_IMODE(after.st_mode),uid=after.st_uid)
+    finally:
+        os.close(descriptor)
+
+
+def prepare_review_candidate(runtime, issue, candidate):
+    """Normal owner preflight for its already-qualified immutable candidate."""
+    runtime,candidate=Path(runtime),Path(candidate)
+    if candidate!=runtime/'contributions'/issue/'candidate' or candidate!=candidate.resolve():
+        raise OperationError('Review candidate custody path')
+    return [private_generated_directory(path) for path in
+            (runtime/'contributions',runtime/'contributions'/issue,candidate)]
+
+
 def prepare_completed_native(runtime, issue, *, candidate_root, template):
     """Assemble exact native output once; bind existing Journal, never execute it."""
     import fcntl
@@ -322,7 +357,8 @@ def prepare_completed_native(runtime, issue, *, candidate_root, template):
     validated(spec)
     directory=runtime/'contributions'/issue
     if directory!=directory.resolve(): raise OperationError('Aliased contribution preparation')
-    directory.mkdir(parents=True,exist_ok=True,mode=0o700)
+    private_generated_directory(runtime/'contributions',create=True)
+    private_generated_directory(directory,create=True)
     fd=os.open(directory/'producer.lock',os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
     try:
         fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -375,6 +411,7 @@ def prepare_completed_native(runtime, issue, *, candidate_root, template):
                 run('bundle','create',str(bundle),ref)
                 clone=Path(temporary)/'candidate'
                 subprocess.run(['git','clone','--no-hardlinks','--single-branch','--branch',branch,str(bundle),str(clone)],env={k:v for k,v in environment.items() if k!='GIT_INDEX_FILE'},check=True,capture_output=True)
+                private_generated_directory(clone)
                 candidate.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
                 os.rename(clone,candidate)
         spec['head']=head
