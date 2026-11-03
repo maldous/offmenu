@@ -4095,6 +4095,8 @@ def install_adapters(runtime, manifest, key, current=None, *, native_harness_ada
 
     async def safe_stop(owner):
         owner._running = False
+        if current:
+            current.stopping = True
         if hasattr(owner, '_stop_event'):
             owner._stop_event.set()
         for timer in owner._retry_timers.values():
@@ -4118,6 +4120,10 @@ def install_adapters(runtime, manifest, key, current=None, *, native_harness_ada
             except asyncio.TimeoutError:
                 loop_task.cancel()
                 await asyncio.gather(loop_task, return_exceptions=True)
+        if current:
+            # The settled loop can have just registered its last owned child.
+            for identifier in list(getattr(current,'_native_review_children',{})):
+                await current.continue_native_review(identifier)
         if owner._linear:
             await owner._linear.close()
 

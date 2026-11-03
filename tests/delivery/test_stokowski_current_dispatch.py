@@ -1939,11 +1939,16 @@ class CurrentDispatchTests(unittest.TestCase):
             stopped.wait=AsyncMock(return_value=-15)
             stopping_issue='UIF-930'
             retained=dict(identity='retained-stopping-identity',lease='retained-stopping-lease',status='running')
-            self.current.state['tasks'][stopping_issue]={'native_review':dict(retained)}
-            self.current._native_review_children[stopping_issue]=dict(process=stopped,runtime=runtime,
-                deadline=time.monotonic()+60,identity=retained['identity'],lease=retained['lease'])
-            self.current.stopping=True
-            await self.current.continue_native_review(stopping_issue)
+            async def settling_poll():
+                await asyncio.sleep(0)
+                self.current.state['tasks'][stopping_issue]={'native_review':dict(retained)}
+                self.current._native_review_children[stopping_issue]=dict(process=stopped,runtime=runtime,
+                    deadline=time.monotonic()+60,identity=retained['identity'],lease=retained['lease'])
+            native,_,_=self.adapted()
+            owner=SimpleNamespace(_retry_timers={},_tasks={},_linear=None,
+                                  _offmenu_loop=asyncio.create_task(settling_poll()))
+            await native.Orchestrator.stop(owner)
+            self.assertTrue(self.current.stopping)
             stopped.terminate.assert_called_once()
             stopped.wait.assert_awaited_once()
             self.assertNotIn(stopping_issue,self.current._native_review_children)
