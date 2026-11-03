@@ -307,7 +307,9 @@ def qualify(current, issue):
             and validation['command_sha256'] == command == b['validation_operation_key']
             and validation['runner_sha256'] == (association['runner_source']['sha256'] if association
                 else current.config['source_sha256']['tools/delivery/windmill_runner.py'])
-            and validation['capacity_policy_sha256'] == current.config['policy_sha256'] == b['capacity_policy_sha256'])
+            and validation['capacity_policy_sha256'] == b['capacity_policy_sha256']
+            and (validation['capacity_policy_sha256'] == current.config['policy_sha256']
+                or validation['capacity_policy_sha256'] == current._unit_policy_sha256(issue)))
     expected = dict(command_sha256=command, mode=request['mode'],timeout_seconds=request['timeout_seconds'],
         runner_sha256=validation['runner_sha256'],capacity_policy_sha256=validation['capacity_policy_sha256'],resources=request['resources'])
     require(validation['request_sha256'] == hashlib.sha256(json.dumps(expected,sort_keys=True).encode()).hexdigest())

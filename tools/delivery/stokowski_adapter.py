@@ -1477,12 +1477,15 @@ class CurrentWork:
                           (runtime/'installation.json', admission['installation_sha256'])):
             if file_sha(path) != sha:
                 raise AdmissionError('current_input_drift')
-        if (admission['policy_sha256'] != self.config['policy_sha256']
-            or admission['installation_sha256'] != self.config['installation_sha256']):
+        if admission['installation_sha256'] != self.config['installation_sha256']:
             raise AdmissionError('current_policy_drift')
         manifest = load_manifest(runtime/'manifest.json', expected_branch=None)
         if set(manifest['tasks']) != {issue} or manifest['tasks'][issue]['issue_id'] != entry['issue_id']:
             raise AdmissionError('current_manifest_identity')
+        if admission['policy_sha256'] != self.config['policy_sha256']:
+            if not (review or observation):
+                raise AdmissionError('current_policy_drift')
+            self._unit_policy_sha256(issue)
         verify_install(runtime)
         source = Path(admission['source'])
         if not source.is_absolute() or source != source.resolve():
@@ -1662,6 +1665,63 @@ class CurrentWork:
                     raise AdmissionError('current_retained_lease_requires_reconciliation')
         return runtime, manifest, source
 
+    def _unit_policy_sha256(self, issue):
+        """Original sealed unit policy for read-only continuation, never admission.
+
+        Callers retain the current-source guard and full origin/terminal checks.
+        Root's catalog pins the original admission and manifest; a historical
+        policy additionally needs its original admitted Git bytes. No old code
+        is executed, no artifact is repinned and no unknown effect is released.
+        """
+        entry = self.entries.get(issue)
+        if entry is None:
+            raise AdmissionError('current_policy_drift')
+        runtime = self.private(entry['runtime'])
+        admission_path = runtime/'current-admission.json'
+        if (admission_path != admission_path.resolve()
+            or file_sha(admission_path) != entry['admission_sha256']):
+            raise AdmissionError('current_admission_drift')
+        admission = read_record(admission_path)
+        policy = admission['policy_sha256']
+        if (admission['owner'] != self.config['owner'] or admission['issue'] != issue
+            or admission['issue_id'] != entry['issue_id']
+            or file_sha(runtime/'manifest.json') != admission['manifest_sha256']
+            or runtime/'capacity-policy.json' != (runtime/'capacity-policy.json').resolve()
+            or file_sha(runtime/'capacity-policy.json') != policy):
+            raise AdmissionError('current_input_drift')
+        if policy == self.config['policy_sha256']:
+            return policy
+        manifest = load_manifest(runtime/'manifest.json',expected_branch=None)
+        if not self.owner_custody:
+            raise AdmissionError('current_policy_drift')
+        if not isinstance(admission['inputs'],dict):
+            raise AdmissionError('current_declared_inputs_schema')
+        source = Path(admission['source'])
+        if not source.is_absolute() or source != source.resolve():
+            raise AdmissionError('current_source_path')
+        try:
+            if any(Path(name).parent == PROTECTED_OWNER and Path(name).name.startswith('owner-policy-')
+                   for name in admission['inputs']):
+                # Independent project source may have a different policy; the
+                # original finite Root grant identifies its controller revision.
+                revision,_,_,_ = self._finite_controller_authority(issue,admission,manifest,
+                    runtime/'requests'/(issue+'.json'))
+                self._source_git('merge-base','--is-ancestor',revision,self.config['source_head'],
+                    stderr=subprocess.DEVNULL)
+                blob = self._source_git('show',revision+':tools/delivery/capacity-policy.json')
+            elif source == SOURCE:
+                self._source_git('merge-base','--is-ancestor',manifest['base_revision'],self.config['source_head'],
+                    stderr=subprocess.DEVNULL)
+                blob = self._source_git('show',manifest['base_revision']+':tools/delivery/capacity-policy.json')
+            else:
+                blob = subprocess.check_output(['git','-C',str(source),'show',
+                    manifest['base_revision']+':tools/delivery/capacity-policy.json'],stderr=subprocess.DEVNULL)
+        except (OSError,subprocess.CalledProcessError):
+            raise AdmissionError('current_unit_policy_not_reviewed_revision') from None
+        if hashlib.sha256(blob).hexdigest() != policy:
+            raise AdmissionError('current_unit_policy_not_reviewed_revision')
+        return policy
+
     def _check_historical_control_input(self, issue, admission, manifest, request, path, expected):
         """Reopen a frozen finite unit's controller blob after a reviewed update.
 
@@ -1670,6 +1730,10 @@ class CurrentWork:
         No admission, input pin, lease, policy or historical receipt is changed.
         """
         try:
+            if path == SOURCE/'tools/delivery/capacity-policy.json':
+                if expected != self._unit_policy_sha256(issue):
+                    raise ValueError('original capacity policy changed')
+                return
             if (not self.owner_custody or 'owner_intake_policy' not in self.config
                 or not path.is_relative_to(SOURCE)
                 or str(path.relative_to(SOURCE)) not in self.config['source_sha256']):
@@ -1793,7 +1857,9 @@ class CurrentWork:
                 origin='reviewed-source-v1',admission_path=selected['admission_path'],
                 admission_sha256=spec['origin']['admission_sha256'],
                 local_source_root=spec['local_source_root'],workspace=spec['workspace'])
-            or spec['policy_sha256'] != self.config['policy_sha256']
+            or (spec['policy_sha256'] != self.config['policy_sha256']
+                and (spec['policy_sha256'] != self._unit_policy_sha256(issue)
+                     or state.get('status') != 'succeeded'))
             or spec['runner_sha256'] != file_sha(SOURCE/'tools/delivery/windmill_runner.py')
             or set(task['input_paths']) != set(spec['outputs'])):
             raise AdmissionError('reviewed_source_operation')
@@ -2319,7 +2385,9 @@ class CurrentWork:
                 spec.get('branch','feature/langgraph-delivery-standardization') != manifest['branch'])
             or selected['source_head'] != spec['head']
             or spec['base'] != manifest['base_revision']
-            or spec['policy_sha256'] != self.config['policy_sha256']
+            or (spec['policy_sha256'] != self.config['policy_sha256']
+                and (spec['policy_sha256'] != self._unit_policy_sha256(issue)
+                     or state.get('status') != 'succeeded'))
             or spec['runner_sha256'] != file_sha(SOURCE/'tools/delivery/windmill_runner.py')
             or receipt.get('scope_violations') != []
             or receipt.get('source_head') != manifest['base_revision']
@@ -2420,6 +2488,9 @@ class CurrentWork:
     def prepare_native_validation(self, issue):
         import stokowski_stage as stage
         import stokowski_operations as operations
+        self.guard()
+        if self._unit_policy_sha256(issue) != self.config['policy_sha256']:
+            raise AdmissionError('current_policy_drift')
         template = self.postcoding_template(issue)
         _,contract,selection = self.postcoding_contract(issue)
         runtime,manifest,_ = self.context(issue,review=True,observation=True)
@@ -3681,7 +3752,8 @@ class CurrentWork:
             spec['owner'] != b['owner'] or spec.get('branch') != b['head_branch'] or
             any(spec[k] != b[k] for k in ('head','base','outputs')) or
             spec['policy_sha256'] != b['capacity_policy_sha256'] or
-            spec['policy_sha256'] != self.config['policy_sha256'] or
+            (spec['policy_sha256'] != self.config['policy_sha256'] and
+                spec['policy_sha256'] != self._unit_policy_sha256(issue)) or
             spec['acceptance_sha256'] != expected_acceptance or
             selected.get('operation_key') != key or selected.get('source_head') != b['head'] or
             selected.get('native_receipt_sha256') != unit['native_receipt_sha256'] or
