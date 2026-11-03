@@ -14,6 +14,7 @@ from pathlib import Path
 import signal
 import sqlite3
 import subprocess
+import sys
 import time
 
 from symphony_capacity import Pool, AdmissionError, host_snapshot, digest
@@ -459,6 +460,65 @@ def confirmed_review_refusal(runtime, issue, request):
                                    binding,lease,request)
 
 
+def review_precontract_absence(runtime, issue, request):
+    """Qualify a returned launch which never reached the review directory.
+
+    execute_review creates that directory before any Pool/provider effect and
+    never removes it. This is separate from a recorded capacity refusal. Any
+    retained path, lease in any state, live matching process, or unknown process
+    observation keeps the original launch held.
+    """
+    runtime = Path(runtime).resolve()
+    policy, _, lease = review_contract(runtime, issue, request)
+    if 'current_runtime' not in policy:
+        raise AdmissionError('native_review_precontract_scope')
+    directory = runtime/'attempts'/('review-'+issue)
+    incoming = Path(policy['current_runtime'])/('unit-review-'+issue+'.json')
+    if os.path.lexists(directory) or os.path.lexists(incoming):
+        raise AdmissionError('native_review_precontract_artifact')
+    capacity = json.loads((runtime/'capacity-policy.json').read_text())
+    database = Path(capacity['symphony']['pool_path'])/'state.sqlite'
+    with sqlite3.connect(database.as_uri()+'?mode=ro', uri=True) as db:
+        if db.execute('SELECT 1 FROM leases WHERE id=?', (lease,)).fetchone():
+            raise AdmissionError('native_review_precontract_lease')
+    source = os.fsencode(policy['source']['root'])
+    selected_runtime = os.fsencode(str(runtime))
+    selected_worker = os.fsencode(str(Path(__file__).resolve()))
+    try:
+        for process in Path('/proc').iterdir():
+            if not process.name.isdecimal():
+                continue
+            try:
+                if process.stat().st_uid != os.getuid():
+                    continue
+                before = (process/'stat').read_bytes().rsplit(b')',1)[1].split()
+                arguments = (process/'cmdline').read_bytes().split(b'\0')
+                after = (process/'stat').read_bytes().rsplit(b')',1)[1].split()
+                if before[19] != after[19]:
+                    raise AdmissionError('native_review_precontract_process_unknown')
+                # No argv or environment values are emitted or retained.
+                if (source in arguments or
+                    (selected_worker in arguments and selected_runtime in arguments)):
+                    raise AdmissionError('native_review_precontract_process_live')
+            except FileNotFoundError:
+                continue  # Kernel confirms that this process has exited.
+    except (OSError, ValueError, IndexError):
+        raise AdmissionError('native_review_precontract_process_unknown') from None
+    # Recheck absence after the process observation; caller owns coordinator
+    # custody, and execute_review rechecks the same lease at normal admission.
+    if os.path.lexists(directory) or os.path.lexists(incoming):
+        raise AdmissionError('native_review_precontract_artifact')
+    with sqlite3.connect(database.as_uri()+'?mode=ro', uri=True) as db:
+        if db.execute('SELECT 1 FROM leases WHERE id=?', (lease,)).fetchone():
+            raise AdmissionError('native_review_precontract_lease')
+    return dict(schema='native-review-precontract-absence-v1', runtime=str(runtime),
+                issue=issue, lease=lease, policy=request['policy'],
+                source=policy['source'], validation_identity=policy['validation_identity'],
+                observed_at=time.time(), observer_pid=os.getpid(), observer_uid=os.getuid(),
+                attempt_absent=True, incoming_absent=True, any_lease_absent=True,
+                matching_processes_absent=True)
+
+
 def execute_review(runtime, issue, request):
     """Separately admitted finite review. Retained intent is never a replay grant."""
     runtime = Path(runtime).resolve()
@@ -605,6 +665,9 @@ def qualify_review(runtime, issue, request):
 
 
 if __name__ == '__main__':
+    # Transport children intentionally inherit no PYTHONPATH. Reopen only this
+    # installed controller's package tree for the independent owner qualifier.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]/'src'))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--runtime', required=True, type=Path)
     parser.add_argument('--issue', required=True)

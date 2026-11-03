@@ -1497,7 +1497,7 @@ class CurrentDispatchTests(unittest.TestCase):
             manifest=adapter.read_record(runtime/'manifest.json');task=manifest['tasks'][issue.identifier]
             static=dict(schema='native-review-template-v1',role='native-review-read-only',
                 owner='existing-owner',reviewer_owner='synthetic-native-review-owner',project_id=manifest['project_id'],
-                source_root=str(self.temp/'candidate'),validation_receipt_name='original-validation-receipt.json',
+                source_root=str(self.root/'candidate'),validation_receipt_name='original-validation-receipt.json',
                 provider='codex-chatgpt',model=worker.MODEL,effort='medium',resources=task['resources'],
                 acceptance=task['acceptance'],timeout_seconds=5,require_stopped_child=True,
                 **{k:self.current.config[k] for k in ('source_head','source_sha256','installation_sha256')})
@@ -1891,10 +1891,13 @@ class CurrentDispatchTests(unittest.TestCase):
     def test_normal_template_capacity_deferred_same_operation(self):
         self.fixed_gateway_process_fixture(staged='normal',native_review='capacity-defer')
 
+    def test_normal_template_precontract_absence_same_operation(self):
+        self.fixed_gateway_process_fixture(staged='normal',native_review='precontract-absence')
+
     def test_native_review_rework_is_only_a_local_unit_verdict(self):
         self.fixed_gateway_process_fixture(staged=True,native_review='rework')
 
-    def native_review_phase_fixture(self,issue,origin_runtime,runtime,candidate,spec,verdict='accept',template=False,capacity_defer=False):
+    def native_review_phase_fixture(self,issue,origin_runtime,runtime,candidate,spec,verdict='accept',template=False,capacity_defer=False,precontract_absence=False):
         from symphony_capacity import Pool
         import stokowski_worker as worker
         import stokowski_unit_review as unit_review
@@ -1973,6 +1976,10 @@ class CurrentDispatchTests(unittest.TestCase):
             # Only the external process/provider boundary is controlled; worker,
             # Pool, policy/source qualification and gate consumption are real.
             self.assertIn('--native-review-policy',args)
+            if precontract_absence and spawn.await_count == 1:
+                # Actual fault: the supervisor returns before review_contract
+                # can create a directory, admit a lease or spawn a provider.
+                return SimpleNamespace(wait=AsyncMock(return_value=2),returncode=2)
             actual_ref=dict(path=args[args.index('--native-review-policy')+1],
                 sha256=args[args.index('--native-review-policy-sha256')+1])
             request=dict(kind=worker.REVIEW_ORIGIN,policy=actual_ref)
@@ -1983,11 +1990,27 @@ class CurrentDispatchTests(unittest.TestCase):
                 return SimpleNamespace(wait=AsyncMock(return_value=2),returncode=2)
             return SimpleNamespace(wait=AsyncMock(return_value=0),returncode=0)
         host=dict(cpu_millis=64000,available_memory_bytes=128*1024**3,available_disk_bytes=1024**4)
+        import symphony_launch
         with patch.object(adapter.asyncio,'create_subprocess_exec',side_effect=launch) as spawn, \
              patch.object(worker,'codex_command',side_effect=command) as native_command, \
              patch.object(worker,'isolated_codex_environment',side_effect=lambda *a:nullcontext({})), \
              patch.object(worker,'host_snapshot',return_value=host), \
+             patch.object(symphony_launch,'__file__',str(self.source/'tools/delivery/symphony_launch.py')), \
+             patch.object(symphony_launch,'provider_proof',side_effect=lambda model,ceiling:dict(
+                 route='codex-chatgpt',available=True,requested_model=model,
+                 checked_at=adapter.time.time(),session_ceiling=ceiling)) as provider_refresh, \
              patch.object(worker.os,'sched_setaffinity'):
+            if precontract_absence:
+                asyncio.run(self.current.continue_validation())
+                pending=self.current.state['tasks'][issue.identifier]['native_review']
+                self.assertEqual(pending['status'],'held')
+                original_request=json.loads(json.dumps(pending['request']))
+                original_identity=pending['identity']
+                self.assertFalse((runtime/'attempts'/('review-'+issue.identifier)).exists())
+                proof_path=runtime/'provider-proof.json'
+                stale=json.loads(proof_path.read_text());stale['checked_at']=0
+                self.write(proof_path,stale)
+                stale_bytes=proof_path.read_bytes()
             if capacity_defer:
                 capacity=json.loads((runtime/'capacity-policy.json').read_text())
                 pool=Pool(capacity['symphony']['pool_path'],capacity)
@@ -2013,6 +2036,17 @@ class CurrentDispatchTests(unittest.TestCase):
             state=self.current.state['tasks'][issue.identifier]
             self.assertEqual(state['native_review']['status'],'qualified',state['native_review'])
             native_command.assert_called_once()
+            if precontract_absence:
+                recovered=state['native_review']['precontract_recovery']
+                self.assertEqual(recovered['prior_status'],'held')
+                self.assertIn('native_review_launch_unknown',recovered['prior_hold'])
+                self.assertEqual(recovered['request'],original_request)
+                self.assertEqual(recovered['identity'],original_identity)
+                receipt=adapter.read_record(runtime/'attempts'/('review-'+issue.identifier)/'receipt.json')
+                self.assertEqual(recovered['proof']['lease'],receipt['lease'])
+                provider_refresh.assert_called_once()
+                self.assertEqual((runtime/'provider-proof-history'/(
+                    hashlib.sha256(stale_bytes).hexdigest()+'.json')).read_bytes(),stale_bytes)
             if capacity_defer:
                 completed=adapter.read_record(directory/'intent.json')
                 for key in ('lease','binding','request'):self.assertEqual(completed[key],intent[key])
@@ -2029,7 +2063,7 @@ class CurrentDispatchTests(unittest.TestCase):
             for p, raw in before.items():self.assertEqual(p.read_bytes(),raw,str(p))
             self.current=adapter.CurrentWork(self.runtime)
             asyncio.run(self.current.continue_validation())
-            self.assertEqual(spawn.await_count,2 if capacity_defer else 1)
+            self.assertEqual(spawn.await_count,2 if capacity_defer or precontract_absence else 1)
             self.assertEqual(self.current._check_unit_review(packet),packet['unit_binding'])
             tampered=dict(packet,native_session_id='invented-external-reviewer')
             with self.assertRaises(AdmissionError):self.current._check_unit_review(tampered)
@@ -2098,7 +2132,7 @@ class CurrentDispatchTests(unittest.TestCase):
             saved=receipt.read_bytes();receipt.unlink()
             asyncio.run(self.current.continue_validation())
             self.assertEqual(self.current.state['tasks'][issue.identifier]['native_review']['status'],'held')
-            self.assertEqual(spawn.await_count,2 if capacity_defer else 1)
+            self.assertEqual(spawn.await_count,2 if capacity_defer or precontract_absence else 1)
             receipt.write_bytes(saved)
             if template:
                 bound=state['native_review']['derivation']
@@ -2178,7 +2212,7 @@ class CurrentDispatchTests(unittest.TestCase):
         state['config_sha256'] = adapter.file_sha(self.runtime/'current.json')
         self.write(self.current.state_path,state)
         self.current = adapter.CurrentWork(self.runtime)
-        issue,runtime,owner,client,packet,journal,key = self.review_fixture(template_coding=native_review in ('template','capacity-defer','template-rework'))
+        issue,runtime,owner,client,packet,journal,key = self.review_fixture(template_coding=native_review in ('template','capacity-defer','template-rework','precontract-absence'))
         snapshot = packet['snapshot']
         # Original typed Python authorities, deliberately lossy through JS JSON.
         numbers = {'duration_seconds':1e-7, 'integral':1.0,
@@ -2205,11 +2239,11 @@ class CurrentDispatchTests(unittest.TestCase):
             from symphony_capacity import Pool
             author_pool=Pool(self.policy['symphony']['pool_path'],self.policy)
             proof=adapter.read_record(runtime/'provider-proof.json')
-            if native_review not in ('template','capacity-defer','template-rework'):
+            if native_review not in ('template','capacity-defer','template-rework','precontract-absence'):
                 author_pool.admit(native['lease'],author_binding,proof,
                     dict(cpu_millis=64000,available_memory_bytes=128*1024**3,available_disk_bytes=1024**4))
                 author_pool.finish(native['lease'],True,'succeeded')
-            if native_review not in ('template','capacity-defer','template-rework'):
+            if native_review not in ('template','capacity-defer','template-rework','precontract-absence'):
                 native.update(origin='native-coding',session_id='synthetic-author-session',
                               parent_binding=author_binding)
                 self.write(native_path,native)
@@ -2222,7 +2256,7 @@ class CurrentDispatchTests(unittest.TestCase):
             # candidate objects and an original workspace at its admitted base.
             import stokowski_operations as operations
             from stokowski_operations import bridge_arguments
-            candidate = self.temp/'candidate'
+            candidate = self.root/'candidate'
             git_at(self.temp, 'clone', str(checkout), str(candidate))
             for name in packet['integration_binding']['outputs']:
                 target = candidate/name
@@ -2312,8 +2346,8 @@ class CurrentDispatchTests(unittest.TestCase):
                     binding=self.current.gate_binding(issue),disposition='waiting',accepted_delivery=False)
                 self.current.save()
             self.native_review_phase_fixture(issue,runtime,stage_runtime,candidate,spec,
-                                             verdict='rework' if native_review in ('rework','template-rework') else 'accept',template=native_review in ('template','capacity-defer','template-rework'),
-                                             capacity_defer=native_review=='capacity-defer')
+                                             verdict='rework' if native_review in ('rework','template-rework') else 'accept',template=native_review in ('template','capacity-defer','template-rework','precontract-absence'),
+                                             capacity_defer=native_review=='capacity-defer',precontract_absence=native_review=='precontract-absence')
             return
         if reviewed:
             from test_stokowski_nonimplementation_stage import reviewed_records

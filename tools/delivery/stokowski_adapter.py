@@ -422,6 +422,22 @@ class CurrentWork:
             return
         raise AdmissionError('protected_owner_catalog_transition')
 
+    def _source_git(self, *arguments, **options):
+        """Read the qualified installed controller without inheriting Git trust.
+
+        current_config has already verified the fixed Root binding and closure
+        before owner_custody is set. The exception applies only to that SOURCE,
+        for this command; task repositories and user configuration stay separate.
+        """
+        command = ['git', '-C', str(SOURCE)]
+        if self.owner_custody:
+            environment = {k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
+            environment.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+                               GIT_CONFIG_COUNT='0')
+            options['env'] = environment
+            command = ['git', '-c', 'safe.directory='+str(SOURCE), '-C', str(SOURCE)]
+        return subprocess.check_output(command+list(arguments), **options)
+
     def guard(self):
         c = self.config
         if (file_sha(self.runtime/'installation.json') != c['installation_sha256']):
@@ -431,7 +447,7 @@ class CurrentWork:
         if (selected != self.config or path != self.config_path or custody != self.owner_custody
             or file_sha(path) != self.config_sha):
             raise AdmissionError('current_config_drift')
-        head = subprocess.check_output(['git', '-C', str(SOURCE), 'rev-parse', 'HEAD'], text=True).strip()
+        head = self._source_git('rev-parse', 'HEAD', text=True).strip()
         required = {'tools/delivery/stokowski_adapter.py', 'tools/delivery/stokowski_worker.py',
                     'tools/delivery/stokowski_prepare.py', 'tools/delivery/symphony_capacity.py',
                     'tools/delivery/symphony_tasks.py', 'tools/delivery/symphony_workspace.py',
@@ -443,14 +459,14 @@ class CurrentWork:
             path = (SOURCE/name).resolve()
             if not path.is_relative_to(SOURCE) or file_sha(path) != sha:
                 raise AdmissionError('current_source_drift')
-            accepted = subprocess.check_output(['git','-C',str(SOURCE),'show',c['source_head']+':'+name])
+            accepted = self._source_git('show',c['source_head']+':'+name)
             if hashlib.sha256(accepted).hexdigest() != sha:
                 raise AdmissionError('current_source_not_reviewed_revision')
         if (file_sha(self.runtime/'workflow.yaml') != c['workflow_sha256']
             or file_sha(self.runtime/'capacity-policy.json') != c['policy_sha256']
             or file_sha(SOURCE/'tools/delivery/capacity-policy.json') != c['policy_sha256']):
             raise AdmissionError('current_policy_or_workflow_drift')
-        accepted_policy = subprocess.check_output(['git','-C',str(SOURCE),'show',c['source_head']+':tools/delivery/capacity-policy.json'])
+        accepted_policy = self._source_git('show',c['source_head']+':tools/delivery/capacity-policy.json')
         if hashlib.sha256(accepted_policy).hexdigest() != c['policy_sha256']:
             raise AdmissionError('current_policy_not_reviewed_revision')
 
@@ -1655,10 +1671,10 @@ class CurrentWork:
                 or str(path.relative_to(SOURCE)) not in self.config['source_sha256']):
                 raise ValueError('not a sealed controller input')
             old_head,_,_,_ = self._finite_controller_authority(issue,admission,manifest,request)
-            subprocess.check_output(['git','-C',str(SOURCE),'merge-base','--is-ancestor',
-                old_head,self.config['source_head']],stderr=subprocess.DEVNULL)
-            blob = subprocess.check_output(['git','-C',str(SOURCE),'show',
-                old_head+':'+str(path.relative_to(SOURCE))],stderr=subprocess.DEVNULL)
+            self._source_git('merge-base','--is-ancestor',
+                old_head,self.config['source_head'],stderr=subprocess.DEVNULL)
+            blob = self._source_git('show',
+                old_head+':'+str(path.relative_to(SOURCE)),stderr=subprocess.DEVNULL)
             if hashlib.sha256(blob).hexdigest() != expected:
                 raise ValueError('original controller blob changed')
         except Exception:
@@ -1731,7 +1747,7 @@ class CurrentWork:
         import stokowski_stage as stage
         for module in (operations,stage):
             name='tools/delivery/'+Path(module.__file__).name
-            accepted=subprocess.check_output(['git','-C',str(SOURCE),'show',self.config['source_head']+':'+name])
+            accepted=self._source_git('show',self.config['source_head']+':'+name)
             if hashlib.sha256(accepted).hexdigest() != file_sha(module.__file__):
                 raise AdmissionError('reviewed_source_executor_drift')
         binding = task['stage_binding']
@@ -2210,8 +2226,7 @@ class CurrentWork:
             or grant['operation_key'] != operation_key(spec)
             or state.get('status') != 'succeeded'):
             raise AdmissionError('closed_native_executor_grant')
-        blob = subprocess.check_output(['git','-C',str(SOURCE),'show',
-            revision+':tools/delivery/stokowski_operations.py'])
+        blob = self._source_git('show',revision+':tools/delivery/stokowski_operations.py')
         if hashlib.sha256(blob).hexdigest() != executor:
             raise AdmissionError('closed_native_executor_source')
         ref = grant['receipt']
@@ -2251,8 +2266,7 @@ class CurrentWork:
         unit = self.gate_binding(SimpleNamespace(identifier=issue, id=entry['issue_id']))
         for module in (operations, stage, mcp):
             name = 'tools/delivery/'+Path(module.__file__).name
-            accepted = subprocess.check_output(['git','-C',str(SOURCE),'show',
-                                               self.config['source_head']+':'+name])
+            accepted = self._source_git('show',self.config['source_head']+':'+name)
             if hashlib.sha256(accepted).hexdigest() != file_sha(module.__file__):
                 raise AdmissionError('current_validation_executor_drift')
         path = runtime/'validation-bindings.json'
@@ -2992,6 +3006,63 @@ class CurrentWork:
         worker.review_contract(runtime, issue, request)
         return runtime, request, unit
 
+    def _refresh_native_review_provider(self, runtime, issue, request):
+        """Refresh provider availability for an authorized, unadmitted review."""
+        import stokowski_worker as worker
+        policy, _, lease = worker.review_contract(runtime,issue,request)
+        capacity = read_record(runtime/'capacity-policy.json')
+        path = runtime/'provider-proof.json'
+        before = path.read_bytes()
+        proof = json.loads(before)
+        checked = proof.get('checked_at')
+        ttl = capacity['symphony']['provider_proof_ttl_seconds']
+        if (proof.get('route') == 'codex-chatgpt' and proof.get('available') is True
+            and type(checked) in (int,float) and math.isfinite(checked)
+            and time.time()-ttl <= checked <= time.time()+5):
+            return
+        admission = read_record(runtime/'current-admission.json')
+        if str(path) in admission['inputs'] or path.with_suffix('.pending').exists():
+            raise AdmissionError('native_review_immutable_or_pending_proof')
+        database = Path(capacity['symphony']['pool_path'])/'state.sqlite'
+        with sqlite3.connect(database.as_uri()+'?mode=ro', uri=True) as db:
+            if db.execute('SELECT 1 FROM leases WHERE id=?',(lease,)).fetchone():
+                raise AdmissionError('native_review_retained_lease')
+        module = SOURCE/'tools/delivery/symphony_launch.py'
+        import symphony_launch
+        if (self.config['source_sha256'].get('tools/delivery/symphony_launch.py') != file_sha(module)
+            or Path(symphony_launch.__file__).resolve() != module.resolve()):
+            raise AdmissionError('native_review_provider_source_pin')
+        fresh = symphony_launch.provider_proof(policy['model'],capacity['symphony']['provider_session_ceiling'])
+        now = time.time()
+        if (fresh.get('route') != 'codex-chatgpt' or fresh.get('available') is not True
+            or fresh.get('requested_model') != policy['model']
+            or type(fresh.get('checked_at')) not in (int,float)
+            or not math.isfinite(fresh['checked_at']) or not now-ttl <= fresh['checked_at'] <= now+5
+            or type(fresh.get('session_ceiling')) is not int
+            or not 1 <= fresh['session_ceiling'] <= capacity['symphony']['provider_session_ceiling']):
+            raise AdmissionError('provider_unavailable_or_stale')
+        self.guard()
+        worker.review_contract(runtime,issue,request)
+        if (self.stopping or (self.runtime/'cancel.json').exists() or (runtime/'cancel.json').exists()
+            or path.read_bytes() != before):
+            raise AdmissionError('native_review_proof_changed_or_cancelled')
+        history = runtime/'provider-proof-history'
+        if history.is_symlink():
+            raise AdmissionError('native_review_proof_history')
+        history.mkdir(mode=0o700,exist_ok=True)
+        archived = history/(hashlib.sha256(before).hexdigest()+'.json')
+        if archived.exists():
+            if archived.is_symlink() or archived.read_bytes() != before:
+                raise AdmissionError('native_review_proof_history')
+        else:
+            with archived.open('xb') as stream:
+                os.fchmod(stream.fileno(),0o600)
+                stream.write(before);stream.flush();os.fsync(stream.fileno())
+        directory = os.open(history,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        try: os.fsync(directory)
+        finally: os.close(directory)
+        checkpoint(path,fresh)
+
     async def continue_native_review(self, issue):
         """One owned finite child; durable same-ID recovery never resubmits."""
         import stokowski_worker as worker
@@ -3009,7 +3080,24 @@ class CurrentWork:
             directory = runtime/'attempts'/('review-'+issue)
             retry_refusal = (pending is not None and pending.get('status') == 'deferred'
                              and worker.confirmed_review_refusal(runtime,issue,request))
-            if pending is None or retry_refusal:
+            precontract_recovery = False
+            if (pending is not None
+                and pending.get('status') == 'held'
+                and pending.get('hold') == 'native_review_launch_unknown: reconcile retained intent; no retry'
+                and 'precontract_recovery' not in pending):
+                if pending.get('request') != request:
+                    raise AdmissionError('native_review_intent_rebind')
+                proof = worker.review_precontract_absence(runtime,issue,request)
+                pending['precontract_recovery'] = dict(
+                    prior_status=pending['status'], prior_hold=pending['hold'],
+                    identity=identity, request=request, unit=unit,
+                    control_revision=self.config['source_head'], proof=proof)
+                # Preserve the original unknown observation, then admit only
+                # the same review identity/lease through the normal worker.
+                self.save()
+                precontract_recovery = True
+            if pending is None or retry_refusal or precontract_recovery:
+                self._refresh_native_review_provider(runtime,issue,request)
                 task.setdefault('native_review', {}).update(identity=identity,status='launch-intent',request=request)
                 self.save()  # Before actual subprocess or Pool effect.
                 proc = None
