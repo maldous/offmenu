@@ -44,6 +44,11 @@ class CompletedNativeTransitionTests(unittest.TestCase):
             target=self.control/'tools/delivery'/Path(module.__file__).name
             target.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(module.__file__,target)
         shutil.copyfile(ROOT/'tools/delivery/windmill_runner.py',self.control/'tools/delivery/windmill_runner.py')
+        policy=json.loads((ROOT/'tools/delivery/capacity-policy.json').read_text())
+        policy['symphony'].update(pool_path=str(self.root/'pool'),max_concurrent_agents=8,
+            provider_session_ceiling=8,memory_budget_bytes=12*1024**3)
+        policy['symphony'].pop('resource_profiles',None)
+        self.write(self.control/'tools/delivery/capacity-policy.json',policy)
         self.output='tests/web/enrichment-resilience.test.mjs'
         target=self.control/self.output;target.parent.mkdir(parents=True);target.write_text('// baseline\n')
         self.git(self.control,'add','.');self.git(self.control,'commit','-qm','SYNTHETIC original control')
@@ -59,8 +64,6 @@ class CompletedNativeTransitionTests(unittest.TestCase):
         (self.control/'control-only').write_text('new reviewed control code\n')
         self.git(self.control,'add','.');self.git(self.control,'commit','-qm','SYNTHETIC control adoption')
         self.control_head=self.git(self.control,'rev-parse','HEAD')
-        policy=json.loads((ROOT/'tools/delivery/capacity-policy.json').read_text())
-        policy['symphony']['pool_path']=str(self.root/'pool')
         self.policy=policy;self.write(self.runtime/'capacity-policy.json',policy)
         task=dict(issue_id='00000000-0000-4000-8000-000000000102',owner='fixture-owner',purpose='Fixture',
             allowed_paths=[self.output],acceptance=['Exact native bytes'],resources=policy['symphony']['default_resources'],attempt_limit=1)
@@ -73,7 +76,8 @@ class CompletedNativeTransitionTests(unittest.TestCase):
         self.write(self.runtime/'installation.json',dict(source_revision=adapter.PIN,
             installed_source_sha256={n:adapter.file_sha(installed/n) for n in ('__init__.py','orchestrator.py')}))
         self.write(self.runtime/'provider-proof.json',dict(route='codex-chatgpt',available=True,checked_at=time.time(),session_ceiling=8))
-        admission=dict(version=1,owner=task['owner'],issue='UIF-102',issue_id=task['issue_id'],source=str(self.control),inputs={},
+        admission=dict(version=1,owner=task['owner'],issue='UIF-102',issue_id=task['issue_id'],source=str(self.control),
+            inputs={str(self.control/'tools/delivery/capacity-policy.json'):adapter.file_sha(self.runtime/'capacity-policy.json')},
             manifest_sha256=adapter.file_sha(self.runtime/'manifest.json'),request_sha256=adapter.file_sha(self.runtime/'requests/UIF-102.json'),
             policy_sha256=adapter.file_sha(self.runtime/'capacity-policy.json'),installation_sha256=adapter.file_sha(self.runtime/'installation.json'))
         self.write(self.runtime/'current-admission.json',admission)
@@ -126,6 +130,56 @@ class CompletedNativeTransitionTests(unittest.TestCase):
             with self.assertRaisesRegex(AdmissionError,'native_contribution_review_source'):
                 self.current._native_review_branch('UIF-102',self.entry,self.runtime,self.manifest,dict(bound,tree='0'*40))
         for p,raw in before.items():self.assertEqual(p.read_bytes(),raw)
+
+    def test_original_sealed_policy_survives_current_capacity_update_without_replay(self):
+        self.test_original_native_journal_acceptance_never_uses_engine_or_retained_origin()
+        selected=adapter.read_record(self.runtime/'validation-bindings.json')['issues']['UIF-102']
+        journal=operations.Journal(self.runtime/'operations')
+        old_spec,old_state=journal.read(selected['operation_key'])
+        old_policy=self.current.config['policy_sha256']
+        before={p:p.read_bytes() for p in (self.runtime/'current-admission.json',
+            self.runtime/'manifest.json',self.runtime/'capacity-policy.json',self.directory/'intent.json',
+            self.directory/'dispatch-intent.json',self.directory/'receipt.json',
+            self.runtime/'validation-bindings.json',self.runtime/'operations/operations.sqlite')}
+        current=copy.deepcopy(self.policy)
+        current['symphony'].update(max_concurrent_agents=64,provider_session_ceiling=64,
+            memory_budget_bytes=32*1024**3)
+        self.write(self.control/'tools/delivery/capacity-policy.json',current)
+        self.git(self.control,'add','.');self.git(self.control,'commit','-qm','SYNTHETIC capacity64 adoption')
+        self.current.config.update(source_head=self.git(self.control,'rev-parse','HEAD'),
+            policy_sha256=adapter.file_sha(self.control/'tools/delivery/capacity-policy.json'))
+        self.assertNotEqual(self.current.config['policy_sha256'],old_policy)
+        with patch.object(self.current,'guard'),patch.dict(operations.PROFILES,{
+            old_spec['profile']:['/bin/node','--test','--test-concurrency=1',self.output]}):
+            self.current.context('UIF-102',review=True,observation=True)
+            self.assertEqual(self.current._unit_policy_sha256('UIF-102'),old_policy)
+            self.current.validation_binding('UIF-102',self.entry)
+            # Reading the original succeeded Journal never submits, finishes or
+            # rebinds it; fresh coding still requires today's policy.
+            self.assertEqual(journal.read(selected['operation_key']),(old_spec,old_state))
+            with self.assertRaisesRegex(AdmissionError,'current_policy_drift'):
+                self.current.context('UIF-102')
+            with self.assertRaisesRegex(AdmissionError,'current_policy_drift'):
+                self.current.prepare_native_validation('UIF-102')
+            with patch.object(self.current,'owner_custody',None):
+                with self.assertRaisesRegex(AdmissionError,'current_policy_drift'):
+                    self.current.context('UIF-102',review=True)
+            with patch.object(self.current,'_source_git',return_value=b'forged policy'):
+                with self.assertRaisesRegex(AdmissionError,'current_unit_policy_not_reviewed_revision'):
+                    self.current._unit_policy_sha256('UIF-102')
+            with patch.dict(self.current.entries,{'UIF-102':dict(self.entry,admission_sha256='f'*64)}):
+                with self.assertRaisesRegex(AdmissionError,'current_admission_drift'):
+                    self.current._unit_policy_sha256('UIF-102')
+        for path,raw in before.items():self.assertEqual(path.read_bytes(),raw)
+        # A synthetic transition to unknown must stay held across the policy
+        # update. This read never retries its operation or changes that state.
+        journal.save(selected['operation_key'],dict(old_state,status='unknown'),'synthetic unknown hold')
+        pending=(self.runtime/'operations/operations.sqlite').read_bytes()
+        with patch.object(self.current,'guard'),patch.dict(operations.PROFILES,{
+            old_spec['profile']:['/bin/node','--test','--test-concurrency=1',self.output]}):
+            with self.assertRaisesRegex(AdmissionError,'current_validation_binding'):
+                self.current.validation_binding('UIF-102',self.entry)
+        self.assertEqual((self.runtime/'operations/operations.sqlite').read_bytes(),pending)
 
     def test_unfinished_forged_or_drifted_native_proof_refuses_control_advance(self):
         for field,value in (('status','running'),('child_tree_gone',False),('lease','foreign'),
