@@ -163,6 +163,13 @@ class GeneralPythonCodingTests(unittest.TestCase):
         with self.assertRaisesRegex(AdmissionError,'discovery_only'):
             prepare.owner_policy_contract(self.config,self.policy,self.issue.identifier)
         self.publication.assert_not_called()
+        self.remote['state']['name']='Todo'
+        self.current.state=dict(tasks={self.issue.identifier:dict(native_review=dict(status='unknown'))},
+            intake={self.issue.identifier:dict(issue_id=self.issue.id,status='held',reason='intake_reference_missing',
+                required_actor=self.owner,required_input='fresh owner-qualified private authority and exact accepted scope/handoff')})
+        held=copy.deepcopy(self.current.state)
+        with self.assertRaisesRegex(AdmissionError,'input_drift'):self.candidate()
+        self.assertEqual(self.current.state,held)
         bad=copy.deepcopy(self.policy);bad['workclass']['coding']['allowed_files']=['src/offmenu/private.py']
         self.write(self.root/'bad.json',bad)
         cfg=dict(self.config,owner_intake_policy=dict(path=str(self.root/'bad.json'),sha256=adapter.file_sha(self.root/'bad.json')))
