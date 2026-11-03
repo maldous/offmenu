@@ -4361,6 +4361,8 @@ async def _run(runtime, duration, dry_run=False, current_mode=False):
         await coordinator.stop()
         await asyncio.gather(service, return_exceptions=True)
         if current:
+            if getattr(current, '_native_review_children', {}):
+                raise AdmissionError('native_review_shutdown_unresolved')
             for issue in current.state.get('references', {}):
                 current.observe(issue)
             current.state['stopped'] = True
