@@ -2739,6 +2739,17 @@ class CurrentWork:
             self.context(identifier, review=True, observation=True)
             if module.fingerprint(self.gate_binding(issue, observation=True)) != binding.unit_sha256:
                 raise AdmissionError('native_harness_unit_drift')
+            outcome = state.get('source_outcome', {})
+            completed_refill = state.get('refill_checked_outcome')
+            if (identifier not in self.config.get('native_harness_boundaries', {})
+                and isinstance(completed_refill, str)
+                and re.fullmatch('[0-9a-f]{64}', completed_refill)
+                and completed_refill == outcome.get('outcome_id')
+                and outcome.get('status') == 'verified' and outcome.get('closed') is True
+                and state.get('operation_id') == binding.operation_id
+                and state.get('unit_sha256') == binding.unit_sha256):
+                await module.verified_canonical_source(self, issue, binding)
+                return  # The actual source outcome AND owner refill already ran.
             if continuation is not None:
                 self.state[module.INVOCATIONS][binding.operation_id] = continuation
             state.update(selection_sha256=selected_sha, operation_id=binding.operation_id,
@@ -2849,10 +2860,15 @@ class CurrentWork:
                             return
                 self._native_harness_refill = (identifier, selected_sha,
                                                binding.operation_id, binding.unit_sha256)
+                refill_project = None
                 if 'owner_intake_policy' in self.config:
                     from stokowski_prepare import owner_policy_refill
-                    await owner_policy_refill(self, linear_client)
+                    refill_project = await owner_policy_refill(self, linear_client)
                 self._successor_boundary()
+                outcome = state.get('source_outcome', {})
+                if (refill_project == binding.project_id and outcome.get('status') == 'verified'
+                    and outcome.get('closed') is True):
+                    state['refill_checked_outcome'] = outcome['outcome_id']
         except asyncio.CancelledError:
             state.update(status='unknown', reason='owner-cancelled-reconcile-existing-operation')
             raise
