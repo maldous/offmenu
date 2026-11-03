@@ -1654,6 +1654,21 @@ class CurrentWork:
                 or not path.is_relative_to(SOURCE)
                 or str(path.relative_to(SOURCE)) not in self.config['source_sha256']):
                 raise ValueError('not a sealed controller input')
+            old_head,_,_,_ = self._finite_controller_authority(issue,admission,manifest,request)
+            subprocess.check_output(['git','-C',str(SOURCE),'merge-base','--is-ancestor',
+                old_head,self.config['source_head']],stderr=subprocess.DEVNULL)
+            blob = subprocess.check_output(['git','-C',str(SOURCE),'show',
+                old_head+':'+str(path.relative_to(SOURCE))],stderr=subprocess.DEVNULL)
+            if hashlib.sha256(blob).hexdigest() != expected:
+                raise ValueError('original controller blob changed')
+        except Exception:
+            raise AdmissionError('current_declared_input_unavailable') from None
+
+    def _finite_controller_authority(self, issue, admission, manifest, request):
+        """Same finite execution grant; Root may correct its validation target."""
+        try:
+            if not self.owner_custody or 'owner_intake_policy' not in self.config:
+                raise ValueError('sealed owner required')
             refs = [dict(path=name,sha256=pin) for name,pin in admission['inputs'].items()
                     if Path(name).parent == PROTECTED_OWNER
                     and Path(name).name.startswith('owner-policy-')]
@@ -1672,7 +1687,9 @@ class CurrentWork:
             contract = old['contracts'][issue]
             task = manifest['tasks'][issue]
             approved = read_record(request)
-            if (contract != current['contracts'][issue]
+            selected = current['contracts'][issue]
+            if ({k:v for k,v in contract.items() if k != 'validation_targets'} !=
+                {k:v for k,v in selected.items() if k != 'validation_targets'}
                 or old['coordinator_runtime'] != str(self.runtime)
                 or current['coordinator_runtime'] != str(self.runtime)
                 or contract['issue_id'] != task['issue_id']
@@ -1684,14 +1701,29 @@ class CurrentWork:
                 or contract['prompt'] != approved['prompt']
                 or contract['timeout_seconds'] != approved['timeout_seconds']):
                 raise ValueError('finite unit authority changed')
-            subprocess.check_output(['git','-C',str(SOURCE),'merge-base','--is-ancestor',
-                old_head,self.config['source_head']],stderr=subprocess.DEVNULL)
-            blob = subprocess.check_output(['git','-C',str(SOURCE),'show',
-                old_head+':'+str(path.relative_to(SOURCE))],stderr=subprocess.DEVNULL)
-            if hashlib.sha256(blob).hexdigest() != expected:
-                raise ValueError('original controller blob changed')
+            return old_head,contract,selected,old_config
         except Exception:
             raise AdmissionError('current_declared_input_unavailable') from None
+
+    def _qualified_failed_validation_target_correction(self, issue, failure):
+        """Qualify a new check association without changing the original unit."""
+        import stokowski_prepare as prepare
+        runtime,manifest,_ = self.context(issue,review=True,observation=True)
+        admission = read_record(runtime/'current-admission.json')
+        _,old,current,old_config = self._finite_controller_authority(issue,admission,manifest,
+            runtime/'requests'/(issue+'.json'))
+        original_targets = prepare.owner_policy_validation_targets(old_config,issue)
+        _,_,selected = self.postcoding_contract(issue)
+        spec = failure['spec']
+        if (spec['profile'] != 'delivery-unit-focused'
+            or spec['validation_targets'] != original_targets
+            or spec['validation_targets'] == selected['validation_targets']
+            or spec['validation_scope'] != selected['validation_scope']
+            or old.get('validation_targets') != original_targets
+            or current.get('validation_targets') != selected['validation_targets']):
+            raise AdmissionError('native_failed_validation_target_authority')
+        prepare.owner_policy_validation_targets(self.config,issue,
+            candidate_root=failure['selected']['candidate_root'])
 
     def reviewed_origin(self, issue, task, *, observation=False):
         """Read the new validation operation under its separately selected runtime."""
@@ -2091,7 +2123,9 @@ class CurrentWork:
         """
         if not bindings['history']:
             return ()
-        if spec['profile'] != 'enrichment-resilience-focused' or 'candidate_root' not in selected:
+        focused = spec['profile'] == 'delivery-unit-focused'
+        if (spec['profile'] not in ('enrichment-resilience-focused','delivery-unit-focused')
+            or 'candidate_root' not in selected or (focused and len(bindings['history']) != 1)):
             raise AdmissionError('current_validation_schema')
         import stokowski_operations as operations
         from contextlib import closing
@@ -2117,9 +2151,14 @@ class CurrentWork:
                 if row is None: raise AdmissionError('native_failed_history_journal')
                 old,state = (json.loads(value,object_pairs_hook=unique) for value in row)
                 operations.validated(old)
+                mutable = {'validation_targets'} if focused else {'executor_sha256'}
+                if focused:
+                    import stokowski_stage as stage
+                    failure = stage.qualify_failed_native_validation(runtime,issue,operation_key=key)
+                    self._qualified_failed_validation_target_correction(issue,failure)
                 if (row[0] != json.dumps(old,sort_keys=True) or operations.operation_key(old) != key
-                    or {k:v for k,v in old.items() if k != 'executor_sha256'} !=
-                       {k:v for k,v in spec.items() if k != 'executor_sha256'}
+                    or {k:v for k,v in old.items() if k not in mutable} !=
+                       {k:v for k,v in spec.items() if k not in mutable}
                     or state.get('status') != 'failed' or state.get('cancel_requested') is not False
                     or state.get('reconcile_required') or state.get('accepted_output_sha256') != {}
                     or state.get('acceptance_sha256') != old['acceptance_sha256']
@@ -2380,7 +2419,7 @@ class CurrentWork:
     async def continue_validation(self):
         """One bounded phase under the existing coordinator and operation locks."""
         import stokowski_stage as stage
-        deadline = time.monotonic()+10
+        deadline = time.monotonic()+60
         entries = list(self.entries.items())
         cursor = self.state.get('validation_cursor')
         if cursor in self.entries:
@@ -2409,6 +2448,21 @@ class CurrentWork:
                 if ('stage' not in selected_task and not (native_runtime/'validation-bindings.json').exists()
                     and self.config.get('native_review_template')):
                     self.prepare_native_validation(issue)
+                elif ('stage' not in selected_task and self.config.get('native_review_template')
+                      and 'owner_intake_policy' in self.config):
+                    selected = read_record(native_runtime/'validation-bindings.json')['issues'][issue]
+                    with sqlite3.connect((native_runtime/'operations/operations.sqlite').as_uri()+'?mode=ro',uri=True) as db:
+                        row = db.execute('SELECT spec,state FROM operations WHERE key=?',
+                            (selected['operation_key'],)).fetchone()
+                    if row:
+                        previous,previous_state = map(json.loads,row)
+                        if (previous['profile'] == 'delivery-unit-focused'
+                            and previous_state['status'] == 'failed'):
+                            _,_,delegated = self.postcoding_contract(issue)
+                            if previous['validation_targets'] != delegated['validation_targets']:
+                                failure = stage.qualify_failed_native_validation(native_runtime,issue)
+                                self._qualified_failed_validation_target_correction(issue,failure)
+                                self.prepare_native_validation(issue)
                 runtime, identity = self.validation_binding(issue, entry)
                 from types import SimpleNamespace
                 unit = self.gate_binding(SimpleNamespace(identifier=issue, id=entry['issue_id']), observation=True)

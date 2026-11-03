@@ -215,13 +215,16 @@ class FirstDispatchSetupTests(unittest.TestCase):
         protected = adapter.PROTECTED_OWNER
         protected.mkdir()
         old_path = protected/'owner-policy-original.json'
+        target_prefix = 'test_stokowski_current_dispatch.CurrentDispatchTests.'
         contract = dict(issue_id=task['issue_id'],project_id=manifest['project_id'],
             scope=task['allowed_paths'],acceptance=task['acceptance'],resources=task['resources'],
-            prompt=request['prompt'],timeout_seconds=request['timeout_seconds'])
+            prompt=request['prompt'],timeout_seconds=request['timeout_seconds'],
+            validation_targets=[target_prefix+'test_missing'])
         old_policy = dict(source_head=old_head,coordinator_runtime=str(c.runtime),contracts={issue:contract})
         f.write(old_path,old_policy)
         old_ref = dict(path=str(old_path),sha256=adapter.file_sha(old_path))
         current_policy = json.loads(json.dumps(dict(old_policy,source_head=c.config['source_head'])))
+        current_policy['contracts'][issue]['validation_targets'] = [target_prefix+'test_correct']
         c.config['owner_intake_policy'] = dict(path=str(protected/'owner-policy-current.json'),sha256='e'*64)
         c.owner_custody = {'fixture':'separately qualified protected owner'}
         admission = json.loads((runtime/'current-admission.json').read_bytes())
@@ -242,6 +245,18 @@ class FirstDispatchSetupTests(unittest.TestCase):
         self.assertEqual(c.context(issue,review=True)[0],runtime)
         self.assertEqual((runtime/'current-admission.json').read_bytes(),before)
         self.assertNotEqual(adapter.file_sha(controller),old_sha)
+        candidate = f.temp/'candidate'
+        validation_file = 'tests/delivery/test_stokowski_current_dispatch.py'
+        (candidate/validation_file).parent.mkdir(parents=True)
+        (candidate/validation_file).write_text('class CurrentDispatchTests:\n def test_correct(self): pass\n')
+        selected = dict(validation_targets=[target_prefix+'test_correct'],validation_scope=[validation_file])
+        failure = dict(spec=dict(profile='delivery-unit-focused',validation_targets=contract['validation_targets'],
+            validation_scope=[validation_file]),selected=dict(candidate_root=str(candidate)))
+        with patch.object(c,'postcoding_contract',return_value=({}, {},selected)):
+            c._qualified_failed_validation_target_correction(issue,failure)
+            failure['spec']['validation_targets'] = [target_prefix+'test_foreign']
+            with self.assertRaisesRegex(AdmissionError,'native_failed_validation_target_authority'):
+                c._qualified_failed_validation_target_correction(issue,failure)
         current_policy['contracts'][issue]['prompt'] = 'Changed authority'
         with self.assertRaisesRegex(AdmissionError,'current_declared_input_unavailable'):
             c.context(issue,review=True)
