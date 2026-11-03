@@ -944,7 +944,7 @@ def invocation_epochs(module, record, binding, packet, *, complete=False):
             and len(cursor['invocations']) <= 128, 'publisher_invocation_binding')
         invocation_capability(cursor['capability'])
         epochs.append(cursor)
-        require(len(epochs) <= 8, 'publisher_continuation_bound')
+        require(len(epochs) <= 128, 'publisher_continuation_bound')
         if cursor['version'] == 1:
             break
         require(type(cursor['history']) is list and len(cursor['history']) == 1,
@@ -1070,7 +1070,7 @@ def complete_continuation_history(module, record, binding, packet, grant):
     while cursor['version'] == 2:
         depth += 1
         cursor = cursor['history'][0]
-    require(depth < 8 and len(refs) < 128, 'publisher_continuation_bound')
+    require(depth < 128 and len(refs) < 128, 'publisher_continuation_bound')
 
 
 def invocation_continuation_record(current, binding, packet, selection):
