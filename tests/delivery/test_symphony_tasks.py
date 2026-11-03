@@ -19,7 +19,7 @@ class ManifestContracts(unittest.TestCase):
             d['tasks']['UIF-'+str(n)]=task
         return d
 
-    def test_eight_tasks_prepare_with_eight_native_slots(self):
+    def test_eight_tasks_prepare_under_configured_local_ceiling(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);p=root/'reviewed.json';p.write_text(json.dumps(self.manifest()))
             manifest=load_manifest(p,expected_head='a'*40)
@@ -28,7 +28,7 @@ class ManifestContracts(unittest.TestCase):
             facts={'source_branch':launch.BRANCH,'source_head':'a'*40,'tracked_source_clean':True,'native_bundle_hash_matches':True,'vendor_codex_exists':True}
             with patch.object(launch,'prerequisite',return_value=facts):
                 workflow,receipt=launch.prepare(root/'runtime','gpt-6.1-sol',p)
-                config=json.loads(workflow.read_text().split('---',2)[1]);self.assertEqual(config['agent']['max_concurrent_agents'],8)
+                config=json.loads(workflow.read_text().split('---',2)[1]);self.assertEqual(config['agent']['max_concurrent_agents'],64)
                 self.assertEqual(len(receipt['admitted_issue_names']),8)
                 self.assertIn('--manifest',config['hooks']['before_run'])
                 with self.assertRaisesRegex(RuntimeError,'already prepared'):launch.prepare(root/'runtime','gpt-6.1-sol',p)

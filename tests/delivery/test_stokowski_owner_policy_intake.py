@@ -342,8 +342,8 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)
             capacity=json.loads((prepare.SOURCE/'tools/delivery/capacity-policy.json').read_bytes())
-            self.assertEqual(capacity['symphony']['max_concurrent_agents'],8)
-            self.assertEqual(capacity['symphony']['provider_session_ceiling'],8)
+            self.assertEqual(capacity['symphony']['max_concurrent_agents'],64)
+            self.assertEqual(capacity['symphony']['provider_session_ceiling'],64)
             resources=capacity['symphony']['default_resources']
             config=dict(owner='synthetic-owner',runtime_root=str(root/'runtime'),source_head='1'*40,
                 owner_intake_policy={'sha256':'a'*64})
@@ -358,7 +358,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                     write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
             # Only source selection/provider/host observations are synthetic;
             # output production, both guards and the existing SQLite Pool run.
-            provider=dict(route='codex-chatgpt',available=True,checked_at=time.time(),session_ceiling=8)
+            provider=dict(route='codex-chatgpt',available=True,checked_at=time.time(),session_ceiling=64)
             host=dict(cpu_millis=capacity['host']['cpu_reserve']*1000+capacity['symphony']['cpu_budget_millis'],
                 available_memory_bytes=capacity['host']['memory_reserve_bytes']+capacity['symphony']['memory_budget_bytes'],
                 available_disk_bytes=capacity['host']['disk_reserve_bytes']+resources['output_bytes']*8+1)
@@ -376,7 +376,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                     pool.admit('same-issue-other-workspace',binding(same_issue),provider,host)
                 for number,spec in zip(range(803,809),specs[2:8]):
                     pool.admit('qualifier-'+str(number),binding(spec),provider,host)
-                with self.assertRaisesRegex(AdmissionError,'capacity_sessions'):
+                with self.assertRaisesRegex(AdmissionError,'capacity_cpu_millis'):
                     pool.admit('qualifier-809',binding(specs[8]),provider,host)
                 # A retained old spec selects exactly its old output/hash. No
                 # lease, intent, spec or proposal is migrated to the new name.

@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "symphony": {
-    "max_concurrent_agents": 8,
+    "max_concurrent_agents": 64,
     "max_turns": 1,
     "attempt_limit": 2,
-    "provider_session_ceiling": 8,
+    "provider_session_ceiling": 64,
     "provider_proof_ttl_seconds": 300,
     "default_resources": {
       "cpu_millis": 1000,
