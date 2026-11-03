@@ -1422,8 +1422,12 @@ class CurrentWork:
         A native coding unit needs review mode and its genuine stopped success.
         context() has already run the sealed current-source guard.
         """
-        head = subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()
-        branch = subprocess.check_output(['git','-C',str(source),'branch','--show-current'],text=True).strip()
+        def selected_git(*arguments, **options):
+            if self.owner_custody and source == SOURCE:
+                return self._source_git(*arguments, **options)
+            return subprocess.check_output(['git','-C',str(source),*arguments], **options)
+        head = selected_git('rev-parse','HEAD',text=True).strip()
+        branch = selected_git('branch','--show-current',text=True).strip()
         if branch != manifest['branch']:
             raise AdmissionError('current_task_source_drift')
         if head == manifest['base_revision']:
@@ -1433,8 +1437,8 @@ class CurrentWork:
             self.owner_custody.get('source_root') != str(source) or head != self.config['source_head']):
             raise AdmissionError('current_task_source_drift')
         try:
-            subprocess.check_output(['git','-C',str(source),'merge-base','--is-ancestor',
-                manifest['base_revision'],head],stderr=subprocess.DEVNULL)
+            selected_git('merge-base','--is-ancestor',
+                manifest['base_revision'],head,stderr=subprocess.DEVNULL)
         except subprocess.CalledProcessError as error:
             raise AdmissionError('current_stage_control_ancestry') from error
         # Requalify the actual original origin, with the existing limited

@@ -81,6 +81,8 @@ class ReviewPrecontractChecks(unittest.TestCase):
                 before=dict(os.environ)
                 self.assertEqual(current._source_git('rev-parse','HEAD',text=True).strip(),head)
                 self.assertEqual(current._source_git('show',head+':source'),b'controller')
+                current._check_task_control_source('UIF-1',dict(
+                    branch='feature/test',base_revision=head),source)
                 self.assertEqual(dict(os.environ),before)
             self.assertEqual(poison.read_text(),'invalid git configuration\n')
 
