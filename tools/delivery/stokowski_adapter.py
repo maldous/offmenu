@@ -2697,15 +2697,7 @@ class CurrentWork:
         module = self._native_harness_module() if (self.config.get('native_harness_boundaries') or self.config.get('native_review_template')) else None
         if module is None:
             return
-        # A verified source outcome already performed canonical/Linear readback
-        # and refill. Retain its evidence without issuing its transactions again.
-        closed={identifier for identifier,task in self.state['tasks'].items()
-            if task.get('native_harness',{}).get('source_outcome',{}).get('status')=='verified'
-            and task['native_harness']['source_outcome'].get('refill_eligible') is True
-            and task['native_harness'].get('unit_sha256')==digest(task.get('unit_gate',{}).get('binding'))}
         for identifier in self.entries:
-            if identifier in closed:
-                continue
             task = self.state['tasks'].setdefault(identifier,{})
             if (identifier not in self.config.get('native_harness_boundaries',{})
                 and task.get('native_review',{}).get('status') == 'qualified'
@@ -2718,7 +2710,7 @@ class CurrentWork:
                     task.setdefault('native_publication',{}).update(status='held',reason=str(error) if isinstance(error,AdmissionError) else type(error).__name__)
                     self.save()
                 break
-        eligible = [i for i in self.entries if i not in closed and (i in self.config.get('native_harness_boundaries',{}) or self.state['tasks'].get(i,{}).get('native_publication',{}).get('selection'))]
+        eligible = [i for i in self.entries if i in self.config.get('native_harness_boundaries',{}) or self.state['tasks'].get(i,{}).get('native_publication',{}).get('selection')]
         if not eligible:
             return
         cursor = self.state.get('native_harness_cursor')
