@@ -513,7 +513,7 @@ def handle(request):
     for name in b['outputs']:
         custody((evidence_source if reviewed else evidence_runtime/'workspaces'/c['issue'])/name,
                 uid, private=not protected)
-    incoming = runtime/('unit-review-' + c['issue'] + '.json')
+    incoming = current.unit_review_path(c['issue'])
     raw = json.dumps(packet, sort_keys=True, separators=(',', ':')).encode()
     if incoming.exists():
         custody(incoming, uid, private=True)

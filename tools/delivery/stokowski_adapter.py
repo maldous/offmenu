@@ -2985,13 +2985,14 @@ class CurrentWork:
         grant=json.loads(raw)
         if (hashlib.sha256(raw).hexdigest()!=ref['sha256']
             or set(grant)!={'schema','owner','failure_class','guard_sha256','prior_guard_sha256',
-                           'prior_control_head','max_generations'}
+                           'prior_control_head','classified_findings_sha256','max_generations'}
             or grant['schema']!='native-review-runtime-rework-v1'
             or grant['owner']!=self.config['owner']
             or grant['failure_class']!='bwrap-netlink-route-eperm'
             or type(grant['max_generations']) is not int or grant['max_generations']!=1
             or not re.fullmatch('[0-9a-f]{40}',str(grant['prior_control_head']))
             or not re.fullmatch('[0-9a-f]{64}',str(grant['prior_guard_sha256']))
+            or not re.fullmatch('[0-9a-f]{64}',str(grant['classified_findings_sha256']))
             or grant['prior_guard_sha256']==grant['guard_sha256']):
             raise AdmissionError('native_review_rework_grant')
         from coding_child_launch import installed_policy, GUARD
@@ -3031,7 +3032,7 @@ class CurrentWork:
             or old.get('child_tree_gone') is not True or old.get('exit_code')!=0
             or not old.get('session_id') or not old.get('turn_completed')
             or old.get('artifact',{}).get('verdict')!='rework'
-            or not worker.infrastructure_review_rework(old['artifact'].get('findings'))
+            or not worker.infrastructure_review_rework(old['artifact'].get('findings'),grant['classified_findings_sha256'])
             or incoming.get('receipt')!=marker['prior_receipt']
             or incoming.get('policy')!=marker['prior_policy']
             or incoming.get('verdict')!='rework' or incoming.get('unit_binding')!=policy['unit_binding']
@@ -3064,7 +3065,7 @@ class CurrentWork:
             return
         runtime,request,unit=self.native_review_context(issue)
         old=worker.qualify_review(runtime,issue,request)
-        if not worker.infrastructure_review_rework(old['artifact'].get('findings')):
+        if not worker.infrastructure_review_rework(old['artifact'].get('findings'),grant_body['classified_findings_sha256']):
             return  # Code rework retains the original fresh-owner coding hold.
         policy=worker.pinned_record(request['policy'])
         if policy.get('owner_rework') or old['artifact']['verdict']!='rework':

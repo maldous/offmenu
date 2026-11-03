@@ -366,7 +366,7 @@ def prepare_publication(handoff_path, *, handoff_sha256, authenticated_caller,
             original = canonical(original)
             require(original.is_relative_to(root) and original not in (runtime, coordinator),
                     'successor_original_runtime')
-            review = read(coordinator/('unit-review-' + trigger['issue'] + '.json'))
+            review = read(view.unit_review_path(trigger['issue']))
             # Lock order remains publication -> original Journal for that
             # origin. Completed-native evidence is requalified without a fake
             # Journal; qualify_successor repeats its proof at the write boundary.

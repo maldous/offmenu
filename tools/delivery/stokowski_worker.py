@@ -327,10 +327,13 @@ def review_source(source):
     return digest(files)
 
 
-def infrastructure_review_rework(findings):
-    return (isinstance(findings,list) and bool(findings) and all(isinstance(value,str)
-        and 'bwrap' in value and 'NETLINK_ROUTE' in value
-        and 'Operation not permitted' in value for value in findings))
+def infrastructure_review_rework(findings, classified_sha256):
+    # The source owner classifies exact canonical findings in the Root grant.
+    # Model prose, including a defect combined with an infrastructure error,
+    # cannot extend that classification or authorize another generation.
+    return (isinstance(findings,list) and bool(findings)
+        and all(isinstance(value,str) for value in findings)
+        and digest(findings)==classified_sha256)
 
 
 def review_control_revision(pending):
