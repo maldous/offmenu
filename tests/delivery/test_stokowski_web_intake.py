@@ -123,8 +123,20 @@ class WebRoleIntakeTests(unittest.TestCase):
         import stokowski_prepare as prepare
         import stokowski_adapter as adapter
         import stokowski_operations as operations
-        with tempfile.TemporaryDirectory() as directory:
+        real_protected_owner_bytes=adapter.protected_owner_bytes
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as protected_directory:
             root=Path(directory).resolve();runtime=root/'owner';runtime.mkdir()
+            product=root/'product';product.mkdir()
+            def product_git(*args):
+                return __import__('subprocess').check_output(['git','-C',str(product),'-c','user.name=Fixture',
+                    '-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false',*args],stderr=__import__('subprocess').PIPE).decode().strip()
+            product_git('init','-b',self.source['branch'])
+            for name in self.files:
+                path=product/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('// synthetic accepted source\n')
+            product_git('add','.');product_git('commit','-qm','Synthetic immutable source')
+            head=product_git('rev-parse','HEAD');tree=product_git('rev-parse','HEAD^{tree}')
+            self.source.update(head=head,tree=tree,checkout=str(product));self.source['accepted'].update(head=head,tree=tree)
+            self.plan['source_head']=head
             config=dict(owner='fixture',source_head='d'*40,runtime_root=str(root),source_sha256={
                 'tools/delivery/stokowski_web_intake.py':adapter.file_sha(Path(web.__file__)),
                 'tools/delivery/stokowski_worker.py':'a'*64,
@@ -142,7 +154,7 @@ class WebRoleIntakeTests(unittest.TestCase):
             def write(path,value):
                 path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(prepare._publication_bytes(value))
                 return dict(path=str(path),sha256=adapter.file_sha(path))
-            old_ref=write(root/'old-policy.json',old);config['owner_intake_policy']=old_ref
+            old_ref=write(Path(protected_directory)/'old-policy.json',old);config['owner_intake_policy']=old_ref
             selection=dict(self.selection,title='Synthetic unit',description='',web_intake_sha256=digest(self.policy),
                 source_outcome=dict(full_issue_contract=False,team_id=self.team,done_state_id=None,
                     description_sha256=hashlib.sha256(b'').hexdigest()))
@@ -152,8 +164,7 @@ class WebRoleIntakeTests(unittest.TestCase):
                 return real_git(arguments,**kwargs)
             with patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()), \
                  patch.object(prepare,'owner_policy_task_source',return_value=self.source), \
-                 patch.object(prepare.subprocess,'check_output',side_effect=git), \
-                 patch.object(operations,'bound_javascript_profile',side_effect=lambda value,*a,**k:value):
+                 patch.object(prepare.subprocess,'check_output',side_effect=git):
                 spec,authority=prepare.owner_qualification_spec(config,old,selection)
                 key=prepare._owner_web_key(config,old);reference='owner-policy:'+old_ref['sha256']+':UIF-150:web:'+key
                 lease='qualification-'+digest(dict(runtime=str(runtime),reference=reference))[:48]
@@ -195,6 +206,50 @@ class WebRoleIntakeTests(unittest.TestCase):
                     description='',state={'name':'Todo'})
                 resumed=asyncio.run(prepare._owner_web_candidate(actor,issue,remote,current,[]))
                 self.assertEqual(resumed,details['contract']);actor.save.assert_not_called()
+                # Actual fresh origin reader -> typed synthetic coding admission
+                # -> actual postcoding consumer, including real Git/profile checks.
+                native=root/'coding';native.mkdir()
+                contract=details['contract']
+                manifest=dict(base_revision=head,branch=self.source['branch'],project_id=self.project,
+                    tasks={'UIF-150':dict(issue_id=self.issue,owner='fixture',allowed_paths=contract['scope'],
+                        acceptance=contract['acceptance'],resources=contract['resources'])})
+                entry=dict(issue='UIF-150',issue_id=self.issue,runtime=str(native))
+                admission={'source':'synthetic coding admission'}
+                for name,value in [('manifest.json',manifest),('requests/UIF-150.json',{}),
+                        ('capacity-policy.json',{}),('installation.json',{})]:
+                    write(native/name,value)
+                admission.update(manifest_sha256=adapter.file_sha(native/'manifest.json'),
+                    request_sha256=adapter.file_sha(native/'requests/UIF-150.json'),
+                    policy_sha256=adapter.file_sha(native/'capacity-policy.json'),
+                    installation_sha256=adapter.file_sha(native/'installation.json'),
+                    inputs={r['path']:r['sha256'] for r in details['qualification_refs'].values()})
+                write(native/'current-admission.json',admission)
+                now['catalog']=str(root/'catalog.json');write(Path(now['catalog']),dict(entries=[entry]))
+                post=adapter.CurrentWork.__new__(adapter.CurrentWork);post.root=root;post.config=now
+                post.guard=Mock();post.context=Mock(return_value=(native,manifest,None))
+                with patch.object(prepare,'owner_policy_artifacts',return_value={'entry':entry,'admission':admission}):
+                    self.assertEqual(post.postcoding_contract('UIF-150')[2]['javascript_profile'],details['javascript_profile'])
+                    with self.assertRaises(adapter.AdmissionError):post.private(old_ref['path'])
+                    fresh=prepare.owner_policy_web_intake(now,'UIF-150',require_admission=True)
+                    for change in ('hash','substitute','extra','type'):
+                        bad=copy.deepcopy(fresh)
+                        if change=='hash':bad['qualification_refs']['origin_policy']['sha256']='0'*64
+                        if change=='substitute':bad['qualification_refs']['origin_policy']['path']=str(root/'current-policy.json')
+                        if change=='extra':bad['qualification_refs']['future']={'path':'/future','sha256':'0'*64}
+                        if change=='type':bad['qualification_refs']['origin_policy']['path']=[]
+                        with patch.object(prepare,'owner_policy_web_intake',return_value=bad), \
+                             patch.object(prepare,'owner_policy_contract',return_value=contract):
+                            with self.subTest(postcoding=change),self.assertRaises(adapter.AdmissionError):post.postcoding_contract('UIF-150')
+                    protected_reader=adapter.protected_owner_bytes
+                    def denied(path):
+                        if str(path)==old_ref['path']:return real_protected_owner_bytes(path)
+                        return protected_reader(path)
+                    with patch.object(prepare,'owner_policy_web_intake',return_value=fresh), \
+                         patch.object(prepare,'owner_policy_contract',return_value=contract), \
+                         patch.object(prepare,'owner_policy_web_origin_ref',return_value=old_ref), \
+                         patch.object(adapter,'protected_owner_bytes',side_effect=denied):
+                        with self.assertRaisesRegex(adapter.AdmissionError,'postcoding_web_intake_provenance'):
+                            post.postcoding_contract('UIF-150')
                 for name,raw in before.items():self.assertEqual(Path(name).read_bytes(),raw)
                 for change in ('role','resources','provider'):
                     bad=copy.deepcopy(current)

@@ -972,6 +972,17 @@ def _owner_web_record(config, policy, original):
     return record,origin_config,origin
 
 
+def owner_policy_web_origin_ref(config, identifier):
+    """Reopen the exact protected origin for the fresh postcoding consumer."""
+    policy=owner_intake_policy(config)
+    state=json.loads((Path(policy['coordinator_runtime'])/'current-owner.json').read_bytes())
+    original=state.get('intake',{}).get(identifier,{})
+    record,origin_config,_=_owner_web_record(config,policy,original)
+    if record is None or origin_config is config:
+        raise AdmissionError('owner_policy_web_origin_required')
+    return dict(record['owner_policy'])
+
+
 def owner_policy_web_intake(config, identifier, *, candidate_root=None, require_admission=False):
     """Read real qualification/acquisition before pure role derivation; no effects."""
     policy=owner_intake_policy(config)

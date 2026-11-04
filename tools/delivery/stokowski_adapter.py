@@ -3216,15 +3216,24 @@ class CurrentWork:
                     'role_sha256','qualification_sha256','source_ref','qualification_refs','admission'}
                     or details['contract'] != contract
                     or not isinstance(details['qualification_refs'],dict)
-                    or set(details['qualification_refs']) != {'spec','authority','intent','result','output'}
+                    or set(details['qualification_refs']) not in (
+                        {'spec','authority','intent','result','output'},
+                        {'spec','authority','intent','result','output','origin_policy'})
                     or not isinstance(details['admission'],dict) or set(details['admission']) != {'path','sha256'}):
                     raise AdmissionError('postcoding_web_intake_reader_binding')
-                for reference in details['qualification_refs'].values():
+                for name,reference in details['qualification_refs'].items():
                     if not isinstance(reference,dict) or set(reference) != {'path','sha256'}:
                         raise AdmissionError('postcoding_web_intake_provenance')
                     try:
-                        matches=reference['sha256'] == file_sha(self.private(reference['path']))
-                    except (OSError,TypeError,ValueError):
+                        if name=='origin_policy':
+                            expected=prepare.owner_policy_web_origin_ref(self.config,issue)
+                            if reference!=expected:
+                                raise AdmissionError('postcoding_web_intake_provenance')
+                            raw=protected_owner_bytes(Path(reference['path']))
+                            matches=reference['sha256']==hashlib.sha256(raw).hexdigest()
+                        else:
+                            matches=reference['sha256'] == file_sha(self.private(reference['path']))
+                    except (OSError,TypeError,ValueError,AdmissionError):
                         raise AdmissionError('postcoding_web_intake_provenance') from None
                     if not matches:
                         raise AdmissionError('postcoding_web_intake_provenance')
