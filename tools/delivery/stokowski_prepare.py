@@ -13,6 +13,7 @@ import shutil
 import subprocess
 
 from symphony_workspace import checkpoint
+from symphony_capacity import AdmissionError
 from stokowski_adapter import SOURCE, PROJECT, MODEL, file_sha, CurrentWork, qualification_directory, qualification_mkdirs
 from symphony_tasks import project_route, PROJECT_ROUTES
 
@@ -435,6 +436,34 @@ OWNER_CODE_ACCEPTANCE = [
 ]
 
 
+def _python_validation_source(repository, head, targets):
+    """Same static TestCase requirement as the fixed consumer, before cloning."""
+    import ast
+    if not targets:return
+    for target in targets:
+        module,cls,method=target.split('.')
+        path='tests/delivery/'+module+'.py'
+        try:
+            from stokowski_worker import child_environment
+            command=['git','-c','safe.directory='+str(repository),'-C',str(repository)]
+            environment=child_environment(os.environ)
+            size=int(subprocess.check_output(command+['cat-file','-s',head+':'+path],
+                stderr=subprocess.PIPE,timeout=10,env=environment))
+            if size>1048576:raise ValueError('Target source bounds')
+            raw=subprocess.check_output(command+['show',head+':'+path],stderr=subprocess.PIPE,timeout=10,env=environment)
+            if len(raw)!=size:raise ValueError('Target source changed')
+            tree=ast.parse(raw)
+            classes=[c for c in tree.body if isinstance(c,ast.ClassDef) and c.name==cls]
+            if (len(classes)!=1 or not any(isinstance(f,(ast.FunctionDef,ast.AsyncFunctionDef))
+                and f.name==method for f in classes[0].body) or not any(
+                isinstance(b,ast.Attribute) and isinstance(b.value,ast.Name) and b.value.id=='unittest' and b.attr=='TestCase'
+                or isinstance(b,ast.Name) and b.id=='TestCase' for b in classes[0].bases)):
+                raise ValueError('Target is not the supported TestCase/method')
+        except (OSError,ValueError,SyntaxError,subprocess.SubprocessError) as error:
+            raise DeliveryPreflightHold('validation','platform/focused-validation',
+                'Supply the actual fixed-consumer TestCase/method at the selected source commit.') from error
+
+
 def owner_policy_task_source(config, identifier, project_id, *, materialize=False, current=None, preflight_only=False):
     """129 owns acquisition and accepted-readback proof; this is its callsite.
 
@@ -464,6 +493,7 @@ def owner_policy_task_source(config, identifier, project_id, *, materialize=Fals
     if role_selected:
         grant=roles[identifier]
         contract=policy['contracts'][identifier]
+        _python_validation_source(SOURCE,grant['head'],grant['validation_targets'])
         if grant['project_id']!=project_id or grant['issue_id']!=contract['issue_id']:
             raise AdmissionError('task_source_role_binding')
         if (current is not None and not role_path.exists() and any(
@@ -497,6 +527,8 @@ def owner_policy_task_source(config, identifier, project_id, *, materialize=Fals
         if Path(native_harness_linear.__file__).resolve()!=SOURCE/module:
             raise AdmissionError('owner_policy_accepted_source_control_pin')
         accepted=native_harness_linear.accepted_project_source(current,project_id)
+        _python_validation_source(Path(policy['project_source']['source_repository']),accepted['head'],
+            policy.get('contracts',{}).get(identifier,{}).get('validation_targets'))
         if preflight_only:
             stokowski_source.preflight_project_source(config,identifier,policy,accepted)
             return None
@@ -638,9 +670,12 @@ def owner_policy_validation_targets(config, identifier, *, candidate_root=None):
             if root!=root.resolve() or path!=path.resolve() or not path.is_file() or path.stat().st_size>1048576:
                 raise AdmissionError('owner_policy_validation_source')
             tree=ast.parse(path.read_bytes())
-            if not any(isinstance(c,ast.ClassDef) and c.name==cls and any(
-                isinstance(f,(ast.FunctionDef,ast.AsyncFunctionDef)) and f.name==method for f in c.body)
-                for c in tree.body):
+            classes=[c for c in tree.body if isinstance(c,ast.ClassDef) and c.name==cls]
+            if (len(classes)!=1 or not any(
+                isinstance(f,(ast.FunctionDef,ast.AsyncFunctionDef)) and f.name==method for f in classes[0].body)
+                or not any((isinstance(b,ast.Attribute) and isinstance(b.value,ast.Name)
+                    and b.value.id=='unittest' and b.attr=='TestCase')
+                    or isinstance(b,ast.Name) and b.id=='TestCase' for b in classes[0].bases)):
                 raise AdmissionError('owner_policy_validation_ast_target')
     return list(targets)
 
@@ -878,7 +913,7 @@ def owner_intake_policy(config, *, creating=False):
             result[k] = v
         return result
     policy = json.loads(raw, object_pairs_hook=unique)
-    require(set(policy) - {'workclass','project_source','new_work','legacy_metadata','task_source_roles','javascript_validation'} == {'schema','owner','source_head','source_branch','coordinator_runtime',
+    require(set(policy) - {'workclass','project_source','new_work','legacy_metadata','task_source_roles','javascript_validation','delivery_tail'} == {'schema','owner','source_head','source_branch','coordinator_runtime',
         'expires_at','resource_ceiling','provider_requirements','installation','contracts'}
         and policy['schema'] == 'offmenu-owner-policy-intake/1'
         and policy['owner'] == config['owner'] and policy['source_head'] == config['source_head']
@@ -887,6 +922,8 @@ def owner_intake_policy(config, *, creating=False):
         and (not creating or time.time() < policy['expires_at'])
         and isinstance(policy['contracts'], dict) and (0 if 'workclass' in policy else 1) <= len(policy['contracts']) <= 32)
     require('project_source' not in policy or isinstance(policy['project_source'],dict))
+    if 'delivery_tail' in policy:
+        require(type(policy['delivery_tail']) is dict)
     if 'task_source_roles' in policy:
         from stokowski_source import validate_task_source_roles
         validate_task_source_roles(policy['task_source_roles'],policy['contracts'])
@@ -1143,6 +1180,142 @@ def owner_policy_catalog(config, before, after):
     return True
 
 
+class DeliveryPreflightHold(AdmissionError):
+    """Actionable missing current capability; never a future receipt request."""
+    def __init__(self, component, actor, prerequisite):
+        self.component=component;self.required_actor=actor;self.required_input=prerequisite
+        super().__init__('delivery_preflight_'+component+'; owner='+actor+'; prerequisite='+prerequisite)
+
+
+def owner_policy_delivery_preflight(current, policy, identifier, contract=None, *, coding=None):
+    """Pure knowable-tail check before preparation/provider/Pool/native coding.
+
+    Source acquisition/actual target checks stay with the role-source reader.
+    Completed unit evidence, review verdicts, leases and publisher effects are
+    deliberately left to their original later-stage readers.
+    """
+    import stokowski_operations as operations
+    import stokowski_worker as worker
+    import native_publisher_invocation as publisher
+    config=current.config
+    def need(ok,component,actor,prerequisite):
+        if not ok: raise DeliveryPreflightHold(component,actor,prerequisite)
+    def pinned_module(module,name):
+        try:
+            bound=(Path(module.__file__).resolve()==SOURCE/name
+                and config.get('source_sha256',{}).get(name)==file_sha(SOURCE/name))
+        except (OSError,TypeError):bound=False
+        need(bound,'source','Root/coherent-control','Install and pin the reviewed '+name+' capability.')
+    pinned_module(operations,'tools/delivery/stokowski_operations.py')
+    pinned_module(worker,'tools/delivery/stokowski_worker.py')
+    pinned_module(publisher,'tools/delivery/native_publisher_invocation.py')
+    if contract is None:
+        workclass=policy['workclass'];declared=coding or workclass
+        scope=list(declared['allowed_files']);inputs=[];resources=declared['resources']
+        allowed=set(scope);profile='delivery-unit-focused';targets=None
+        need(any(p.startswith('tests/delivery/test_') and p.endswith('.py') for p in scope),
+            'validation','platform/qualification','Seal a reusable class with an available focused test capability.')
+    else:
+        scope=contract['scope'];inputs=contract['input_paths'];resources=contract['resources']
+        association=policy.get('javascript_validation',{}).get('contracts',{}).get(identifier)
+        if association is not None:
+            try: js=owner_policy_javascript_profile(config,policy,identifier,contract,association['source'])
+            except AdmissionError as error:
+                raise DeliveryPreflightHold('validation','platform/JavaScript-profile',
+                    'Qualify the sealed JavaScript profile and its reviewed producer/reader capability: '+str(error)) from error
+            need(js is not None,'validation','platform/JavaScript-profile','Seal the exact JavaScript association.')
+            profile='delivery-javascript-focused';targets=js['test_paths'];allowed=set(js['scope']+js['input_paths'])
+        else:
+            profile='delivery-unit-focused'
+            allowed=set(coding['allowed_files']) if coding else OWNER_CODE_FILES
+            try: targets=owner_policy_validation_targets(config,identifier)
+            except AdmissionError as error:
+                raise DeliveryPreflightHold('validation','platform/focused-validation',
+                    'Supply a supported exact focused target; JavaScript requires its own sealed profile: '+str(error)) from error
+            need(bool(targets) and 1<=len(scope)<=4 and set(scope+inputs)<=allowed,
+                'validation','platform/focused-validation','Admit the actual source scope in a supported profile; no Python wrapper for JavaScript.')
+            need(set('tests/delivery/'+t.split('.')[0]+'.py' for t in targets)<=allowed
+                and len(set(scope+inputs+['tests/delivery/'+t.split('.')[0]+'.py' for t in targets]))<=6,
+                'validation','platform/focused-validation','Bind the exact source/input/test scope in the current focused contract.')
+    need(profile in operations.PROFILES,'validation','platform/profile-producer',
+        'Install the reviewed '+profile+' producer, command and terminal reader.')
+    reference=config.get('native_review_template')
+    need(reference is not None,'review','Root/independent-review',
+        'Seal a native-review-template-v2 for this owner/control and an independent reviewer.')
+    try:
+        current.private(reference['path']);template=worker.pinned_record(reference)
+    except (AdmissionError,OSError,KeyError,TypeError,ValueError) as error:
+        raise DeliveryPreflightHold('review','Root/independent-review','Repair the exact pinned independent review template.') from error
+    static={'schema','owner','reviewer_owner','project_id','source_head','source_sha256','installation_sha256',
+        'source_root','validation_receipt_name','provider','model','effort','resources','acceptance',
+        'timeout_seconds','require_stopped_child','role','producer'}
+    need(type(template) is dict and set(template)==static and template['schema']=='native-review-template-v2'
+        and template['role']=='native-review-read-only'
+        and all(template[k]==config[k] for k in ('owner','source_head','source_sha256','installation_sha256'))
+        and all(template[k]=='derived' for k in ('project_id','source_root','resources','acceptance')),
+        'review','Root/independent-review','Bind a coherent generic review template; do not borrow another unit or control epoch.')
+    need(isinstance(template['reviewer_owner'],str) and template['reviewer_owner'].strip()
+        and template['reviewer_owner']!=config['owner']
+        and (template['provider'],template['model'],template['effort'])==('codex-chatgpt',worker.MODEL,'medium')
+        and template['require_stopped_child'] is True
+        and type(template['timeout_seconds']) is int and 1<=template['timeout_seconds']<=600
+        and template['validation_receipt_name']=='validation-receipt.json',
+        'review','Root/independent-review','Select the independent stopped-child review role and fixed supported provider contract.')
+    producer=template['producer'];author=producer.get('git_author',{}) if isinstance(producer,dict) else {}
+    need(isinstance(producer,dict) and set(producer)=={'git_author','source_repository'}
+        and isinstance(author,dict) and set(author)=={'name','email'}
+        and all(isinstance(v,str) and v.strip() and len(v)<=256 and not any(c in v for c in '\n\r<>') for v in author.values())
+        and '@' in author.get('email',''), 'publication','Root/source-custody',
+        'Bind the approved Git author and canonical source repository in the review producer.')
+    need(isinstance(producer['source_repository'],str) and bool(producer['source_repository']),
+        'publication','Root/source-custody','Provide the canonical producer source repository.')
+    repository=Path(producer['source_repository'])
+    need(repository.is_absolute() and repository==repository.resolve() and repository.is_dir()
+        and (repository/'.git').exists(),
+        'publication','Root/source-custody','Provide the canonical producer source repository before coding.')
+    view=policy.get('delivery_tail')
+    need(view is not None,'publication','Root/publisher-owner',
+        'Seal delivery_tail from the actual nonsecret publisher profile/role qualification; no private credential read.')
+    fields={'version','owner','controller_runtime','source_head','review_template_sha256',
+        'python_sha256','project_ids','profiles'}
+    need(type(view) is dict and set(view)==fields and type(view['version']) is int and view['version']==1
+        and view['owner']==config['owner'] and view['controller_runtime']==str(current.runtime)
+        and view['source_head']==config['source_head']
+        and view['review_template_sha256']==config['native_review_template']['sha256']
+        and type(current.owner_custody) is dict
+        and view['python_sha256']==current.owner_custody.get('python_sha256')
+        and type(view['project_ids']) is list and bool(view['project_ids'])
+        and all(type(v) is str for v in view['project_ids'])
+        and len(set(view['project_ids']))==len(view['project_ids'])
+        and set(view['project_ids'])<=set(PROJECT_ROUTES)
+        and type(view['profiles']) is dict and 1<=len(view['profiles'])<=3,
+        'publication','Root/publisher-owner','Qualify the exact owner/runtime/control/review/Python and project capability view.')
+    for name,profile_view in view['profiles'].items():
+        need(name in ('delivery-unit-focused','delivery-javascript-focused','enrichment-resilience-focused')
+            and type(profile_view) is dict and set(profile_view)=={'allowed_paths'}
+            and type(profile_view['allowed_paths']) is list and 1<=len(profile_view['allowed_paths'])<=64
+            and all(type(v) is str for v in profile_view['allowed_paths'])
+            and len(set(profile_view['allowed_paths']))==len(profile_view['allowed_paths']),
+            'publication','Root/publisher-owner','Seal canonical exact profile output bounds, not a caller command or wildcard.')
+        from symphony_capacity import scope as canonical_scope
+        try:
+            for path in profile_view['allowed_paths']:canonical_scope(path)
+        except AdmissionError as error:
+            raise DeliveryPreflightHold('publication','Root/publisher-owner','Remove noncanonical or wildcard publication bounds.') from error
+    need(set(policy['workclass']['project_ids'])<=set(view['project_ids']) if contract is None
+         else contract['project_id'] in view['project_ids'],
+        'publication','Root/publisher-owner','Qualify the actual project in the reusable publisher capability view.')
+    publish=view['profiles'].get(profile)
+    need(publish is not None and set(scope)<=set(publish['allowed_paths']),
+        'publication','Root/publisher-owner','Qualify the actual '+profile+' output scope in the reusable publisher capability view.')
+    # This canonical view fingerprint has no whole config/policy cross-hash cycle.
+    # Root compares it with UID984's actual policy/readback during adoption;
+    # the publisher independently enforces its private policy at publication.
+    return dict(status='supported',profile=profile,review_template=config['native_review_template'],
+        delivery_tail_sha256=hashlib.sha256(_publication_bytes(view)).hexdigest(),concrete_contract=contract is not None)
+
+
+
 async def owner_policy_candidate(current, client, issue, route):
     """Called only by the existing native candidate poll, never a new poller."""
     from symphony_capacity import AdmissionError
@@ -1201,6 +1374,11 @@ async def owner_policy_candidate(current, client, issue, route):
         disposition=current.recover_qualification(issue.identifier)
         if disposition is not None:
             raise AdmissionError('owner_policy_recovery_'+disposition['kind'])
+        prior=current.state.get('intake',{}).get(issue.identifier,{})
+        if prior and 'selection' not in prior and discovery is None and coding is None:
+            raise AdmissionError('owner_policy_qualification_input_drift')
+        if discovery is None and not prior.get('qualification_intent'):
+            owner_policy_delivery_preflight(current,policy,issue.identifier,coding=coding)
         owner_policy_task_source(current.config,issue.identifier,route['project_id'],preflight_only=True,current=current)
         owner_policy_task_source(current.config,issue.identifier,route['project_id'],materialize=True,current=current)
         if not current.state.get('intake',{}).get(issue.identifier,{}).get('qualification_intent'):
@@ -1298,6 +1476,7 @@ async def owner_policy_candidate(current, client, issue, route):
                 s.get('id')==outcome['done_state_id'] and s.get('name')=='Done' and s.get('type')=='completed'
                 for s in team.get('states',{}).get('nodes',[]))):
             raise AdmissionError('owner_policy_source_outcome_binding')
+    owner_policy_delivery_preflight(current,policy,issue.identifier,c,coding=coding)
     if 'project_source' in policy:
         owner_policy_validation_targets(current.config,issue.identifier)
     owner_policy_task_source(current.config,issue.identifier,route['project_id'],preflight_only=True,current=current)
