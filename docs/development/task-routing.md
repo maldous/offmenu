@@ -168,7 +168,7 @@ a tool call, retry or desire to fill capacity. This component does not infer a
 defect from an old failed count or decide that arbitrary agent text is authority.
 
 Creation requires the optional protected owner-policy `new_work` delegation:
-`{version:1,grants:[...]}`. Each reusable grant has exactly `parent_id`,
+`{version:1,grants:[...]}`. Each v1 exact-parent grant has exactly `parent_id`,
 `project_id`, `team_id`, `producer`, `scope`, `rights` and `acceptance`.
 `validate_new_work_policy` validates this field without I/O. The producer cannot
 provide this policy: the existing Root-sealed owner-policy loader supplies it.
@@ -180,6 +180,32 @@ There are at most 32 grants, 16 scope paths and eight acceptance criteria per
 proposal. Missing delegation, changed source, held evidence or expanded rights
 remain specific owner blockers. Grant compilation and installation stay with
 the existing policy and activation owners.
+
+For subsequent admitted native coding parents, an explicit
+`{version:2,grants:[...]}` policy replaces each grant's `parent_id` with
+`parent_role:"native-coding-v1"`. Its other fields and limits remain the same.
+This role has one supported value; a parent wildcard, claimed ancestry or a
+tracker issue's existence supplies no authority. V1 remains the exact-parent
+default, with unchanged proposal, action and retained-effect interpretation.
+
+Before a v2 action can be used, the actual current owner must resolve the
+parent's original admission through `CurrentWork.context` and its native unit
+through `gate_binding`. The task must be native coding, the owner/project/issue
+and bound unit digest must match, and the handoff base and original receipt
+path/hash must match that admitted task. The exact selected packet/binding is
+then rechecked by the adapter, and authoritative native parent/team/project
+readback remains mandatory before creation. The proposal still carries its
+actual parent UUID. The target project equals the admitted parent's project;
+every parent must pass these checks even though the sealed role grant is reused.
+No per-generation parent UUID is added to that grant. Producer code/source pins,
+finite source paths, synthetic-only rights and mandatory acceptance still apply.
+This version covers native-coding parents; independent service-origin delivery
+routes retain their own implementation and admission requirements.
+
+`plan_native_linear(current,binding,packet)` owns all grant matching. Producers
+derive the team from the unique bound project row and submit the existing typed
+proposal/evidence fields; they do not pre-match parent IDs or duplicate role
+logic. `validate_new_work_policy(value)` handles both explicit policy versions.
 
 `NativeLinearAdapter.observe/step` use the existing `LinearClient._graphql` and
 `CurrentWork.save` under the existing owner/graph lock. They first scan the target
