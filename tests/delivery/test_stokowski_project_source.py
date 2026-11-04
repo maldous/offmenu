@@ -8,10 +8,122 @@ from unittest.mock import Mock, patch
 import sys
 import tempfile
 import unittest
+import copy
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools/delivery'))
 import stokowski_source as source
 from symphony_capacity import AdmissionError
+
+
+def assessment_fixture(root):
+    """Synthetic CQ repo and protected documents; never real CQ bodies/rights."""
+    repository=root/'cq';repository.mkdir()
+    def git(*args):
+        return subprocess.check_output(['git','-C',str(repository),'-c','user.name=Fixture',
+            '-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false',*args],
+            text=True,stderr=subprocess.PIPE).strip()
+    git('init','-b','feature/assessment-fixture')
+    repository.chmod(0o700);(repository/'.git').chmod(0o700)
+    pins=[]
+    for name,body in {'.github/workflows/sonar.yml':'# synthetic scanner\n',
+            'sonar-project.properties':'sonar.python.version=3.15\n',
+            'sdk/python/pyproject.toml':'# synthetic SDK metadata\n',
+            'docs/runtime-matrix.md':'Synthetic 3.15 matrix\n'}.items():
+        path=repository/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text(body)
+        pins.append(dict(path=name,sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+    git('add','.');git('commit','-qm','synthetic immutable assessment inputs')
+    project='98c8070a-2fb0-438c-9358-634064bf3cca'
+    binding=dict(version=1,kind='project-source-binding-v1',project_id=project,
+        project_slug='656f1967b41c',team_id='53f584e7-70a1-4b1e-b982-b815210e47d4',
+        repository='maldous/CircularQuay',issue_prefix='UIF',role='assessment',
+        source=dict(head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'),
+            branch='feature/assessment-fixture'))
+    git('remote','add','origin','git@github.com:maldous/CircularQuay.git')
+    retained=[]
+    for name in ('warning.txt','primary-analyzer-doc.txt'):
+        path=root/name;path.write_text('Synthetic retained input '+name+'\n')
+        retained.append(dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+    grant=dict(schema='project-readonly-authority/1',owner='fixture-owner',project_id=project,
+        repository=binding['repository'],source=copy.deepcopy(binding['source']),
+        issue=dict(identifier='UIF-999',id='00000000-0000-4000-8000-000000000999',assignee_id=None),
+        rights='source-readonly-assessment',inputs=dict(source=pins,retained=retained),
+        output_checks=['Distinguish analyzer configuration from runtime support.',
+            'Preserve the entire runtime matrix; report an evidence-backed correction or upstream limitation.'],
+        executor='native-readonly-qualification-v1',review_owner='synthetic-cq-owner')
+    authority=root/'assessment-authority.json';authority.write_text(json.dumps(grant))
+    binding['authority']=dict(path=str(authority),sha256=hashlib.sha256(authority.read_bytes()).hexdigest())
+    policy=dict(project_contexts={project:dict(binding=binding,source_repository=str(repository))})
+    config=dict(owner='fixture-owner',runtime_root=str(root))
+    return config,policy,grant,git
+
+
+class AssessmentSourceTests(unittest.TestCase):
+    def setUp(self):
+        temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
+        self.root=Path(temporary.name).resolve()
+        self.config,self.policy,self.grant,self.git=assessment_fixture(self.root)
+        self.project=next(iter(self.policy['project_contexts']))
+        self.binding=self.policy['project_contexts'][self.project]['binding']
+        # Only this root-owned nonsecret file boundary is synthetic. Git reads,
+        # pure binding validator, raw hashes and selection logic are real.
+        self.enterContext(patch('stokowski_adapter.protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()))
+
+    def test_readonly_selected_source_and_unmodified_owner_checkout(self):
+        before=self.git('status','--porcelain'),self.git('show-ref')
+        with patch.object(source,'clone_current_workspace',side_effect=AssertionError('no clone')):
+            selected=source.read_project_assessment_source(self.config,self.policy,self.project,'UIF-999')
+        self.assertEqual(selected['repository'],'maldous/CircularQuay')
+        self.assertEqual(selected['head'],self.binding['source']['head'])
+        self.assertEqual(selected['ref'],self.binding['authority'])
+        self.assertEqual(set(selected),{'repository','head','tree','branch','checkout','accepted','ref'})
+        self.assertEqual((self.git('status','--porcelain'),self.git('show-ref')),before)
+        self.assertIsNone(source.project_assessment_context(self.config,self.policy,'unselected'))
+
+    def test_crossed_binding_authority_custody_and_input_refusals(self):
+        original=copy.deepcopy(self.policy)
+        for field,value in (('repository','maldous/offmenu'),('role','product'),
+                ('project_id','ce60d7ad-9f3f-4214-80fc-c68dbea7391d')):
+            self.policy=copy.deepcopy(original)
+            self.policy['project_contexts'][self.project]['binding'][field]=value
+            with self.subTest(field=field),self.assertRaises(AdmissionError):
+                source.read_project_assessment_source(self.config,self.policy,self.project,'UIF-999')
+        self.policy=original
+        self.binding=self.policy['project_contexts'][self.project]['binding']
+        for change in ({'owner':'other-owner'},{'rights':'product-write'},
+                {'source':dict(self.binding['source'],head='0'*40)}, {'output_checks':[]}):
+            grant=dict(self.grant,**change);path=Path(self.binding['authority']['path'])
+            path.write_text(json.dumps(grant));self.binding['authority']['sha256']=source._sha(path)
+            with self.subTest(change=change),self.assertRaises(AdmissionError):
+                source.read_project_assessment_source(self.config,self.policy,self.project,'UIF-999')
+        path.write_text(json.dumps(self.grant));self.binding['authority']['sha256']=source._sha(path)
+        retained=Path(self.grant['inputs']['retained'][0]['path']);retained.write_text('drift')
+        with self.assertRaisesRegex(AdmissionError,'retained input pin'):
+            source.read_project_assessment_source(self.config,self.policy,self.project,'UIF-999')
+
+    def test_source_pin_origin_and_repository_custody_refusals(self):
+        repository=Path(self.policy['project_contexts'][self.project]['source_repository'])
+        self.git('remote','set-url','origin','git@github.com:maldous/offmenu.git')
+        with self.assertRaisesRegex(AdmissionError,'repository/source binding'):
+            source.read_project_assessment_source(self.config,self.policy,self.project,'UIF-999')
+        self.git('remote','set-url','origin','git@github.com:maldous/CircularQuay.git')
+        repository.chmod(0o777)
+        with self.assertRaisesRegex(AdmissionError,'source custody'):
+            source.read_project_assessment_source(self.config,self.policy,self.project,'UIF-999')
+        repository.chmod(0o700)
+        self.grant['inputs']['source'][0]['sha256']='0'*64
+        path=Path(self.binding['authority']['path']);path.write_text(json.dumps(self.grant))
+        self.binding['authority']['sha256']=source._sha(path)
+        with self.assertRaisesRegex(AdmissionError,'source input pin'):
+            source.read_project_assessment_source(self.config,self.policy,self.project,'UIF-999')
+
+    def test_advanced_branch_cannot_reach_acquisition_on_an_old_source_lead(self):
+        repository=Path(self.policy['project_contexts'][self.project]['source_repository'])
+        (repository/'later.txt').write_text('Unaccepted later source\n')
+        self.git('add','later.txt');self.git('commit','-qm','later unaccepted source')
+        with patch.object(source,'clone_current_workspace') as clone:
+            with self.assertRaisesRegex(AdmissionError,'repository/source binding'):
+                source.read_project_assessment_source(self.config,self.policy,self.project,'UIF-999')
+            clone.assert_not_called()
 
 
 class ProjectSourceTests(unittest.TestCase):

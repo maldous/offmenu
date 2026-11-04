@@ -20,6 +20,133 @@ from stokowski_adapter import clone_current_workspace
 from stokowski_worker import child_environment
 
 
+def project_assessment_context(config, policy, project_id, *, identifier=None):
+    """Read a finite protected assessment grant, never a task-supplied context.
+
+    This checks source/input authority only. Current ownership, executor and
+    resource admission still belong to the existing qualification boundary.
+    No repository acquisition, provider, Pool or filesystem mutation occurs.
+    """
+    from native_harness_contract import validate_project_binding, ContractError
+    from stokowski_adapter import protected_owner_bytes
+    contexts = policy.get('project_contexts', {})
+    if type(contexts) is not dict:
+        raise AdmissionError('project_assessment_context')
+    descriptor = contexts.get(project_id)
+    if descriptor is None:
+        return None
+    try:
+        if type(descriptor) is not dict or set(descriptor) != {'binding','source_repository'}:
+            raise ValueError('descriptor')
+        binding = validate_project_binding(descriptor['binding'])
+        if (binding['project_id'] != project_id or binding['role'] != 'assessment'
+            or binding['repository'] != 'maldous/CircularQuay'):
+            raise ValueError('selection')
+        reference = binding['authority']
+        raw = protected_owner_bytes(Path(reference['path']))
+        if len(raw) > 262144 or hashlib.sha256(raw).hexdigest() != reference['sha256']:
+            raise ValueError('authority pin')
+        def unique(pairs):
+            result = {}
+            for key,value in pairs:
+                if key in result: raise ValueError('duplicate authority key')
+                result[key] = value
+            return result
+        authority = json.loads(raw,object_pairs_hook=unique)
+        if (type(authority) is not dict or set(authority) != {'schema','owner','project_id',
+            'repository','source','issue','rights','inputs','output_checks','executor','review_owner'}
+            or authority['schema'] != 'project-readonly-authority/1'
+            or authority['owner'] != config['owner']
+            or any(authority[k] != binding[k] for k in ('project_id','repository','source'))
+            or authority['rights'] != 'source-readonly-assessment'
+            or authority['executor'] != 'native-readonly-qualification-v1'
+            or type(authority['review_owner']) is not str or not authority['review_owner'].strip()
+            or len(authority['review_owner']) > 256):
+            raise ValueError('authority')
+        issue = authority['issue']
+        if (type(issue) is not dict or set(issue) != {'identifier','id','assignee_id'}
+            or not re.fullmatch(r'UIF-[1-9][0-9]*',str(issue['identifier']))
+            or str(UUID(issue['id'])) != issue['id']
+            or issue['assignee_id'] is not None and str(UUID(issue['assignee_id'])) != issue['assignee_id']
+            or identifier is not None and identifier != issue['identifier']):
+            raise ValueError('unit')
+        checks = authority['output_checks']
+        if (type(checks) is not list or not 1 <= len(checks) <= 16
+            or any(type(v) is not str or not v.strip() or len(v) > 4096 for v in checks)
+            or len(set(checks)) != len(checks)):
+            raise ValueError('output checks')
+        inputs = authority['inputs']
+        if (type(inputs) is not dict or set(inputs) != {'source','retained'}
+            or type(inputs['source']) is not list or not 1 <= len(inputs['source']) <= 64
+            or type(inputs['retained']) is not list or not 1 <= len(inputs['retained']) <= 8):
+            raise ValueError('inputs')
+        repository = Path(descriptor['source_repository'])
+        if not repository.is_absolute() or repository != repository.resolve():
+            raise ValueError('repository path')
+        seen = set()
+        for group,refs in inputs.items():
+            for ref in refs:
+                if (type(ref) is not dict or set(ref) != {'path','sha256'}
+                    or type(ref['path']) is not str
+                    or not re.fullmatch('[0-9a-f]{64}',str(ref['sha256']))
+                    or (group,ref['path']) in seen):
+                    raise ValueError('input ref')
+                seen.add((group,ref['path']))
+                path = Path(ref['path'])
+                if group == 'source':
+                    if (path.is_absolute() or path.as_posix() != ref['path']
+                        or not path.parts or any(p in ('.','..') for p in path.parts)
+                        or path.parts[0] == '.git' or '\\' in ref['path']):
+                        raise ValueError('source input path')
+                else:
+                    data = protected_owner_bytes(path)
+                    if len(data) > 1048576 or hashlib.sha256(data).hexdigest() != ref['sha256']:
+                        raise ValueError('retained input pin')
+        return dict(binding=binding,source_repository=str(repository),authority=authority)
+    except (ContractError,ValueError,TypeError,KeyError,OSError) as error:
+        raise AdmissionError('project_assessment_authority: '+str(error)) from error
+
+
+def read_project_assessment_source(config, policy, project_id, identifier):
+    """Qualify immutable Git inputs without comparing them to CONTROL files."""
+    from native_harness_contract import validate_project_source, ContractError
+    context = project_assessment_context(config,policy,project_id,identifier=identifier)
+    if context is None:
+        raise AdmissionError('project_assessment_context_missing')
+    binding = context['binding'];repository = Path(context['source_repository'])
+    selected = dict(repository=binding['repository'],**binding['source'])
+    try:
+        validate_project_source(selected,binding,project_id=project_id,role='assessment')
+        if (_git(repository,'rev-parse','--show-toplevel') != str(repository)
+            or _git(repository,'remote','get-url','origin') != 'git@github.com:'+binding['repository']+'.git'
+            or _git(repository,'rev-parse',selected['head']+'^{tree}') != selected['tree']
+            or _git(repository,'rev-parse','HEAD') != selected['head']
+            or _git(repository,'rev-parse','refs/heads/'+selected['branch']) != selected['head']):
+            raise ValueError('repository/source binding')
+        git_directory=Path(_git(repository,'rev-parse','--absolute-git-dir'))
+        for path in (repository,git_directory):
+            info=path.lstat()
+            if (path!=path.resolve() or not stat.S_ISDIR(info.st_mode)
+                or info.st_uid!=os.getuid() or info.st_mode & 0o022):
+                raise ValueError('source custody')
+        for ref in context['authority']['inputs']['source']:
+            target = selected['head']+':'+ref['path']
+            entry = _git(repository,'ls-tree',selected['head'],'--',ref['path']).split()
+            if entry[:2] not in (['100644','blob'],['100755','blob']):
+                raise ValueError('source input type')
+            if int(_git(repository,'cat-file','-s',target)) > 1048576:
+                raise ValueError('source input bound')
+            # Hash raw blobs: text decoding/strip would change pinned bytes.
+            data = subprocess.check_output(['git','-c','safe.directory='+str(repository),
+                '-C',str(repository),'show',target],env=child_environment(os.environ),timeout=30)
+            if hashlib.sha256(data).hexdigest() != ref['sha256']:
+                raise ValueError('source input pin')
+    except (ContractError,ValueError,OSError,subprocess.CalledProcessError) as error:
+        raise AdmissionError('project_assessment_source: '+str(error)) from error
+    return dict(selected,checkout=str(repository),ref=binding['authority'],
+        accepted=dict(**binding['source'],evidence=binding['authority']))
+
+
 def _git(repository, *arguments):
     environment = child_environment(os.environ)
     environment['GIT_TERMINAL_PROMPT'] = '0'

@@ -20,6 +20,96 @@ import test_stokowski_current_dispatch as fixtures
 
 
 class OwnerPolicyIntakeTests(unittest.TestCase):
+    def test_cq_protected_selection_compiler_and_candidate_effect_order(self):
+        from test_stokowski_project_source import assessment_fixture
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory).resolve()
+            config,policy,grant,git=assessment_fixture(root)
+            project=grant['project_id'];binding=policy['project_contexts'][project]['binding']
+            owner='00000000-0000-4000-8000-000000000901'
+            resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912)
+            config.update(source_head='b'*40,source_sha256={
+                'tools/delivery/'+name:adapter.file_sha(prepare.SOURCE/'tools/delivery'/name)
+                for name in ('stokowski_source.py','native_harness_contract.py')})
+            policy.update(schema='offmenu-owner-policy-intake/1',owner=config['owner'],source_head=config['source_head'],
+                source_branch='feature/fixture-controller',coordinator_runtime=str(root),expires_at=time.time()+300,
+                resource_ceiling=resources,installation={},contracts={},
+                provider_requirements=dict(requested_model=adapter.MODEL,requested_effort='medium',route='codex-chatgpt',
+                    session_ceiling=8,max_age_seconds=300,checked_at_max_future_skew_seconds=5),
+                workclass=dict(project_ids=[project],resources=resources,timeout_seconds=60,
+                    discovery=dict(states=['Todo'],assignee_ids=[],allow_unassigned=True)))
+            sealed=root/'policy.json';sealed.write_text(json.dumps(policy))
+            config['owner_intake_policy']=dict(path=str(sealed),sha256=adapter.file_sha(sealed))
+            # Root-owned document custody and authoritative tracker are explicit
+            # synthetic seams. Real source selector/compiler/Git/pin checks run.
+            with patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()):
+                self.assertEqual(prepare.owner_intake_policy(config),policy)
+                selected=prepare.owner_policy_task_source(config,'UIF-999',project,preflight_only=True)
+                self.assertEqual(selected['repository'],'maldous/CircularQuay')
+                selection=dict(identifier='UIF-999',issue_id=grant['issue']['id'],project_id=project,
+                    assignee_id=None,dependencies=[],title='Synthetic assessment',description='Untrusted request',
+                    discovery_only=True,state='Todo')
+                spec,authority=prepare.owner_qualification_spec(config,policy,selection)
+                self.assertEqual((spec['head'],spec['branch']),(selected['head'],selected['branch']))
+                self.assertEqual(authority['accepted_scope'],[v['path'] for v in grant['inputs']['source']])
+                self.assertEqual(authority['acceptance'],grant['output_checks'])
+                self.assertIn('missing_inputs may be empty',spec['prompt'])
+                self.assertNotIn('Compare those same relative paths',spec['prompt'])
+                self.assertNotIn('missing_inputs as a nonempty list',spec['prompt'])
+                current=SimpleNamespace(config=config,owner_custody=True,read_only=False,stopping=False,
+                    runtime=root,root=root,entries={},state={},guard=lambda:None,save=lambda:None,
+                    private=lambda p:Path(p))
+                self.bind_candidate_owner(current)
+                effects=[]
+                def readiness(identifier,resources,*,project_assessment):
+                    self.assertEqual(project_assessment['binding'],binding)
+                    effects.append('readiness')
+                def boundary(record,limits,authority,*,project_assessment):
+                    effects.append('boundary')
+                    self.assertEqual(project_assessment['authority']['review_owner'],'synthetic-cq-owner')
+                    raise AdmissionError('qualification_proposal_pending')
+                current._qualification_readiness=readiness;current._qualification_boundary=boundary
+                remote=dict(id=selection['issue_id'],identifier='UIF-999',title='Synthetic assessment',description='',
+                    project=dict(id=project),assignee=None,delegate=None,labels=dict(nodes=[]),state=dict(name='Todo'),
+                    team=dict(id=binding['team_id']),inverseRelations=dict(nodes=[]))
+                class Client:
+                    async def _graphql(self,*args):return dict(issue=copy.deepcopy(remote))
+                issue=Issue(id=selection['issue_id'],identifier='UIF-999',title='Synthetic assessment',state='Todo')
+                route=prepare.project_route(project,project_binding=binding)
+                def run():return asyncio.run(prepare.owner_policy_candidate(current,Client(),issue,route))
+                real_clone=adapter.clone_current_workspace
+                def clone(source,workspace,*args):
+                    effects.append('clone');real_clone(source,workspace,*args)
+                with patch.object(prepare,'owner_policy_permit'), \
+                     patch.object(adapter,'clone_current_workspace',side_effect=clone) as cloning, \
+                     patch.object(prepare,'owner_policy_delivery_preflight') as tail, \
+                     patch.object(prepare,'owner_policy_artifacts') as publication:
+                    for field,value in (('team',dict(id=owner)),('assignee',dict(id=owner)),
+                                        ('delegate',dict(id=owner)),('project',dict(id=adapter.PROJECT))):
+                        before=copy.deepcopy(remote);remote[field]=value
+                        with self.subTest(field=field),self.assertRaises(AdmissionError):run()
+                        remote.clear();remote.update(before)
+                        self.assertEqual(effects,[])
+                    pin=binding['authority']['sha256'];binding['authority']['sha256']='0'*64
+                    # Policy byte pin is updated only in this synthetic sealed
+                    # fixture: malformed selected authority still fails before effects.
+                    sealed.write_text(json.dumps(policy));config['owner_intake_policy']['sha256']=adapter.file_sha(sealed)
+                    with self.assertRaises(AdmissionError):run()
+                    self.assertEqual(effects,[])
+                    binding['authority']['sha256']=pin
+                    sealed.write_text(json.dumps(policy));config['owner_intake_policy']['sha256']=adapter.file_sha(sealed)
+                    # An unextended actual executor is an explicit hold, never
+                    # a legacy call that silently skips CQ isolation checks.
+                    current._qualification_readiness=lambda *args:None
+                    with self.assertRaisesRegex(AdmissionError,'executor_missing'):run()
+                    self.assertEqual(effects,[])
+                    current._qualification_readiness=readiness
+                    with self.assertRaisesRegex(AdmissionError,'qualification_proposal_pending'):run()
+                    self.assertEqual(effects,['readiness','clone','boundary'])
+                    self.assertTrue(current.state['intake']['UIF-999']['selection']['discovery_only'])
+                    tail.assert_not_called();publication.assert_not_called()
+                    self.assertEqual(cloning.call_count,1)
+
     @staticmethod
     def bind_candidate_owner(current):
         # Keep the fake's filesystem/model seams, but use the real current
