@@ -1017,6 +1017,76 @@ class CurrentWork:
         self.save()  # Child validates this exact PID before consuming the reservation.
         raise AdmissionError('qualification_proposal_pending: owner handoff required before publication')
 
+    def archive_qualification_confinement_refusal(self, issue):
+        """Archive a bound, already-failed no-child result for a new policy.
+
+        Explicit existing-owner operation, never a retry or lease transition.
+        A genuine result and terminal Pool row supply positive refusal proof;
+        wrapper/process and artifact checks can only veto that proof.
+        """
+        self.guard()
+        if self.read_only or not self.owner_custody:
+            raise AdmissionError('qualification_archive_owner_required')
+        record = self.state.get('intake',{}).get(issue,{})
+        authority = record.get('authority',{})
+        original = record.get('qualification_intent',{})
+        reservation = original.get('reservation',{})
+        old_policy = record.get('owner_policy',{})
+        new_policy = self.config.get('owner_intake_policy',{})
+        if (not old_policy or not new_policy or old_policy.get('sha256') == new_policy.get('sha256')
+            or record.get('reference') != 'owner-policy:'+old_policy['sha256']+':'+issue
+            or authority.get('issue') != issue or authority.get('decision') != 'qualification-only'
+            or authority.get('owner') != self.config['owner'] or not reservation):
+            raise AdmissionError('qualification_archive_new_policy_or_original_required')
+        spec = self._private_pin(authority['qualification'])
+        workspace = self.private(spec['workspace'])
+        directory = qualification_directory(workspace)
+        intent_path = directory/'intent.json';marker_path = directory/'worker-start.json';result_path = directory/'result.json'
+        if any(p != p.resolve() or not p.is_file() for p in (intent_path,marker_path,result_path)):
+            raise AdmissionError('qualification_archive_artifact_custody')
+        binding = dict(branch=spec['branch'],head=spec['head'],owner=authority['owner'],
+            write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
+        lease = 'qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
+        intent = read_record(intent_path);marker = read_record(marker_path);result = read_record(result_path)
+        result_ref = dict(path=str(result_path),sha256=file_sha(result_path),record=result)
+        if (original.get('spec') != authority['qualification'] or original.get('directory') != str(directory)
+            or reservation.get('lease') != lease or reservation.get('intent_sha256') != file_sha(intent_path)
+            or reservation.get('binding_sha256') != digest(binding) or intent.get('binding') != binding
+            or intent.get('lease') != lease or record.get('qualification_result') != result_ref
+            or marker != dict(lease=lease,pid=original.get('pid'),parent_pid=reservation.get('parent_pid'),
+                intent_sha256=reservation.get('intent_sha256'))):
+            raise AdmissionError('qualification_archive_binding')
+        if (result.get('origin') != 'native-qualification' or result.get('lease') != lease
+            or result.get('status') != 'failed' or result.get('child_tree_gone') is not True
+            or result.get('child_started') is not False or result.get('error_type') != 'ConfinementError'
+            or result.get('launch_classification') != 'confinement-prelaunch-refusal'
+            or any((directory/name).exists() for name in ('stdout.jsonl','stderr.log','attempts/qualification/final-message.txt'))
+            or (workspace/spec['output']).exists()):
+            raise AdmissionError('qualification_archive_not_bound_prelaunch_refusal')
+        children = getattr(self,'_qualification_children',{})
+        child = children.get(str(directory))
+        if child is not None:
+            if child.pid != original.get('pid') or child.poll() is None:
+                raise AdmissionError('qualification_archive_wrapper_not_reaped')
+            child.wait()
+        elif not isinstance(original.get('pid'),int) or Path('/proc',str(original['pid'])).exists():
+            raise AdmissionError('qualification_archive_wrapper_not_reaped')
+        capacity = read_record(self.runtime/'capacity-policy.json')
+        database = Path(capacity['symphony']['pool_path'])/'state.sqlite'
+        if database != database.resolve() or not database.is_file():
+            raise AdmissionError('qualification_archive_pool_custody')
+        with sqlite3.connect(database.as_uri()+'?mode=ro',uri=True) as db:
+            row = db.execute('SELECT binding,fingerprint,status,outcome FROM leases WHERE id=?',(lease,)).fetchone()
+        if row is None or json.loads(row[0]) != binding or row[1:] != (digest(binding),'failed','failed'):
+            raise AdmissionError('qualification_archive_pool_not_terminal_failed')
+        archived = dict(issue=issue,record=record,kind='confinement-prelaunch-refusal',
+            next_policy=new_policy,worker_start_sha256=file_sha(marker_path))
+        self.state.setdefault('qualification_refusal_history',[]).append(archived)
+        del self.state['intake'][issue]
+        children.pop(str(directory),None)
+        self.save()
+        return archived
+
     def reconcile_qualification_startup_refusal(self, issue, proof_ref, *, archive_for_fresh_policy=False):
         """Explicit owner intake of a Root-attested original 9e74 refusal.
 

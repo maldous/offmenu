@@ -33,6 +33,10 @@ REAL_POPEN=subprocess.Popen
 class QualificationAdmissionTests(unittest.TestCase):
     def test_qualification_uses_existing_readonly_confinement_and_preserves_primary_refusal(self):
         # Use the producer's actual new spec; no privileged guard/policy edits.
+        self.reference='owner-policy:'+'a'*64+':'+self.issue.identifier
+        self.record['reference']=self.reference
+        self.record['owner_policy']=dict(path='/etc/offmenu/old.json',sha256='a'*64)
+        self.current.config.update(owner=self.authority['owner'],owner_intake_policy=self.record['owner_policy'])
         previous_umask=os.umask(0o077);self.addCleanup(os.umask,previous_umask)
         for path in self.root.rglob('*'):
             if path.is_dir():path.chmod(0o700)
@@ -92,6 +96,42 @@ class QualificationAdmissionTests(unittest.TestCase):
         self.assertEqual(result['launch_classification'],'confinement-prelaunch-refusal')
         self.assertFalse((self.workspace/self.spec['output']).exists())
         self.assertNotIn('proposal',result);self.assertNotIn('output_sha256',result)
+        self.assertEqual(capacity.Pool(self.policy['symphony']['pool_path'],self.policy).status()[0]['status'],'failed')
+        # Already-terminal genuine refusal: archive only after exact new policy,
+        # original marker/result/Pool proof and original wrapper reaping. The
+        # Pool is never finished/admitted/reset by this operation.
+        parent_child=self.current._qualification_children[str(directory)]
+        parent_child.poll=lambda:0;parent_child.wait=Mock()
+        with self.assertRaisesRegex(capacity.AdmissionError,'retained intent forbids replay'):
+            self.boundary(self.record,{'resources':self.resources},self.authority)
+        archive=MethodType(adapter.CurrentWork.archive_qualification_confinement_refusal,self.current)
+        with self.assertRaisesRegex(capacity.AdmissionError,'new_policy_or_original_required'):
+            archive(self.issue.identifier)
+        self.current.config['owner_intake_policy']=dict(path='/etc/offmenu/new.json',sha256='c'*64)
+        original_ref=copy.deepcopy(self.record['qualification_result'])
+        self.record['qualification_result']['sha256']='0'*64
+        with self.assertRaisesRegex(capacity.AdmissionError,'archive_binding'):archive(self.issue.identifier)
+        self.record['qualification_result']=original_ref
+        raw=(directory/'result.json').read_bytes()
+        started=dict(result,child_started=True);checkpoint(directory/'result.json',started)
+        self.record['qualification_result']=dict(path=str(directory/'result.json'),
+            sha256=adapter.file_sha(directory/'result.json'),record=started)
+        with self.assertRaisesRegex(capacity.AdmissionError,'not_bound_prelaunch_refusal'):archive(self.issue.identifier)
+        (directory/'result.json').write_bytes(raw);self.record['qualification_result']=original_ref
+        (directory/'stdout.jsonl').write_text('synthetic model evidence')
+        with self.assertRaisesRegex(capacity.AdmissionError,'not_bound_prelaunch_refusal'):archive(self.issue.identifier)
+        (directory/'stdout.jsonl').unlink()
+        live=SimpleNamespace(pid=pid,poll=lambda:None)
+        self.current._qualification_children[str(directory)]=live
+        with self.assertRaisesRegex(capacity.AdmissionError,'wrapper_not_reaped'):archive(self.issue.identifier)
+        live.poll=lambda:0;live.wait=Mock()
+        with patch.object(capacity.Pool,'finish',side_effect=AssertionError('already terminal; no finish')), \
+             patch.object(capacity.Pool,'admit',side_effect=AssertionError('normal poll owns new admission')):
+            archived=archive(self.issue.identifier)
+        self.assertIs(archived['record'],self.record)
+        self.assertEqual(archived['record']['qualification_result'],original_ref)
+        self.assertNotIn(self.issue.identifier,self.current.state['intake'])
+        self.assertEqual((directory/'result.json').read_bytes(),raw)
         self.assertEqual(capacity.Pool(self.policy['symphony']['pool_path'],self.policy).status()[0]['status'],'failed')
 
     def test_root_protocol_refusal_releases_exact_binding_then_archives_for_new_policy(self):
