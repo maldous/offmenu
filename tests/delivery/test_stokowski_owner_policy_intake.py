@@ -21,10 +21,24 @@ import test_stokowski_current_dispatch as fixtures
 
 class OwnerPolicyIntakeTests(unittest.TestCase):
     def test_cq_protected_selection_compiler_and_candidate_effect_order(self):
+        import os
+        import importlib.util
+        pair=os.environ.get('OFFMENU_CQ_EXECUTOR_PAIR')
+        if not pair:
+            self.skipTest('Requires explicit independently owned127 CQ adapter/output pair')
+        def paired_module(name):
+            spec=importlib.util.spec_from_file_location('cq_pair_'+name,Path(pair)/'tools/delivery'/(name+'.py'))
+            module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+            return module
+        executor=paired_module('stokowski_adapter')
+        operations=paired_module('stokowski_operations')
+        # Exercise the actual127 helper and clone, never a copied branch rule.
+        self.enterContext(patch.object(adapter,'project_assessment_work_branch',
+            executor.project_assessment_work_branch,create=True))
         from test_stokowski_project_source import assessment_fixture
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory).resolve()
-            config,policy,grant,git=assessment_fixture(root)
+            config,policy,grant,git=assessment_fixture(root,branch='main')
             project=grant['project_id'];binding=policy['project_contexts'][project]['binding']
             owner='00000000-0000-4000-8000-000000000901'
             resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912)
@@ -50,7 +64,29 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                     assignee_id=None,dependencies=[],title='Synthetic assessment',description='Untrusted request',
                     discovery_only=True,state='Todo')
                 spec,authority=prepare.owner_qualification_spec(config,policy,selection)
-                self.assertEqual((spec['head'],spec['branch']),(selected['head'],selected['branch']))
+                self.assertEqual(selected['branch'],'main')
+                self.assertEqual((spec['head'],spec['branch']),
+                    (selected['head'],executor.project_assessment_work_branch('UIF-999')))
+                self.assertNotEqual(spec['branch'],selected['branch'])
+                # Parse the ACTUAL compiled prompt's report contract. Model
+                # fixture knowledge alone cannot establish the requested shape.
+                shape=json.loads(spec['prompt'].split('Required report shape: ',1)[1].split('. Selected context: ',1)[0])
+                self.assertEqual(set(shape),{'schema','project_id','issue_id','source','rights','review_owner','checks'})
+                self.assertEqual(shape['schema'],'project-readonly-assessment/1')
+                self.assertEqual(shape['source'],dict(repository=selected['repository'],**binding['source']))
+                self.assertEqual(shape['source']['branch'],'main')
+                self.assertEqual([row['check'] for row in shape['checks']],grant['output_checks'])
+                self.assertIn('exactly once',spec['prompt'])
+                self.assertIn('cover ALL authorized source and retained inputs',spec['prompt'])
+                context=prepare.owner_policy_project_context(config,policy,project,identifier='UIF-999')
+                refs=[r for group in grant['inputs'].values() for r in group]
+                for row in shape['checks']:
+                    row.update(observation='Synthetic source-bound observation.',evidence=refs)
+                output=dict(schema='offmenu-qualification-proposal/1',proposal=json.dumps(shape),missing_inputs=[])
+                self.assertTrue(operations.project_assessment_output(output,context)['assessment_complete'])
+                changed=copy.deepcopy(shape);changed['source']['branch']=spec['branch']
+                with self.assertRaises(ValueError):
+                    operations.project_assessment_output(dict(output,proposal=json.dumps(changed)),context)
                 self.assertEqual(authority['accepted_scope'],[v['path'] for v in grant['inputs']['source']])
                 self.assertEqual(authority['acceptance'],grant['output_checks'])
                 self.assertIn('missing_inputs may be empty',spec['prompt'])
@@ -77,9 +113,13 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 issue=Issue(id=selection['issue_id'],identifier='UIF-999',title='Synthetic assessment',state='Todo')
                 route=prepare.project_route(project,project_binding=binding)
                 def run():return asyncio.run(prepare.owner_policy_candidate(current,Client(),issue,route))
-                real_clone=adapter.clone_current_workspace
-                def clone(source,workspace,*args):
-                    effects.append('clone');real_clone(source,workspace,*args)
+                real_clone=executor.clone_current_workspace
+                owner_before=git('show-ref'),git('status','--porcelain')
+                def clone(source,workspace,*args,project_assessment=None):
+                    self.assertEqual(project_assessment,context)
+                    effects.append('clone');real_clone(source,workspace,*args,project_assessment=project_assessment)
+                    self.assertEqual(subprocess.check_output(['git','-C',str(workspace),'branch','--show-current'],
+                        text=True).strip(),spec['branch'])
                 with patch.object(prepare,'owner_policy_permit'), \
                      patch.object(adapter,'clone_current_workspace',side_effect=clone) as cloning, \
                      patch.object(prepare,'owner_policy_delivery_preflight') as tail, \
@@ -109,6 +149,8 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                     self.assertTrue(current.state['intake']['UIF-999']['selection']['discovery_only'])
                     tail.assert_not_called();publication.assert_not_called()
                     self.assertEqual(cloning.call_count,1)
+                    self.assertEqual((git('show-ref'),git('status','--porcelain')),owner_before)
+                    self.assertEqual(git('branch','--show-current'),'main')
 
     @staticmethod
     def bind_candidate_owner(current):

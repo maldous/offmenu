@@ -15,14 +15,14 @@ import stokowski_source as source
 from symphony_capacity import AdmissionError
 
 
-def assessment_fixture(root):
+def assessment_fixture(root, *, branch='feature/assessment-fixture'):
     """Synthetic CQ repo and protected documents; never real CQ bodies/rights."""
     repository=root/'cq';repository.mkdir()
     def git(*args):
         return subprocess.check_output(['git','-C',str(repository),'-c','user.name=Fixture',
             '-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false',*args],
             text=True,stderr=subprocess.PIPE).strip()
-    git('init','-b','feature/assessment-fixture')
+    git('init','-b',branch)
     repository.chmod(0o700);(repository/'.git').chmod(0o700)
     pins=[]
     for name,body in {'.github/workflows/sonar.yml':'# synthetic scanner\n',
@@ -37,7 +37,7 @@ def assessment_fixture(root):
         project_slug='656f1967b41c',team_id='53f584e7-70a1-4b1e-b982-b815210e47d4',
         repository='maldous/CircularQuay',issue_prefix='UIF',role='assessment',
         source=dict(head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'),
-            branch='feature/assessment-fixture'))
+            branch=branch))
     git('remote','add','origin','git@github.com:maldous/CircularQuay.git')
     retained=[]
     for name in ('warning.txt','primary-analyzer-doc.txt'):
