@@ -1061,10 +1061,22 @@ class CurrentWork:
         protocol = dict(exclusive_start_before_any_model=True, no_marker_deletion_path=True,
             original_artifact_custody_continuous=True, original_process_tree_gone=True,
             faithful_startup_only_reproduction='ModuleNotFoundError: offmenu.delivery')
+        terminal = proof.get('terminal')
+        known_exit = terminal == dict(origin='original-owned-supervisor',exit_code=1,
+            pid=expected['pid'],parent_pid=expected['parent_pid'])
+        # Reaped wrappers need not acquire an invented exit status. This second
+        # route additionally binds the actual immutable argv/import closure,
+        # not just a newly reproduced exception or an absent PID/receipt.
+        reaped_import_refusal = (terminal == dict(origin='original-owned-wrapper-exited-reaped',
+            exit_code=None,pid=expected['pid'],parent_pid=expected['parent_pid'])
+            and proof.get('deterministic_startup') == dict(
+                argv=[sys.executable,str(SOURCE/'tools/delivery/stokowski_adapter.py'),
+                    '--runtime',str(self.runtime),'--qualification-reference',record['reference']],
+                sanitized_environment=True,native_config_import_unconditional=True,
+                immutable_launch_closure_qualified=True))
         if (proof.get('schema') != 'offmenu-root-qualification-startup-refusal/1'
             or proof.get('original') != expected or proof.get('protocol') != protocol
-            or proof.get('terminal') != dict(origin='original-owned-supervisor',exit_code=1,
-                pid=expected['pid'],parent_pid=expected['parent_pid'])
+            or not (known_exit or reaped_import_refusal)
             or proof.get('launch_source') != dict(head='9e74240154d5b8aad4e15169c36ba7b5016a11bd',
                 adapter_sha256='e47ad336017fbc9a4b66cdfef24929f54f62ef6b3b308eedc2a1685bc1ac7142')
             or not re.fullmatch('[0-9a-f]{64}',str(proof.get('launch_config_sha256','')))
@@ -1078,7 +1090,8 @@ class CurrentWork:
             raise AdmissionError('qualification_refusal_model_or_result_evidence')
         children = getattr(self,'_qualification_children',{})
         child = children.get(str(directory))
-        if child is not None and (child.pid != expected['pid'] or child.poll() != 1):
+        if child is not None and (child.pid != expected['pid']
+            or child.poll() in (None,0) or known_exit and child.poll() != 1):
             raise AdmissionError('qualification_refusal_owned_terminal_conflict')
         if archive_for_fresh_policy and (not isinstance(self.config.get('owner_intake_policy'),dict)
             or self.config['owner_intake_policy'].get('sha256') == record['owner_policy'].get('sha256')):

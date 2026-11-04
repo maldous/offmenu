@@ -72,6 +72,18 @@ class QualificationAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(capacity.AdmissionError,'model_or_result_evidence'):apply(proof)
         marker.unlink()
         self.assertEqual(pool.status()[0]['status'],'running')
+        reaped=copy.deepcopy(proof)
+        reaped['terminal'].update(origin='original-owned-wrapper-exited-reaped',exit_code=None)
+        with self.assertRaisesRegex(capacity.AdmissionError,'positive_protocol_proof'):apply(reaped)
+        reaped['deterministic_startup']=dict(argv=[sys.executable,str(adapter.SOURCE/'tools/delivery/stokowski_adapter.py'),
+            '--runtime',str(self.runtime),'--qualification-reference',self.reference],
+            sanitized_environment=True,native_config_import_unconditional=True,immutable_launch_closure_qualified=True)
+        # New owner has no old in-memory handle; truthful unknown exit code plus
+        # qualified original argv/closure/source/barrier/custody proof suffices.
+        self.current._qualification_children.pop(str(directory))
+        wrong=copy.deepcopy(reaped);wrong['deterministic_startup']['argv'][-1]='different-reference'
+        with self.assertRaisesRegex(capacity.AdmissionError,'positive_protocol_proof'):apply(wrong)
+        proof=reaped
         with self.assertRaisesRegex(capacity.AdmissionError,'fresh_policy_required'):apply(proof,True)
         self.assertEqual(pool.status()[0]['status'],'running')
         receipt=apply(proof)
