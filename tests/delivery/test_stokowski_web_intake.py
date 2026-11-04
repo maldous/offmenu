@@ -111,6 +111,109 @@ class WebRoleIntakeTests(unittest.TestCase):
         self.assertEqual(second['role_sha256'],result['role_sha256'])
         self.assertEqual(second['javascript_profile']['issue_id'],new_id)
 
+    def test_reviewed_controller_origin_reopens_original_proof_under_current_grant(self):
+        import asyncio
+        import hashlib
+        import sqlite3
+        import tempfile
+        import time
+        from pathlib import Path
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import stokowski_prepare as prepare
+        import stokowski_adapter as adapter
+        import stokowski_operations as operations
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory).resolve();runtime=root/'owner';runtime.mkdir()
+            config=dict(owner='fixture',source_head='d'*40,runtime_root=str(root),source_sha256={
+                'tools/delivery/stokowski_web_intake.py':adapter.file_sha(Path(web.__file__)),
+                'tools/delivery/stokowski_worker.py':'a'*64,
+                'tools/delivery/stokowski_operations.py':adapter.file_sha(Path(operations.__file__))})
+            ceiling=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912)
+            old=dict(schema='offmenu-owner-policy-intake/1',owner='fixture',source_head='d'*40,
+                source_branch='feature/original-control',coordinator_runtime=str(runtime),expires_at=time.time()+300,
+                installation={},contracts={},resource_ceiling=ceiling,web_intake=self.policy,project_source={},
+                provider_requirements=dict(requested_model=adapter.MODEL,requested_effort='medium',route='codex-chatgpt',
+                    session_ceiling=8,max_age_seconds=300,checked_at_max_future_skew_seconds=5),
+                workclass=dict(assignee_id='00000000-0000-4000-8000-000000000901',project_ids=[self.project],
+                    allowed_files=sorted(prepare.OWNER_CODE_FILES),max_files=4,resources=self.resources,timeout_seconds=60,
+                    acceptance=prepare.OWNER_CODE_ACCEPTANCE,selection_label='',discovery=dict(states=['Todo'],
+                        assignee_ids=[],allow_unassigned=True,read_files=['docs/development/project-aware-intake.md'])))
+            def write(path,value):
+                path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(prepare._publication_bytes(value))
+                return dict(path=str(path),sha256=adapter.file_sha(path))
+            old_ref=write(root/'old-policy.json',old);config['owner_intake_policy']=old_ref
+            selection=dict(self.selection,title='Synthetic unit',description='',web_intake_sha256=digest(self.policy),
+                source_outcome=dict(full_issue_contract=False,team_id=self.team,done_state_id=None,
+                    description_sha256=hashlib.sha256(b'').hexdigest()))
+            real_git=prepare.subprocess.check_output
+            def git(arguments,**kwargs):
+                if 'merge-base' in arguments:return b''  # Explicit reviewed-ancestry seam only.
+                return real_git(arguments,**kwargs)
+            with patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()), \
+                 patch.object(prepare,'owner_policy_task_source',return_value=self.source), \
+                 patch.object(prepare.subprocess,'check_output',side_effect=git), \
+                 patch.object(operations,'bound_javascript_profile',side_effect=lambda value,*a,**k:value):
+                spec,authority=prepare.owner_qualification_spec(config,old,selection)
+                key=prepare._owner_web_key(config,old);reference='owner-policy:'+old_ref['sha256']+':UIF-150:web:'+key
+                lease='qualification-'+digest(dict(runtime=str(runtime),reference=reference))[:48]
+                binding=dict(branch=spec['branch'],head=spec['head'],owner='fixture',write_roots=[spec['output']],
+                    resources=spec['resources'],task_sha256=digest(spec))
+                output=dict(schema='offmenu-qualification-proposal/1',missing_inputs=[],proposal=json.dumps(self.plan))
+                workspace=Path(spec['workspace']);qdir=prepare.qualification_directory(workspace)
+                spec_ref=write(Path(authority['qualification']['path']),spec)
+                write(Path(spec_ref['path']).parent/'qualification-authority.json',authority)
+                write(workspace/spec['output'],output)
+                write(qdir/'intent.json',dict(lease=lease,binding=binding))
+                write(qdir/'result.json',dict(self.proof['result'],lease=lease,proposal=output,
+                    requested_model=adapter.MODEL,requested_effort='medium',provider_route='codex-chatgpt',
+                    output_sha256=adapter.file_sha(workspace/spec['output'])))
+                record=dict(issue_id=self.issue,reference=reference,owner_policy=old_ref,selection=selection,
+                    authority=authority,qualification_intent=dict(spec=spec_ref))
+                state=dict(intake={'UIF-150':dict(web_qualifications={key:record})})
+                write(runtime/'current-owner.json',state)
+                pool=root/'pool';pool.mkdir();write(runtime/'capacity-policy.json',{'symphony':{'pool_path':str(pool)}})
+                database=pool/'state.sqlite'
+                with sqlite3.connect(database) as db:
+                    db.execute('CREATE TABLE leases(id TEXT,binding TEXT,fingerprint TEXT,status TEXT,outcome TEXT)')
+                    db.execute('INSERT INTO leases VALUES(?,?,?,?,?)',(lease,json.dumps(binding),digest(binding),'finished','succeeded'))
+                before={str(p):p.read_bytes() for p in root.rglob('*.json')}
+                current=copy.deepcopy(old);current['source_head']='e'*40
+                other=next(p for p in prepare.PROJECT_ROUTES if p!=self.project)
+                current['workclass']['project_ids'].append(other)
+                current['web_intake']['roles']['unrelated']=dict(copy.deepcopy(self.role),project_id=other)
+                now=dict(config,source_head='e'*40,owner_intake_policy=write(root/'current-policy.json',current))
+                details=prepare.owner_policy_web_intake(now,'UIF-150')
+                self.assertEqual(details['contract']['scope'],self.files)
+                self.assertEqual(details['qualification_refs']['spec'],spec_ref)
+                self.assertEqual(details['qualification_refs']['origin_policy'],old_ref)
+                self.assertEqual(prepare.owner_policy_qualification_record(now,reference),record)
+                self.assertEqual(prepare.owner_policy_authority(now,reference)[1],authority)
+                actor=SimpleNamespace(config=now,state=state,save=Mock())
+                issue=SimpleNamespace(identifier='UIF-150',id=self.issue)
+                remote=dict(project={'id':self.project},team={'id':self.team},assignee=None,title='Synthetic unit',
+                    description='',state={'name':'Todo'})
+                resumed=asyncio.run(prepare._owner_web_candidate(actor,issue,remote,current,[]))
+                self.assertEqual(resumed,details['contract']);actor.save.assert_not_called()
+                for name,raw in before.items():self.assertEqual(Path(name).read_bytes(),raw)
+                for change in ('role','resources','provider'):
+                    bad=copy.deepcopy(current)
+                    if change=='role':bad['web_intake']['roles']['web-example']['allowed_files']=sorted(self.files+['apps/web/src/foreign.js'])
+                    if change=='resources':bad['workclass']['resources']=dict(self.resources,cpu_millis=500)
+                    if change=='provider':bad['provider_requirements']['session_ceiling']=7
+                    bad_config=dict(now,owner_intake_policy=write(root/'changed-policy.json',bad))
+                    with self.subTest(change=change),self.assertRaises(adapter.AdmissionError):
+                        prepare.owner_policy_web_intake(bad_config,'UIF-150')
+                changed_source=copy.deepcopy(self.source)
+                changed_source['tree']='0'*40;changed_source['accepted']['tree']='0'*40
+                with patch.object(prepare,'owner_policy_task_source',side_effect=lambda cfg,*a,**k:
+                        changed_source if cfg['source_head']=='e'*40 else self.source):
+                    with self.assertRaisesRegex(adapter.AdmissionError,'origin_task_source'):
+                        prepare.owner_policy_web_intake(now,'UIF-150')
+                with sqlite3.connect(database) as db:db.execute("UPDATE leases SET status='uncertain'")
+                with self.assertRaisesRegex(adapter.AdmissionError,'qualification_receipt'):
+                    prepare.owner_policy_web_intake(now,'UIF-150')
+
     def test_issue_role_text_or_name_does_not_supply_authority(self):
         for plan in [dict(self.plan,role='web-example'),dict(self.plan,scope=['apps/web/src/foreign.js']),
                      dict(self.plan,test_paths=['tests/web/foreign.test.mjs']),dict(self.plan,argv=['/bin/node','-e','foreign'])]:

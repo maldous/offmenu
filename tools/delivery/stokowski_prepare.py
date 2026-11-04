@@ -910,6 +910,68 @@ def _owner_policy_contract_alignment(config, identifier, source, details, policy
     details['contract']['source_outcome']['contract_alignment']=alignment['binding']
 
 
+def _owner_web_origin(config, policy, record):
+    """Original producer view only; current controller custody is never relabelled.
+
+    Like finite-controller input recovery, reopen the protected original policy
+    and compare the grant actually consumed today. No actor/admission is made.
+    """
+    if record.get('owner_policy')==config['owner_intake_policy']:
+        return config,policy
+    from stokowski_adapter import protected_owner_bytes
+    reference=record.get('owner_policy')
+    if not isinstance(reference,dict) or set(reference)!={'path','sha256'}:
+        raise AdmissionError('owner_policy_web_origin_policy')
+    raw=protected_owner_bytes(Path(reference['path']))
+    if hashlib.sha256(raw).hexdigest()!=reference['sha256']:
+        raise AdmissionError('owner_policy_web_origin_policy')
+    head=json.loads(raw).get('source_head')
+    if not isinstance(head,str) or not re.fullmatch('[0-9a-f]{40}',head):
+        raise AdmissionError('owner_policy_web_origin_source')
+    origin_config=dict(config,source_head=head,owner_intake_policy=reference)
+    origin=owner_intake_policy(origin_config)
+    selection=record['selection'];w=policy.get('workclass',{});old=origin.get('workclass',{})
+    owner_class=w.get('coding') or w.get('discovery')
+    assignee=selection.get('assignee_id')
+    eligible=((assignee in owner_class['assignee_ids'] or assignee is None and owner_class['allow_unassigned'])
+        if owner_class else assignee==w.get('assignee_id'))
+    from symphony_capacity import digest
+    if (origin['owner']!=policy['owner'] or origin['coordinator_runtime']!=policy['coordinator_runtime']
+        or not eligible or selection.get('state') not in ('Todo','In Progress')
+        or owner_class is not None and selection.get('state') not in owner_class.get('states',[])
+        or selection.get('project_id') not in w.get('project_ids',[])
+        or any(w.get(k)!=old.get(k) for k in ('resources','timeout_seconds'))
+        or origin['provider_requirements']!=policy['provider_requirements']
+        or selection.get('web_intake_sha256')!=digest(origin.get('web_intake'))
+        or record.get('reference')!='owner-policy:'+reference['sha256']+':'+selection['identifier']+
+            ':web:'+_owner_web_key(origin_config,origin)):
+        raise AdmissionError('owner_policy_web_origin_authority')
+    try:
+        subprocess.check_output(['git','-c','safe.directory='+str(SOURCE),'-C',str(SOURCE),
+            'merge-base','--is-ancestor',head,config['source_head']],stderr=subprocess.PIPE,timeout=10)
+    except (OSError,subprocess.SubprocessError) as error:
+        raise AdmissionError('owner_policy_web_origin_source') from error
+    return origin_config,origin
+
+
+def _owner_web_record(config, policy, original):
+    generations=original.get('web_qualifications',{})
+    key=_owner_web_key(config,policy)
+    if key in generations:
+        record=generations[key]
+        if record.get('owner_policy')!=config['owner_intake_policy']:
+            raise AdmissionError('owner_policy_web_generation_binding')
+        return record,config,policy
+    if not generations:return None,config,policy
+    if len(generations)!=1:
+        raise AdmissionError('owner_policy_web_origin_ambiguous')
+    old_key,record=next(iter(generations.items()))
+    origin_config,origin=_owner_web_origin(config,policy,record)
+    if old_key!=_owner_web_key(origin_config,origin):
+        raise AdmissionError('owner_policy_web_generation_binding')
+    return record,origin_config,origin
+
+
 def owner_policy_web_intake(config, identifier, *, candidate_root=None, require_admission=False):
     """Read real qualification/acquisition before pure role derivation; no effects."""
     policy=owner_intake_policy(config)
@@ -918,16 +980,14 @@ def owner_policy_web_intake(config, identifier, *, candidate_root=None, require_
     web=_owner_web_module(config)
     state=json.loads((Path(policy['coordinator_runtime'])/'current-owner.json').read_bytes())
     original=state.get('intake',{}).get(identifier,{})
-    record=original.get('web_qualifications',{}).get(_owner_web_key(config,policy))
+    record,origin_config,origin_policy=_owner_web_record(config,policy,original)
     if record is None:
         # A retained web generation cannot fall through to another contract
         # reader after policy drift. Discovery itself remains non-coding.
         if original.get('web_qualifications'):
             raise AdmissionError('owner_policy_web_generation_binding')
         return None
-    if record.get('owner_policy')!=config['owner_intake_policy']:
-        raise AdmissionError('owner_policy_web_generation_binding')
-    proof,refs=_owner_qualification_proof(config,policy,record)
+    proof,refs=_owner_qualification_proof(origin_config,origin_policy,record)
     authority_path=Path(proof['authority']['qualification']['path']).parent/'qualification-authority.json'
     root=Path(config['runtime_root'])
     if (authority_path!=authority_path.resolve() or not authority_path.is_relative_to(root)
@@ -935,10 +995,17 @@ def owner_policy_web_intake(config, identifier, *, candidate_root=None, require_
         raise AdmissionError('owner_policy_web_authority_custody')
     refs['authority']=dict(path=str(authority_path),sha256=file_sha(authority_path))
     source=owner_policy_task_source(config,identifier,record['selection']['project_id'])
+    if origin_config is not config and source!=owner_policy_task_source(origin_config,identifier,record['selection']['project_id']):
+        raise AdmissionError('owner_policy_web_origin_task_source')
     import stokowski_operations as operations
     try:
         plan=web.proposal_record(proof['output']['proposal'])
         details=web.derive_contract(policy['web_intake'],identifier,record['selection'],source,plan,proof)
+        if origin_config is not config:
+            original_details=web.derive_contract(origin_policy['web_intake'],identifier,record['selection'],source,plan,proof)
+            if details['role']!=original_details['role'] or details['role_sha256']!=original_details['role_sha256']:
+                raise AdmissionError('owner_policy_web_origin_role')
+            refs['origin_policy']=dict(record['owner_policy'])
         module='tools/delivery/stokowski_operations.py'
         if (Path(operations.__file__).resolve()!=SOURCE/module
             or config['source_sha256'].get(module)!=file_sha(SOURCE/module)
@@ -1000,6 +1067,14 @@ async def _owner_web_candidate(current, issue, remote, policy, dependencies):
     original=current.state.get('intake',{}).get(issue.identifier,{})
     key=_owner_web_key(current.config,policy)
     record=original.get('web_qualifications',{}).get(key)
+    if record is None and original.get('web_qualifications'):
+        retained,_,_=_owner_web_record(current.config,policy,original)
+        if ({k:v for k,v in retained['selection'].items() if k!='web_intake_sha256'}!=
+            {k:v for k,v in selection.items() if k!='web_intake_sha256'}):
+            raise AdmissionError('owner_policy_web_qualification_input_drift')
+        # The real original proof/current grant reader decides continuation.
+        # Never rewrite a retained authority or create a new qualification.
+        return owner_policy_web_intake(current.config,issue.identifier)['contract']
     if record is None:
         # Only proven original terminal discovery permits a different contract
         # generation. Original unknowns, denied/weak observations and coding stay held.
@@ -1058,8 +1133,10 @@ def owner_policy_qualification_record(config, reference, *, state=None):
         records.append(original)
         records.extend(original.get('web_qualifications',{}).values())
     matches=[r for r in records if r.get('reference')==reference]
-    if len(matches)!=1 or matches[0].get('owner_policy')!=config['owner_intake_policy']:
+    if len(matches)!=1:
         raise AdmissionError('owner_policy_qualification_identity')
+    if matches[0].get('owner_policy')!=config['owner_intake_policy']:
+        _owner_web_origin(config,policy,matches[0])
     return matches[0]
 
 
@@ -1067,7 +1144,8 @@ def owner_policy_authority(config, reference):
     """Let the existing read-only child reopen only its owner-pinned request."""
     policy=owner_intake_policy(config)
     record=owner_policy_qualification_record(config,reference)
-    spec,authority=owner_qualification_spec(config,policy,record['selection'])
+    origin_config,origin_policy=_owner_web_origin(config,policy,record)
+    spec,authority=owner_qualification_spec(origin_config,origin_policy,record['selection'])
     if record.get('authority')!=authority:
         raise AdmissionError('owner_policy_qualification_drift')
     return dict(resources=spec['resources'],timeout_seconds=policy['workclass']['timeout_seconds']),authority
