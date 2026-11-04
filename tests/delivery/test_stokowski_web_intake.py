@@ -217,24 +217,39 @@ class WebRoleIntakeTests(unittest.TestCase):
             self.proof['pool']['fingerprint']=digest(binding)
             self.proof['output']['proposal']=json.dumps(self.plan)
             derived=self.derive();contract=derived['contract'];value=derived['javascript_profile']
+            native_root=root/'runtime';native_root.mkdir()
+            admission_path=native_root/'current-admission.json'
+            admission_path.write_text(json.dumps({'synthetic':'original coding admission'}))
+            proof_path=native_root/'qualification.json';proof_path.write_text(json.dumps(self.proof))
+            details=dict(derived,qualification_refs=[dict(path=str(proof_path),sha256=adapter.file_sha(proof_path))],
+                admission=dict(path=str(admission_path),sha256=adapter.file_sha(admission_path)))
             current=adapter.CurrentWork.__new__(adapter.CurrentWork)
+            current.root=root
             control=Path(web.__file__).resolve().parents[2]
             current.config=dict(owner='fixture',source_sha256={'tools/delivery/stokowski_web_intake.py':adapter.file_sha(Path(web.__file__))})
             current.guard=Mock()
             manifest=dict(base_revision=head,branch=self.source['branch'],project_id=self.project,
                 tasks={'UIF-150':dict(issue_id=self.issue,owner='fixture',allowed_paths=contract['scope'],
                     acceptance=contract['acceptance'],resources=contract['resources'])})
-            current.context=Mock(return_value=(root,manifest,None))
+            current.context=Mock(return_value=(native_root,manifest,None))
             policy=dict(contracts={},web_intake=self.policy)
             with patch.object(adapter,'SOURCE',control),patch.object(prepare,'owner_intake_policy',return_value=policy),\
                  patch.object(prepare,'owner_policy_contract',return_value=contract),\
                  patch.object(prepare,'owner_policy_coding_class',return_value=None),\
                  patch.object(prepare,'owner_policy_task_source',return_value=self.source),\
-                 patch.object(prepare,'owner_policy_javascript_profile',create=True,return_value=value) as accessor:
+                 patch.object(prepare,'owner_policy_web_intake',create=True,return_value=details) as accessor:
                 selected=current.postcoding_contract('UIF-150')[2]
                 self.assertEqual(selected['javascript_profile'],value)
                 self.assertEqual(selected['validation_targets'],self.role['test_paths'])
-                accessor.assert_called_once_with(current.config,'UIF-150')
+                accessor.assert_called_once_with(current.config,'UIF-150',require_admission=True)
+                original_admission=details['admission']
+                details['admission']=None
+                with self.assertRaisesRegex(adapter.AdmissionError,'postcoding_web_intake_reader_binding'):
+                    current.postcoding_contract('UIF-150')
+                details['admission']=dict(original_admission,sha256='0'*64)
+                with self.assertRaisesRegex(adapter.AdmissionError,'postcoding_web_intake_admission'):
+                    current.postcoding_contract('UIF-150')
+                details['admission']=original_admission
                 self.source['accepted']=None
                 with self.assertRaisesRegex(adapter.AdmissionError,'postcoding_web_intake_association'):
                     current.postcoding_contract('UIF-150')

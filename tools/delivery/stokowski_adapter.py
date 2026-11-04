@@ -3061,6 +3061,7 @@ class CurrentWork:
         # their original finished qualification. Neither is relabeled as the other.
         import stokowski_operations as operations
         js = None
+        web_admission = None
         if 'javascript_validation' in policy and issue in policy['javascript_validation']['contracts']:
             source = prepare.owner_policy_task_source(self.config,issue,contract['project_id'])
             try:
@@ -3068,11 +3069,18 @@ class CurrentWork:
             except operations.OperationError as error:
                 raise AdmissionError('postcoding_javascript_association') from error
         if js is None and 'web_intake' in policy and issue not in policy['contracts']:
-            accessor=getattr(prepare,'owner_policy_javascript_profile',None)
+            accessor=getattr(prepare,'owner_policy_web_intake',None)
             if accessor is None:
                 raise AdmissionError('postcoding_web_intake_reader_required')
-            value=accessor(self.config,issue)
-            if value is not None:
+            details=accessor(self.config,issue,require_admission=True)
+            if details is not None:
+                if (not isinstance(details,dict) or set(details) != {'contract','javascript_profile','role',
+                    'role_sha256','qualification_sha256','source_ref','qualification_refs','admission'}
+                    or details['contract'] != contract
+                    or not isinstance(details['admission'],dict) or set(details['admission']) != {'path','sha256'}):
+                    raise AdmissionError('postcoding_web_intake_reader_binding')
+                web_admission=details['admission']
+                value=details['javascript_profile']
                 source=prepare.owner_policy_task_source(self.config,issue,contract['project_id'])
                 import stokowski_web_intake as web
                 module='tools/delivery/stokowski_web_intake.py'
@@ -3081,6 +3089,8 @@ class CurrentWork:
                     raise AdmissionError('postcoding_web_intake_module_pin')
                 try:
                     web.product_source(source)
+                    if details['source_ref'] != source['ref']:
+                        raise web.WebIntakeHold('web_source_reference')
                     js=operations.bound_javascript_profile(value,contract,source,candidate_root=source['checkout'])
                 except (operations.OperationError,web.WebIntakeHold) as error:
                     raise AdmissionError('postcoding_web_intake_association') from error
@@ -3101,6 +3111,9 @@ class CurrentWork:
         if js:
             selection['javascript_profile'] = js
         runtime,manifest,_ = self.context(issue,review=True,observation=True)
+        if web_admission is not None and (web_admission['path'] != str(runtime/'current-admission.json')
+            or web_admission['sha256'] != file_sha(self.private(web_admission['path']))):
+            raise AdmissionError('postcoding_web_intake_admission')
         task = manifest['tasks'][issue]
         if ('stage' in task or contract['issue_id'] != task['issue_id']
             or contract['project_id'] != manifest['project_id'] or task['owner'] != self.config['owner']
