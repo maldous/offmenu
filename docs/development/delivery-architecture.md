@@ -14,6 +14,49 @@ recovery commands; [verification evidence](../../tools/delivery/validation.md)
 separates exercised behavior from configuration. Linear owns the current phase
 and evidence links. This guide owns maintained architecture, not a duplicate queue.
 
+## Enduring platform-owned delivery
+
+The current intent and acceptance live in the existing
+[UIF-120 parent](https://linear.app/maldous/issue/UIF-120/deliver-the-native-platform-harness-with-developmain-release-delivery).
+The harness continuously delivers both OffMenu and UIF work, including relevant
+legacy issues and genuinely warranted new work from agents, code/test findings,
+Stokowski, Windmill and authorized services. An initial queue drain is one cycle,
+not the lifetime of the service. New findings require provenance, deduplication,
+scope, rights and an acceptance contract before becoming executable work.
+
+Existing Foo/platform and provider capabilities own ordinary discovery, intake,
+planning, execution, validation, independent review, issue lifecycle, supported
+recovery and refill. Morgan, Gateway and the human-facing assistant retain
+accountability, authorized bootstrap/change control and exception handling;
+they are not permanent substitute schedulers, coders or service operators.
+Use the existing controller and provider interfaces rather than another queue,
+polling manager or orchestration bridge.
+
+Version and classify producer data, artifacts and retained operations against
+their actual consumers. Correct stale attributes at their authoritative layer,
+preserving originals and migration provenance. Repair demonstrated code defects;
+do not weaken a valid contract to admit a stale record. Material contract changes
+require an impact assessment, corresponding record/asset migration or update,
+and compatibility evidence for valid history and fresh work. A failed job remains
+failed when a separate, versioned derived artifact is useful; a derived discovery
+result does not become coding or publication authority.
+
+Supported automatic recovery uses bounded retry/backoff, idempotent reconciliation,
+per-job isolation and the existing refill path. Unknown effects and unsupported
+migrations retain their identities and expose an owner, evidence and next action
+while unrelated eligible work continues. Acceptance requires repeated
+platform-owned useful delivery, including subsequent justified work, with actual
+admission, implementation output, review/publication/outcome and refill evidence.
+Installation, a manual repair sequence or qualification-only output cannot prove
+that complete loop. Deployment status and remaining proof stay in UIF-120/UIF-130.
+
+The target capacity is 64 Foo-local workers with eight durable workers separate.
+Actual useful concurrency depends on eligible work and resource/provider admission;
+there is no requirement to occupy every slot or manufacture tasks. The established
+develop/main model remains: develop advances while an exact release candidate is
+frozen and exhaustively tested; only an accepted release is promoted and tagged on
+main. Existing production, CIX, source/data and credential boundaries still apply.
+
 ## State and evidence ownership
 
 | Owner | Authoritative state and required identity | Source and boundary |
