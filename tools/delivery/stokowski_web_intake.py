@@ -37,6 +37,15 @@ def paths(value, minimum=0, maximum=16):
             and all(p and not p.startswith('.') for p in name.split('/')) and len(name) <= 256, 'web_path')
 
 
+def _proposal_paths(value, minimum, maximum):
+    """Proposal order grants no rights; policy paths() remains canonical-strict."""
+    need(isinstance(value,list) and minimum <= len(value) <= maximum
+        and all(isinstance(v,str) for v in value) and len(set(value)) == len(value), 'web_paths')
+    ordered=sorted(value)
+    paths(ordered,minimum,maximum)
+    return ordered
+
+
 def proposal_record(raw):
     need(isinstance(raw,str) and len(raw.encode('utf-8')) <= 65536, 'web_proposal_bound')
     def unique(pairs):
@@ -128,6 +137,8 @@ def derive_contract(policy, identifier, selection, source, plan, qualification):
         and isinstance(selection.get('dependencies'),list), 'web_eligibility')
     for key in ('purpose','behavior'):
         need(isinstance(plan[key],str) and 0 < len(plan[key].strip()) <= 4096, 'web_plan_text')
+    ordered={key:_proposal_paths(plan[key],minimum,maximum)
+        for key,minimum,maximum in (('scope',1,4),('input_paths',0,6),('test_paths',1,4))}
     spec,intent,result,output,pool,authority=(qualification[k] for k in ('spec','intent','result','output','pool','authority'))
     binding=intent['binding'];lease=intent['lease']
     need(authority.get('schema') == 'offmenu-intake-authority/1'
@@ -151,6 +162,10 @@ def derive_contract(policy, identifier, selection, source, plan, qualification):
         and proposal_record(output['proposal']) == plan, 'web_qualification_binding')
     outcome=selection.get('source_outcome')
     need(isinstance(outcome,dict) and outcome.get('full_issue_contract') is False, 'web_source_only_outcome')
+    # The equality above binds the ORIGINAL raw proposal. Only this detached
+    # downstream view is canonicalized; retained output/proof hashes stay raw.
+    plan=copy.deepcopy(plan)
+    plan.update(ordered)
     team_id=outcome.get('team_id')
     name,role=select_role(policy,selection['project_id'],team_id,plan['scope'],
         plan['input_paths'],plan['test_paths'])

@@ -43,6 +43,55 @@ class WebRoleIntakeTests(unittest.TestCase):
         data.update(changes)
         return web.derive_contract(**data)
 
+    def test_actual_uif150_scope_order_canonicalizes_without_rewriting_bound_evidence(self):
+        # Exact unique scope/input/test path lists retained from the actual
+        # UIF-150 proposal. Authority/Pool/source are explicit synthetic seams;
+        # this exercises derivation, not admission or replay of that attempt.
+        scope=['apps/web/src/model.js','apps/web/src/recipe-review.js',
+            'tests/web/core.test.mjs','tests/web/collection.test.mjs']
+        inputs=['apps/web/server/state.mjs','apps/web/src/record-policy.js']
+        tests=['tests/web/collection.test.mjs','tests/web/core.test.mjs']
+        self.role.update(allowed_files=sorted(scope+inputs),test_paths=tests,tap_tests=23)
+        self.plan.update(scope=scope,input_paths=inputs,test_paths=tests)
+        self.proof['authority']['accepted_scope']=self.role['allowed_files']
+        self.proof['output']['proposal']=json.dumps(self.plan,separators=(',',':'))
+        self.proof['result']['proposal']=self.proof['output']
+        before=copy.deepcopy((self.policy,self.selection,self.source,self.plan,self.proof))
+        original=self.proof['output']['proposal']
+        result=self.derive()
+        self.assertEqual(result['contract']['scope'],sorted(scope))
+        self.assertEqual(result['contract']['input_paths'],inputs)
+        self.assertEqual(result['javascript_profile']['scope'],sorted(scope))
+        self.assertEqual(result['javascript_profile']['output_paths'],sorted(scope))
+        self.assertEqual(result['javascript_profile']['test_paths'],tests)
+        self.assertEqual(result['qualification_sha256'],digest(self.proof))
+        self.assertEqual(self.proof['output']['proposal'],original)
+        self.assertEqual(before,(self.policy,self.selection,self.source,self.plan,self.proof))
+        # Unordered UNIQUE proposal inputs/tests have the same meaning, while
+        # the protected role table continues to demand canonical path order.
+        plan=dict(self.plan,input_paths=list(reversed(inputs)),test_paths=list(reversed(tests)))
+        proof=copy.deepcopy(self.proof);proof['output']['proposal']=json.dumps(plan)
+        reordered=self.derive(plan=plan,qualification=proof)
+        self.assertEqual(reordered['javascript_profile'],result['javascript_profile'])
+        self.assertEqual(reordered['contract'],result['contract'])
+        self.assertNotEqual(reordered['qualification_sha256'],result['qualification_sha256'])
+        policy=copy.deepcopy(self.policy);policy['roles']['web-example']['allowed_files']=scope+inputs
+        with self.assertRaisesRegex(web.WebIntakeHold,'web_paths'):self.derive(policy=policy)
+        for key,value in [('scope',[scope[0],scope[0],*scope[2:]]),('scope',[scope[0],None]),
+                ('scope',[True]),('scope','apps/web/src/model.js'),
+                ('scope',[*scope[:3],'apps/web/src/foreign.js']),
+                ('scope',['apps/web/src/../foreign.js']),('input_paths',inputs+[inputs[0]]),
+                ('test_paths',tests+[tests[0]])]:
+            plan=dict(self.plan,**{key:value});proof=copy.deepcopy(self.proof)
+            proof['output']['proposal']=json.dumps(plan)
+            with self.subTest(key=key,value=value),self.assertRaises(web.WebIntakeHold):
+                self.derive(plan=plan,qualification=proof)
+        proof=copy.deepcopy(self.proof);proof['pool']['fingerprint']='0'*64
+        with self.assertRaisesRegex(web.WebIntakeHold,'web_qualification_binding'):self.derive(qualification=proof)
+        proof=copy.deepcopy(self.proof)
+        proof['output']['proposal']=json.dumps(dict(self.plan,scope=sorted(scope)))
+        with self.assertRaisesRegex(web.WebIntakeHold,'web_qualification_binding'):self.derive(qualification=proof)
+
     def test_qualified_product_role_derives_contract_and_profile_without_issue_root_grant(self):
         before=copy.deepcopy((self.policy,self.selection,self.source,self.plan,self.proof))
         result=self.derive()
