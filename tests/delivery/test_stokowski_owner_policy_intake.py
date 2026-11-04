@@ -60,6 +60,59 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         current.config_sha=adapter.file_sha(current.config_path)
         return template,view
 
+    def test_material_contract_authority_and_current_context_readers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);repo=root/'accepted';repo.mkdir()
+            def git(*args):
+                return subprocess.check_output(['git','-C',str(repo),*args],text=True,stderr=subprocess.PIPE).strip()
+            git('init','-b','develop')
+            pins=[]
+            for index in range(18):
+                name='apps/web/src/context-'+str(index)+'.js'
+                path=repo/name;path.parent.mkdir(parents=True,exist_ok=True)
+                # Git bytes are data. This must never execute as application code.
+                path.write_text('throw new Error("must never execute source context");\n')
+                pins.append(dict(path=name,sha256=adapter.file_sha(path),bytes=path.stat().st_size))
+            git('add','.');git('-c','user.name=Synthetic','-c','user.email=fixture@example.invalid',
+                '-c','commit.gpgsign=false','commit','-qm','Synthetic accepted context')
+            source=dict(checkout=str(repo),head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'))
+            records={'contract':dict(sourcePins=pins),'review':{'synthetic':'reviewed metadata'},
+                'input_binding':{'synthetic':'input metadata'}}
+            descriptor=dict(version=1,kind='optional-ingredient-metadata-v1')
+            for name,value in records.items():
+                path=root/(name+'.json');path.write_text(json.dumps(value))
+                descriptor[name]=dict(path=str(path),sha256=adapter.file_sha(path))
+            actual,context=prepare._owner_contract_impact_inputs(descriptor,source)
+            self.assertEqual(actual,records)
+            self.assertEqual(context,{p['path']:{k:p[k] for k in ('sha256','bytes')} for p in pins})
+            # Current context is measured independently of provenance pins.
+            stale=copy.deepcopy(records['contract']);stale['sourcePins'][0]['sha256']='0'*64
+            path=Path(descriptor['contract']['path']);path.write_text(json.dumps(stale))
+            descriptor['contract']['sha256']=adapter.file_sha(path)
+            self.assertNotEqual(prepare._owner_contract_impact_inputs(descriptor,source)[1][pins[0]['path']]['sha256'],'0'*64)
+            path.write_text('{}')
+            with self.assertRaisesRegex(AdmissionError,'authority_pin'):
+                prepare._owner_contract_impact_inputs(descriptor,source)
+            path.write_text('{"sourcePins":[],"sourcePins":[]}')
+            descriptor['contract']['sha256']=adapter.file_sha(path)
+            with self.assertRaisesRegex(AdmissionError,'duplicate_key'):
+                prepare._owner_contract_impact_inputs(descriptor,source)
+            path.write_text('x'*262145);descriptor['contract']['sha256']=adapter.file_sha(path)
+            with self.assertRaisesRegex(AdmissionError,'authority_bound'):
+                prepare._owner_contract_impact_inputs(descriptor,source)
+            path.write_text(json.dumps(records['contract']));descriptor['contract']['sha256']=adapter.file_sha(path)
+            bad=dict(source,tree='0'*40)
+            with self.assertRaisesRegex(AdmissionError,'source_tree'):
+                prepare._owner_contract_impact_inputs(descriptor,bad)
+        names=['tools/delivery/'+n+'.py' for n in ('contract_impact','native_harness_adoption','native_harness_contract',
+            'protected_owner_install','protected_publisher_install')]+['contracts/schemas/delivery-handoff-v1.schema.json']
+        config=dict(source_sha256={n:adapter.file_sha(prepare.SOURCE/n) for n in names})
+        self.assertTrue(callable(prepare._owner_contract_impact_runtime(config).require_contract_alignment))
+        bad=copy.deepcopy(config);bad['source_sha256'][names[0]]='0'*64
+        with patch('importlib.import_module',side_effect=AssertionError('unqualified import')):
+            with self.assertRaisesRegex(AdmissionError,'runtime_pin'):
+                prepare._owner_contract_impact_runtime(bad)
+
     def test_web_role_candidates_real_qualification_admission_and_next_child(self):
         try:
             import stokowski_web_intake as web

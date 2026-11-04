@@ -697,6 +697,8 @@ def owner_policy_task_contract(config, identifier):
     profile=web['javascript_profile'] if web is not None else owner_policy_javascript_profile(config,policy,identifier,contract,source)
     if profile is not None:
         result.update(validation_profile='delivery-javascript-focused',javascript_profile=profile)
+    if 'contract_alignment' in contract.get('source_outcome',{}):
+        result['source_outcome']=contract['source_outcome']
     return result
 
 
@@ -761,6 +763,99 @@ def _owner_web_qualification_spec(config, policy, selection):
         dependencies=[dict(id=v,state='Done') for v in selection['dependencies']],decision='qualification-only',handoff=None,
         qualification=dict(path=str(base/'qualification-spec.json'),sha256=hashlib.sha256(_publication_bytes(spec)).hexdigest()))
     return spec,authority
+
+
+def _owner_contract_impact_runtime(config):
+    """Pin the actual imported control dependency closure before importing it."""
+    from importlib import import_module
+    names=('contract_impact','native_harness_adoption','native_harness_contract',
+        'protected_owner_install','protected_publisher_install')
+    paths=['tools/delivery/'+name+'.py' for name in names]
+    paths.append('contracts/schemas/delivery-handoff-v1.schema.json')
+    for name in paths:
+        path=SOURCE/name
+        if (path!=path.resolve() or not path.is_file()
+            or config['source_sha256'].get(name)!=file_sha(path)):
+            raise AdmissionError('owner_policy_contract_impact_runtime_pin')
+    try:
+        modules={name:import_module(name) for name in names}
+    except ImportError as error:
+        raise AdmissionError('owner_policy_contract_impact_runtime_dependency') from error
+    if any(Path(module.__file__).resolve()!=SOURCE/('tools/delivery/'+name+'.py')
+           for name,module in modules.items()):
+        raise AdmissionError('owner_policy_contract_impact_runtime_location')
+    if Path(modules['native_harness_contract']._SCHEMA_PATH)!=SOURCE/paths[-1]:
+        raise AdmissionError('owner_policy_contract_impact_schema_location')
+    return modules['contract_impact']
+
+
+def _owner_contract_impact_inputs(descriptor, source):
+    """Read trusted metadata and measure current accepted Git context as data."""
+    import stat
+    if (type(descriptor) is not dict or set(descriptor)!={'version','kind','contract','review','input_binding'}
+        or type(descriptor['version']) is not int or descriptor['version']!=1
+        or descriptor['kind']!='optional-ingredient-metadata-v1'):
+        raise AdmissionError('owner_policy_contract_impact_descriptor')
+    records={}
+    def unique(pairs):
+        value={}
+        for key,item in pairs:
+            if key in value: raise AdmissionError('owner_policy_contract_impact_duplicate_key')
+            value[key]=item
+        return value
+    for name in ('contract','review','input_binding'):
+        reference=descriptor[name]
+        if (type(reference) is not dict or set(reference)!={'path','sha256'}
+            or type(reference['path']) is not str or type(reference['sha256']) is not str
+            or not re.fullmatch('[0-9a-f]{64}',reference['sha256'])):
+            raise AdmissionError('owner_policy_contract_impact_reference')
+        path=Path(reference['path'])
+        if not path.is_absolute() or path!=path.resolve():
+            raise AdmissionError('owner_policy_contract_impact_authority_path')
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        try:
+            info=os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or not 1<=info.st_size<=262144:
+                raise AdmissionError('owner_policy_contract_impact_authority_bound')
+            with os.fdopen(fd,'rb',closefd=False) as stream: raw=stream.read(262145)
+        finally: os.close(fd)
+        if len(raw)!=info.st_size or hashlib.sha256(raw).hexdigest()!=reference['sha256']:
+            raise AdmissionError('owner_policy_contract_impact_authority_pin')
+        records[name]=json.loads(raw,object_pairs_hook=unique)
+    pins=records['contract'].get('sourcePins')
+    if (type(pins) is not list or len(pins)!=18
+        or any(type(pin) is not dict or type(pin.get('path')) is not str for pin in pins)
+        or len({pin['path'] for pin in pins})!=len(pins)):
+        raise AdmissionError('owner_policy_contract_impact_context')
+    from stokowski_worker import child_environment
+    environment=child_environment(os.environ)
+    environment.update(GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null',GIT_TERMINAL_PROMPT='0')
+    repository=Path(source['checkout'])
+    if (not repository.is_absolute() or repository!=repository.resolve()
+        or any(type(source.get(k)) is not str or not re.fullmatch('[0-9a-f]{40}',source[k]) for k in ('head','tree'))):
+        raise AdmissionError('owner_policy_contract_impact_source_path')
+    def git(*args):
+        try:
+            return subprocess.check_output(['git','-c','core.hooksPath=/dev/null','-C',str(repository),*args],
+                env=environment,stderr=subprocess.PIPE,timeout=10)
+        except (OSError,subprocess.SubprocessError) as error:
+            raise AdmissionError('owner_policy_contract_impact_source_unavailable') from error
+    if (git('rev-parse','--show-toplevel').decode().strip()!=str(repository)
+        or git('rev-parse',source['head']+'^{tree}').decode().strip()!=source['tree']):
+        raise AdmissionError('owner_policy_contract_impact_source_tree')
+    context={}
+    from symphony_capacity import scope
+    for pin in pins:
+        name=pin['path'];scope(name)
+        if (any(part.startswith('.') for part in name.split('/'))
+            or git('ls-tree',source['head'],'--',name).split()[:2] not in ([b'100644',b'blob'],[b'100755',b'blob'])):
+            raise AdmissionError('owner_policy_contract_impact_context_blob')
+        size=int(git('cat-file','-s',source['head']+':'+name))
+        if not 0<=size<=1048576:
+            raise AdmissionError('owner_policy_contract_impact_context_bound')
+        raw=git('show',source['head']+':'+name)
+        context[name]=dict(sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw))
+    return records,context
 
 
 def owner_policy_web_intake(config, identifier, *, candidate_root=None, require_admission=False):
@@ -1355,6 +1450,8 @@ def owner_policy_artifacts(config, name, before):
     if profile is not None:
         task_contract.update(validation_targets=[],validation_profile='delivery-javascript-focused',
             javascript_profile=profile)
+    if 'contract_alignment' in c.get('source_outcome',{}):
+        task_contract['source_outcome']=c['source_outcome']
     blob(directory/'task-contract.json',task_contract)
     installation_ref = policy['installation']
     installation_path = Path(installation_ref['path'])
