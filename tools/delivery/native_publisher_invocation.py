@@ -219,10 +219,79 @@ def validate_web_intake_policy(value, source_pins, projects):
     return value
 
 
+def prepare_web_qualification_sources(current, issue, details):
+    """UID1000 qualifies private evidence; UID984 receives bounded DATA only."""
+    import stokowski_prepare as prepare
+    from stokowski_adapter import protected_owner_bytes, file_sha
+    from symphony_capacity import AdmissionError
+    refs=details['qualification_refs'];original={'spec','authority','intent','result','output'}
+    require(type(refs) is dict and set(refs) in (original,original|{'origin_policy'}),
+        'native_web_qualification_source_pins')
+    for name,reference in refs.items():
+        require(exact(reference,{'path','sha256'}) and type(reference['path']) is str and hex64(reference['sha256']),
+            'native_web_qualification_source_pins')
+        if name!='origin_policy':
+            require(file_sha(current.private(reference['path']))==reference['sha256'],'native_web_qualification_source_pins')
+    origin=None
+    if 'origin_policy' in refs:
+        try:
+            require(refs['origin_policy']==prepare.owner_policy_web_origin_ref(current.config,issue),
+                'native_web_origin_policy')
+            old=protected_owner_bytes(Path(refs['origin_policy']['path']))
+            now_ref=current.config['owner_intake_policy'];now=protected_owner_bytes(Path(now_ref['path']))
+            admission=Path(current.private(details['admission']['path'])).read_bytes()
+        except (OSError,TypeError,ValueError,AdmissionError):
+            raise InvocationHold('native_web_origin_policy') from None
+        require(sha(old)==refs['origin_policy']['sha256'] and sha(now)==now_ref['sha256']
+            and sha(admission)==details['admission']['sha256'],'native_web_origin_policy')
+        origin=dict(version=1,policy=refs['origin_policy'],current_policy=now_ref,
+            policy_raw=old.decode('utf-8'),current_policy_raw=now.decode('utf-8'),admission_raw=admission.decode('utf-8'))
+    return json.loads(json.dumps(refs)),origin
+
+
+def web_origin_publication(config, profile, proof, sources):
+    """Recheck transferred Root-qualified metadata without private-file reads."""
+    value=proof.get('qualification_origin');p=native_policy(config)
+    require(exact(value,{'version','policy','current_policy','policy_raw','current_policy_raw','admission_raw'})
+        and type(value['version']) is int and value['version']==1
+        and value['policy']==sources['origin_policy'],'native_web_origin_projection')
+    policies=[]
+    for key,text in (('policy','policy_raw'),('current_policy','current_policy_raw')):
+        reference=value[key];raw=value[text]
+        require(exact(reference,{'path','sha256'}) and type(reference['path']) is str
+            and re.fullmatch(r'/[a-zA-Z0-9_./-]{1,511}',reference['path'])
+            and not any(x in ('.','..') for x in reference['path'].split('/'))
+            and '//' not in reference['path'] and hex64(reference['sha256'])
+            and type(raw) is str and sha(raw.encode('utf-8'))==reference['sha256'],'native_web_origin_projection')
+        policies.append(decode(raw.encode('utf-8'),262144))
+    old,current=policies;role=p['web_intake']['roles'][proof['role']]
+    require(all(x.get('schema')=='offmenu-owner-policy-intake/1' and x.get('owner')==p['owner']
+        and x.get('coordinator_runtime')==p['controller_runtime'] for x in policies)
+        and current.get('source_head')==p['source_head']
+        and type(old.get('source_head')) is str and re.fullmatch('[0-9a-f]{40}',old['source_head'])
+        and all(x.get('web_intake',{}).get('roles',{}).get(proof['role'])==role for x in policies)
+        and all(type(x.get('provider_requirements')) is dict and bool(x['provider_requirements'])
+            and type(x.get('workclass',{}).get('resources')) is dict
+            and type(x.get('workclass',{}).get('timeout_seconds')) is int for x in policies)
+        and all(old.get('workclass',{}).get(k)==current.get('workclass',{}).get(k) for k in ('resources','timeout_seconds'))
+        and old.get('provider_requirements')==current.get('provider_requirements')
+        and profile['project_id'] in current.get('workclass',{}).get('project_ids',[]),
+        'native_web_origin_authority')
+    require(current.get('project_source')==p.get('project_source') and type(current.get('project_source')) is dict
+        and {k:v for k,v in old.get('project_source',{}).items() if k!='seed'}==
+            {k:v for k,v in current['project_source'].items() if k!='seed'},'native_web_origin_authority')
+    raw=value['admission_raw']
+    require(type(raw) is str and sha(raw.encode('utf-8'))==proof['admission']['sha256'],'native_web_origin_admission')
+    admitted=decode(raw.encode('utf-8'),262144);inputs=admitted.get('inputs',{})
+    require(type(inputs) is dict and all(inputs.get(r['path'])==r['sha256']
+        for r in [*sources.values(),value['current_policy'],proof['source_ref']]),'native_web_origin_admission')
+
+
 def web_intake_publication(config, profile, proof):
     """Recheck role bounds on the publisher-created original admission proof."""
     p=native_policy(config);origin=config['integration_admission']['native_origin'];b=config['binding']
-    require(exact(proof,{'version','role','role_sha256','qualification_sha256','source_ref','admission'})
+    require(exact(proof,{'version','role','role_sha256','qualification_sha256','source_ref','admission'} |
+        ({'qualification_origin'} if 'qualification_origin' in proof else set()))
         and type(proof['version']) is int and proof['version']==1 and type(proof['role']) is str
         and hex64(proof['role_sha256']) and hex64(proof['qualification_sha256']),'native_web_proof')
     roles=p.get('web_intake',{}).get('roles',{});role=roles.get(proof['role'])
@@ -242,8 +311,11 @@ def web_intake_publication(config, profile, proof):
             'native_web_contract_alignment_required')
         web_contract_publication_alignment(config,profile,proof,role)
     sources=config['snapshot'].get('web_intake_qualification_sources')
-    require(exact(sources,{'spec','authority','intent','result','output'})
+    require(type(sources) is dict and set(sources) in ({'spec','authority','intent','result','output'},
+        {'spec','authority','intent','result','output','origin_policy'})
         and all(ref(v) for v in sources.values()),'native_web_qualification_sources')
+    if 'origin_policy' in sources:web_origin_publication(config,profile,proof,sources)
+    else:require('qualification_origin' not in proof,'native_web_origin_projection')
     receipt=origin['native_receipt'];path=Path(receipt['path'])
     require(path.name=='receipt.json' and path.parent.parent.name=='attempts'
         and re.fullmatch(r'UIF-[1-9][0-9]*',path.parent.name)
@@ -796,11 +868,7 @@ def qualify_native_publication(base, envelope, current):
             require(exact(details,{'contract','javascript_profile','role','role_sha256','qualification_sha256',
                 'source_ref','qualification_refs','admission'}),'native_web_owner_details')
             refs=details['qualification_refs']
-            require(exact(refs,{'spec','authority','intent','result','output'})
-                and all(exact(v,{'path','sha256'}) and type(v['path']) is str and hex64(v['sha256'])
-                    and file_sha(v['path'])==v['sha256'] for v in refs.values()),
-                'native_web_qualification_source_pins')
-            web_qualification_refs=json.loads(json.dumps(refs))
+            web_qualification_refs,origin_projection=prepare_web_qualification_sources(current,issue.identifier,details)
             protected=details['javascript_profile'];contract=details['contract']
             require(owner.get('web_intake')==p.get('web_intake') and owner.get('web_intake') is not None
                 and contract['issue_id']==issue.id and contract['project_id']==r['project_id']
@@ -811,6 +879,7 @@ def qualify_native_publication(base, envelope, current):
                 'native_web_admitted_contract')
             web_proof=dict(version=1,**{k:details[k] for k in
                 ('role','role_sha256','qualification_sha256','source_ref','admission')})
+            if origin_projection is not None:web_proof['qualification_origin']=origin_projection
             role=p['web_intake']['roles'][details['role']]
             task_source=prepare.owner_policy_task_source(current.config,issue.identifier,contract['project_id'])
             require(task_source['ref']==details['source_ref'],'native_web_material_source')

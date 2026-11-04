@@ -614,6 +614,41 @@ test('role-derived JavaScript publication enforces Root bounds and original admi
   ]) {const value=clone(c);change(value);assert.throws(()=>qualifyIntegrationAdmission(value));}
 });
 
+test('continued web origin Python snapshot roundtrip is data-only and tamper-strict',async()=>{
+  const python=process.env.OFFMENU_DELIVERY_TEST_PYTHON || fileURLToPath(new URL('../../.venv-delivery/bin/python',import.meta.url));
+  const {stdout}=await promisify(execFile)(python,['-B','-c',
+    'import json,tempfile; from pathlib import Path; from test_native_publisher_invocation import origin_web_role_fixture; '+
+    't=tempfile.TemporaryDirectory(); c=origin_web_role_fixture(Path(t.name).resolve()); t.cleanup(); print(json.dumps(c))'],
+    {cwd:resolve('.'),env:{PATH:'/usr/bin:/bin',PYTHONPATH:resolve('tools/delivery')+':'+resolve('tests/delivery'),LANG:'C.UTF-8'}});
+  // Python's private fixture files are already removed. These actual JS
+  // consumers must verify transferred data without filesystem authority.
+  const c=JSON.parse(stdout),before=clone(c);
+  assert.equal(qualifyIntegrationAdmission(c),c.integration_admission);
+  assert.deepEqual(qualifyJavascriptPublication(c),c.integration_admission.native_origin.javascript_profile);
+  assert.deepEqual(c,before);
+  for(const change of [
+    c=>c.snapshot.web_intake_qualification_sources.foreign={path:'/foreign',sha256:'0'.repeat(64)},
+    c=>c.integration_admission.native_origin.web_intake.qualification_origin.policy.sha256='0'.repeat(64),
+    c=>c.integration_admission.native_origin.web_intake.qualification_origin.policy.path='/substituted/policy.json',
+    c=>c.integration_admission.native_origin.web_intake.qualification_origin.policy_raw+=' ',
+    c=>c.integration_admission.native_origin.web_intake.qualification_origin.admission_raw='{}',
+    c=>delete c.integration_admission.native_origin.web_intake.qualification_origin,
+    c=>{
+      const proof=c.integration_admission.native_origin.web_intake,q=proof.qualification_origin;
+      const policy=JSON.parse(q.current_policy_raw);policy.provider_requirements.requested_effort='high';
+      q.current_policy_raw=JSON.stringify(policy);
+      q.current_policy.sha256=createHash('sha256').update(q.current_policy_raw).digest('hex');
+      const admission=JSON.parse(q.admission_raw);admission.inputs[q.current_policy.path]=q.current_policy.sha256;
+      q.admission_raw=JSON.stringify(admission);proof.admission.sha256=createHash('sha256').update(q.admission_raw).digest('hex');
+    },
+    c=>{
+      const proof=c.integration_admission.native_origin.web_intake,q=proof.qualification_origin;
+      const admission=JSON.parse(q.admission_raw);delete admission.inputs[q.policy.path];
+      q.admission_raw=JSON.stringify(admission);proof.admission.sha256=createHash('sha256').update(q.admission_raw).digest('hex');
+    },
+  ]) {const bad=clone(c);change(bad);assert.throws(()=>qualifyIntegrationAdmission(bad));}
+});
+
 test('semantic role descriptor permits only the exact reusable Root references',async()=>{
   const v={version:1,kind:'optional-ingredient-metadata-v1',
     contract:{path:'/sealed/semantic/contract.json',sha256:'51e8daac153d91fa21eefc4d7b38158ea645af64a3307fc427a413d099b7830b'},

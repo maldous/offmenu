@@ -154,6 +154,7 @@ class WebRoleIntakeTests(unittest.TestCase):
             def write(path,value):
                 path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(prepare._publication_bytes(value))
                 return dict(path=str(path),sha256=adapter.file_sha(path))
+            self.source['ref']=write(root/'acquisition.json',{'synthetic':'immutable acquisition'})
             old_ref=write(Path(protected_directory)/'old-policy.json',old);config['owner_intake_policy']=old_ref
             selection=dict(self.selection,title='Synthetic unit',description='',web_intake_sha256=digest(self.policy),
                 source_outcome=dict(full_issue_contract=False,team_id=self.team,done_state_id=None,
@@ -223,6 +224,7 @@ class WebRoleIntakeTests(unittest.TestCase):
                     policy_sha256=adapter.file_sha(native/'capacity-policy.json'),
                     installation_sha256=adapter.file_sha(native/'installation.json'),
                     inputs={r['path']:r['sha256'] for r in details['qualification_refs'].values()})
+                admission['inputs'].update({r['path']:r['sha256'] for r in (now['owner_intake_policy'],self.source['ref'])})
                 write(native/'current-admission.json',admission)
                 now['catalog']=str(root/'catalog.json');write(Path(now['catalog']),dict(entries=[entry]))
                 post=adapter.CurrentWork.__new__(adapter.CurrentWork);post.root=root;post.config=now
@@ -231,6 +233,11 @@ class WebRoleIntakeTests(unittest.TestCase):
                     self.assertEqual(post.postcoding_contract('UIF-150')[2]['javascript_profile'],details['javascript_profile'])
                     with self.assertRaises(adapter.AdmissionError):post.private(old_ref['path'])
                     fresh=prepare.owner_policy_web_intake(now,'UIF-150',require_admission=True)
+                    import native_publisher_invocation as publisher
+                    projected,origin=publisher.prepare_web_qualification_sources(post,'UIF-150',fresh)
+                    self.assertEqual(projected,fresh['qualification_refs'])
+                    self.assertEqual(origin['policy'],old_ref)
+                    self.assertEqual(hashlib.sha256(origin['admission_raw'].encode()).hexdigest(),fresh['admission']['sha256'])
                     for change in ('hash','substitute','extra','type'):
                         bad=copy.deepcopy(fresh)
                         if change=='hash':bad['qualification_refs']['origin_policy']['sha256']='0'*64
@@ -814,6 +821,29 @@ class MaterialContractAlignmentTests(unittest.TestCase):
         unrelated=copy.deepcopy(self.details);unrelated['contract']['scope']=['apps/web/src/example.js']
         role=copy.deepcopy(self.role);del role['contract_impact']
         self.assertIsNone(self.call(role=role,details=unrelated))
+
+    def test_origin_reference_is_bound_in_material_publication_and_recovery(self):
+        import native_publisher_invocation as publisher
+        from native_harness_contract import fingerprint
+        self.details['qualification_refs']['origin_policy']=self.record('original-policy.json',{'synthetic':'qualified origin'})
+        self.details['qualification_sha256']=fingerprint(self.details['qualification_refs'])
+        facts=self.produced();facts['review']['source']['root']=facts['candidate']['checkout']
+        facts['review']['unit_binding']={'synthetic':'original reviewed unit'}
+        aligned=self.call(**facts)
+        inputs=dict(identifier=self.issue,source=self.source,details=copy.deepcopy(self.details),authority=self.authority,
+            context=self.context(self.source['head']),candidate=facts['candidate'],validation=facts['validation'],review=facts['review'])
+        config=dict(binding=dict(**{k:facts['candidate'][k] for k in ('head','base','tree','outputs')},
+            head_branch=facts['candidate']['branch'],validation_operation_key=facts['validation']['operation_key']),
+            snapshot=dict(web_intake_contract_alignment_inputs=inputs,web_intake_contract_alignment=aligned,
+                web_intake_qualification_sources=copy.deepcopy(self.details['qualification_refs']),
+                review={'evidence_source':facts['review']['receipt']},
+                native_runtime={'unit_sha256':fingerprint(facts['review']['unit_binding'])}))
+        proof={k:self.details[k] for k in ('role','role_sha256','qualification_sha256','source_ref','admission')}
+        self.assertEqual(publisher.web_contract_publication_alignment(config,self.profile,proof,self.role),aligned)
+        bad=copy.deepcopy(config);bad['snapshot']['web_intake_qualification_sources']['origin_policy']['sha256']='0'*64
+        with self.assertRaises(publisher.InvocationHold):publisher.web_contract_publication_alignment(bad,self.profile,proof,self.role)
+        bad['snapshot']['web_intake_contract_alignment_inputs']['details']['qualification_refs']['origin_policy']['sha256']='0'*64
+        with self.assertRaises(publisher.InvocationHold):publisher.web_contract_publication_alignment(bad,self.profile,proof,self.role)
 
 
 if __name__ == '__main__':

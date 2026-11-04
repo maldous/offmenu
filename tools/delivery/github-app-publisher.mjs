@@ -172,7 +172,8 @@ export function qualifyWebIntakePolicy(value,pins,projects) {
 
 export function qualifyWebIntakePublication(c,v,proof) {
   const p=qualifyNativePolicy(c),b=c.binding,o=c.integration_admission.native_origin;
-  check(exact(proof,['version','role','role_sha256','qualification_sha256','source_ref','admission']) && proof.version===1 &&
+  check(exact(proof,['version','role','role_sha256','qualification_sha256','source_ref','admission',
+    ...(Object.hasOwn(proof,'qualification_origin')?['qualification_origin']:[])]) && proof.version===1 &&
     typeof proof.role==='string' && hex(proof.role_sha256) && hex(proof.qualification_sha256));
   const roles=p.web_intake?.roles??{},role=roles[proof.role];
   check(role && fingerprint(role)===proof.role_sha256);
@@ -186,7 +187,37 @@ export function qualifyWebIntakePublication(c,v,proof) {
     !r.path.split('/').some(x=>x==='.'||x==='..');
   const native=o.native_receipt.path;
   const sources=c.snapshot.web_intake_qualification_sources;
-  check(exact(sources,['spec','authority','intent','result','output']) && Object.values(sources).every(ref));
+  check((exact(sources,['spec','authority','intent','result','output']) ||
+    exact(sources,['spec','authority','intent','result','output','origin_policy'])) && Object.values(sources).every(ref));
+  if(Object.hasOwn(sources,'origin_policy')) {
+    // Root's prepare reader transferred these exact nonsecret bytes after
+    // custody/current-grant checks. This verifier never opens owner files.
+    const q=proof.qualification_origin;
+    check(exact(q,['version','policy','current_policy','policy_raw','current_policy_raw','admission_raw']) && q.version===1 &&
+      ref(q.policy) && ref(q.current_policy) && same(q.policy,sources.origin_policy));
+    const parsed=[];
+    for(const [r,raw] of [[q.policy,q.policy_raw],[q.current_policy,q.current_policy_raw]]) {
+      check(typeof raw==='string' && Buffer.byteLength(raw)<=262144 &&
+        createHash('sha256').update(raw,'utf8').digest('hex')===r.sha256);
+      parsed.push(JSON.parse(raw));
+    }
+    const [old,now]=parsed;
+    check(parsed.every(x=>x.schema==='offmenu-owner-policy-intake/1' && x.owner===p.owner &&
+      x.coordinator_runtime===p.controller_runtime && same(x.web_intake?.roles?.[proof.role],role) &&
+      x.provider_requirements && typeof x.provider_requirements==='object' && !Array.isArray(x.provider_requirements) &&
+      Object.keys(x.provider_requirements).length>0 && x.workclass?.resources && typeof x.workclass.resources==='object' &&
+      !Array.isArray(x.workclass.resources) && Number.isSafeInteger(x.workclass.timeout_seconds)) &&
+      now.source_head===p.source_head && typeof old.source_head==='string' && /^[0-9a-f]{40}$/.test(old.source_head) &&
+      same(old.workclass.resources,now.workclass.resources) && old.workclass.timeout_seconds===now.workclass.timeout_seconds &&
+      same(old.provider_requirements,now.provider_requirements) && now.workclass.project_ids.includes(v.project_id) &&
+      now.project_source && same(now.project_source,p.project_source));
+    const route=x=>Object.fromEntries(Object.entries(x??{}).filter(([k])=>k!=='seed'));
+    check(same(route(old.project_source),route(now.project_source)) && typeof q.admission_raw==='string' &&
+      Buffer.byteLength(q.admission_raw)<=262144 && createHash('sha256').update(q.admission_raw,'utf8').digest('hex')===proof.admission.sha256);
+    const admission=JSON.parse(q.admission_raw);
+    check(admission.inputs && typeof admission.inputs==='object' && !Array.isArray(admission.inputs) &&
+      [...Object.values(sources),q.current_policy,proof.source_ref].every(r=>admission.inputs[r.path]===r.sha256));
+  } else check(!Object.hasOwn(proof,'qualification_origin'));
   check(ref(proof.source_ref) && ref(proof.admission) && /\/attempts\/UIF-[1-9][0-9]*\/receipt\.json$/.test(native) &&
     proof.admission.path===native.replace(/\/attempts\/UIF-[1-9][0-9]*\/receipt\.json$/,'/current-admission.json') &&
     v.source.repository===b.repository && v.source.head===b.base);

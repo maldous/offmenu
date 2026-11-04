@@ -107,6 +107,45 @@ def web_role_fixture():
     return c
 
 
+def origin_web_role_fixture(root):
+    """Actual Python projection, synthetic already-qualified owner/Root view."""
+    from types import SimpleNamespace
+    import stokowski_adapter as adapter
+    import stokowski_prepare as prepare
+    c=web_role_fixture();p=c['native_policy'];role=p['web_intake']['roles']['web-source']
+    runtime=root/'owner';runtime.mkdir();protected=root/'protected';protected.mkdir()
+    def record(path,value):
+        path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(module.wire(value,262144))
+        return dict(path=str(path),sha256=module.sha(path.read_bytes()))
+    def private(path):
+        value=Path(path)
+        if value!=value.resolve() or not value.is_relative_to(runtime):raise ValueError('private fixture path')
+        return value
+    old=dict(schema='offmenu-owner-policy-intake/1',owner=p['owner'],coordinator_runtime=p['controller_runtime'],source_head='7'*40,
+        web_intake=p['web_intake'],project_source=p['project_source'],
+        workclass=dict(resources=role['resources'],timeout_seconds=role['timeout_seconds'],project_ids=p['project_ids']),
+        provider_requirements=dict(route='codex-chatgpt',requested_model='synthetic-model',requested_effort='medium'))
+    old_ref=record(protected/'old-policy.json',old)
+    current=copy.deepcopy(old);current['source_head']=p['source_head'];current_ref=record(protected/'current-policy.json',current)
+    refs={k:record(runtime/(k+'.json'),{'synthetic':k}) for k in ('spec','authority','intent','result','output')}
+    refs['origin_policy']=old_ref
+    proof=c['integration_admission']['native_origin']['web_intake']
+    inputs={r['path']:r['sha256'] for r in [*refs.values(),current_ref,proof['source_ref']]}
+    proof['admission']=record(runtime/'current-admission.json',dict(inputs=inputs))
+    native=dict(path=str(runtime/'attempts/UIF-142/receipt.json'),sha256='b'*64)
+    c['integration_admission']['native_origin']['native_receipt']=native;c['snapshot']['native_receipt_source']=native
+    details=dict(qualification_refs=refs,admission=proof['admission'])
+    actor=SimpleNamespace(config={'owner_intake_policy':current_ref},private=private)
+    with patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()), \
+         patch.object(prepare,'owner_policy_web_origin_ref',return_value=old_ref):
+        sources,origin=module.prepare_web_qualification_sources(actor,'UIF-142',details)
+    proof['qualification_origin']=origin;c['snapshot']['web_intake_qualification_sources']=sources
+    c['binding']['policy_sha256']=module.fingerprint(p);c['snapshot']['policy_sha256']=module.fingerprint(p)
+    c['integration_admission']['permission_sha256']=module.fingerprint(p)
+    c['integration_admission']['binding_sha256']=module.fingerprint(c['binding'])
+    return c
+
+
 def semantic_descriptor_fixture():
     return dict(version=1,kind='optional-ingredient-metadata-v1',
         contract=dict(path='/sealed/semantic/contract.json',sha256='51e8daac153d91fa21eefc4d7b38158ea645af64a3307fc427a413d099b7830b'),
@@ -267,6 +306,74 @@ class InvocationTests(unittest.TestCase):
         ):
             candidate=copy.deepcopy(before);change(candidate)
             with self.subTest(change=change),self.assertRaises(module.InvocationHold):module.javascript_publication(candidate)
+
+    def test_continued_origin_python_projection_and_snapshot_consumers(self):
+        import stokowski_adapter as adapter
+        import stokowski_prepare as prepare
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as directory:
+            c=origin_web_role_fixture(Path(directory).resolve());before=copy.deepcopy(c)
+            profile=c['integration_admission']['native_origin']['javascript_profile']
+            self.assertEqual(module.javascript_publication(c),profile)
+            n=c['snapshot']['native_runtime'];inner=dict(version=1,mode='observe',operation_id=module.fingerprint(c['binding']),
+                **{k:n[k] for k in ('issue_id','project_id','owner','unit_sha256','packet_sha256')},source_sha256=module.fingerprint(n['source']))
+            self.assertEqual(module.derived_config(before,c,inner),c)
+            self.assertEqual(c,before)
+            # Actual Host prepare application with sealed actor/UID/closure,
+            # fixed reader subprocess and final commit as explicit seams.
+            host=module._Host();p=c['native_policy']
+            request=dict(version=1,mode='prepare',issue='UIF-142',
+                **{k:n[k] for k in ('issue_id','project_id','owner','unit_sha256','packet_sha256')})
+            def file_pin(path,*args,**kwargs):
+                if path==module.OWNER_PYTHON:return p['owner_python_sha256']
+                return p['source_sha256'][str(path.relative_to(module.OWNER_SOURCE))]
+            with patch.object(host,'_sealed',return_value=(c,'a'*64)), \
+                 patch.object(module,'_directory'),patch.object(module,'_file_hash',side_effect=file_pin), \
+                 patch.object(module.subprocess,'run',return_value=SimpleNamespace(returncode=0,
+                    stdout=module.wire({'config':c,'objects':{}},module.PREPARE_REPLY_LIMIT))) as rpc, \
+                 patch.object(module,'commit_native_preparation',return_value={'synthetic':'prepared'}) as commit, \
+                 patch.object(sys,'path',list(sys.path)):
+                self.assertEqual(host.prepare(request),{'synthetic':'prepared'})
+                self.assertEqual(commit.call_args.args[0],c)
+                self.assertIn('--qualify-native',rpc.call_args.args[0])
+            # Actual protected transaction-data recovery reader, disposable
+            # UID-local namespace only; no claim or original mutation replay.
+            base=copy.deepcopy(c);base['binding']['head']='d'*40
+            claims=Path(directory)/'claims';claims.mkdir(mode=0o700)
+            transaction=claims/('transaction-'+inner['operation_id']);transaction.mkdir(mode=0o700)
+            config_path=transaction/'native-config.json';config_path.write_bytes(module.wire(c,1048576));config_path.chmod(0o600)
+            self.assertEqual(module.selected_config(base,inner,root=claims,uid=os.getuid()),c)
+            for change in ('extra','hash','path','raw','admission','authority'):
+                bad=copy.deepcopy(c);proof=bad['integration_admission']['native_origin']['web_intake'];q=proof['qualification_origin']
+                if change=='extra':bad['snapshot']['web_intake_qualification_sources']['foreign']={'path':'/foreign','sha256':'0'*64}
+                if change=='hash':q['policy']['sha256']='0'*64
+                if change=='path':q['policy']['path']='/substituted/policy.json'
+                if change=='raw':q['policy_raw']+=' '
+                if change=='admission':q['admission_raw']='{}'
+                if change=='authority':
+                    value=json.loads(q['current_policy_raw']);value['provider_requirements']['requested_effort']='high'
+                    q['current_policy_raw']=module.wire(value,262144).decode();q['current_policy']['sha256']=module.sha(q['current_policy_raw'].encode())
+                with self.subTest(change=change),self.assertRaises(module.InvocationHold):module.javascript_publication(bad)
+                config_path.write_bytes(module.wire(bad,1048576))
+                with self.assertRaises(module.InvocationHold):module.selected_config(base,inner,root=claims,uid=os.getuid())
+            proof=c['integration_admission']['native_origin']['web_intake'];q=proof['qualification_origin']
+            root=Path(directory).resolve();owner=root/'owner'
+            def private(path):
+                value=Path(path)
+                if not value.is_relative_to(owner):raise ValueError('private custody')
+                return value
+            actor=SimpleNamespace(config={'owner_intake_policy':q['current_policy']},private=private)
+            details={'qualification_refs':c['snapshot']['web_intake_qualification_sources'],'admission':proof['admission']}
+            actual_protected=adapter.protected_owner_bytes
+            with patch.object(prepare,'owner_policy_web_origin_ref',return_value=q['policy']), \
+                 patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()):
+                projected,_=module.prepare_web_qualification_sources(actor,'UIF-142',details)
+                self.assertEqual(projected,details['qualification_refs'])
+                wrong=copy.deepcopy(details);wrong['qualification_refs']['origin_policy']['path']=str(root/'protected/current-policy.json')
+                with self.assertRaises(module.InvocationHold):module.prepare_web_qualification_sources(actor,'UIF-142',wrong)
+            with patch.object(prepare,'owner_policy_web_origin_ref',return_value=q['policy']), \
+                 patch.object(adapter,'protected_owner_bytes',side_effect=actual_protected):
+                with self.assertRaises(ValueError):module.prepare_web_qualification_sources(actor,'UIF-142',details)
 
     def test_semantic_descriptor_is_exact_optional_reusable_role_authority(self):
         c=semantic_role_fixture();role=c['native_policy']['web_intake']['roles']['web-source']
