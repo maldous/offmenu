@@ -768,6 +768,7 @@ async def fixed_publisher_rpc(binding, packet, mode):
 def _new_work_inputs(current, identifier, primary, *, creating=False):
     """Requalify one explicit worker signal after accepted parent publication."""
     import copy
+    from pathlib import Path
     from types import SimpleNamespace
     from stokowski_adapter import read_record,file_sha,SOURCE
     from symphony_capacity import digest as request_digest
@@ -815,11 +816,25 @@ def _new_work_inputs(current, identifier, primary, *, creating=False):
     envelope=pinned_worker_final(current,final)
     require(set(envelope)=={'schema','summary','new_work'} and envelope['schema']=='offmenu-agent-final/1'
         and envelope['new_work']==signal['candidate'],'new_work_final_binding')
-    stokowski_prepare.owner_intake_policy(current.config,creating=creating)
+    owner_policy=stokowski_prepare.owner_intake_policy(current.config,creating=creating)
     projects=[p for p in packet['linear']['projects'] if p['id']==binding.project_id]
     require(len(projects)==1,'new_work_parent_project')
     team=projects[0]['team_id']
     candidate=signal['candidate']
+    if 'web_intake' in owner_policy:
+        # The role is derived from the already qualified parent selection, not
+        # a role label in its final message. All old signal/proof checks above
+        # still precede this additional bounded delegation check.
+        _,_,parent_selection=current.postcoding_contract(identifier)
+        if 'javascript_profile' in parent_selection:
+            import stokowski_web_intake as web
+            module='tools/delivery/stokowski_web_intake.py'
+            require(current.config['source_sha256'].get(module)==file_sha(SOURCE/module)
+                and Path(web.__file__).resolve()==SOURCE/module, 'web_intake_module_pin')
+            try:
+                web.constrain_followup(owner_policy['web_intake'],binding.project_id,team,candidate,producer)
+            except web.WebIntakeHold as error:
+                raise RuntimeHold(str(error)) from error
     proposal=dict(schema='offmenu-new-work-proposal/1',parent_id=binding.issue_id,project_id=binding.project_id,
         team_id=team,source=handoff['source'],producer=producer,signal=author_ref,**candidate)
     child=copy.deepcopy(packet);child['linear']['changes']=[]
