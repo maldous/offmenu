@@ -10,6 +10,7 @@ from typing import Callable
 
 from native_harness_contract import fingerprint, validate_handoff, validate_release_candidate
 from linear_delivery import plan_delivery
+from native_harness_linear import plan_native_linear
 from release_qualification import validate_qualification
 from offmenu.delivery.engine import Engine, digest, verify_outputs
 from offmenu.delivery.status import project_native_handoff
@@ -290,7 +291,7 @@ async def consume_boundary(current, issue, *, binding=None, adapters=None):
                     'native_runtime','pending_unit_review','publisher_invocation'},
                 'validation_reconciliation_required')
             native_journal_acceptance(current,issue,context['native_runtime'],handoff)
-        metadata = plan_delivery(packet['linear'], policy)
+        metadata = plan_native_linear(current, binding, packet)
         outcomes = [v for v in packet['linear']['outcomes'] if v['id'] == issue.id]
         require(len(outcomes) == 1 and outcomes[0]['project_id'] == binding.project_id,
                 'linear_outcome_identity')
@@ -744,7 +745,7 @@ def owner_adapters(current, issue, binding, selection, *, linear_client=None):
                                   review_packet, handoff, candidate)
     def linear(bound, context=None):
         packet = load(bound)
-        actions = plan_delivery(packet['linear'], packet['policy'])['actions']
+        actions = plan_native_linear(current, bound, packet)['actions']
         found = [action for action in actions if action['action_id'] == bound.operation_id]
         if not found:
             previous = current.state.get('native_harness_linear', {}).get(bound.operation_id)
