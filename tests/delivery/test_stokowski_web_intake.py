@@ -454,5 +454,160 @@ class NestedQualificationLifecycleTests(unittest.TestCase):
         self.assert_original_preserved()
 
 
+class MaterialContractAlignmentTests(unittest.TestCase):
+    """Actual pinned semantic records/Git measurements; no application execution."""
+    def setUp(self):
+        import hashlib,subprocess,tempfile
+        from pathlib import Path
+        from native_harness_contract import fingerprint
+        self.hash=lambda raw:hashlib.sha256(raw).hexdigest()
+        self.temp=tempfile.TemporaryDirectory(prefix='material-contract-');self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name).resolve();self.repo=self.root/'source';self.repo.mkdir()
+        proposal=Path('/home/user/src/offmenu-worktrees/uif130-unattended-native-loop/.delivery/uif139-composition/root-selected-web-intake-policy-contract-impact.json')
+        self.assertEqual(self.hash(proposal.read_bytes()),'d6421bd97f10f6899be7b087d87394be696e1b0f16c6758a79961332a67f0ffe')
+        self.role=json.loads(proposal.read_bytes())['roles']['ingredient-identity-persistence']
+        descriptor=self.role['contract_impact'];self.authority={}
+        for key in ('contract','review','input_binding'):
+            raw=Path(descriptor[key]['path']).read_bytes()
+            self.assertEqual(self.hash(raw),descriptor[key]['sha256'])
+            self.authority[key]=json.loads(raw)
+        self.selected=self.authority['input_binding']['proposedNormalBinding']
+        self.original=self.authority['contract']['sourcePins']
+        source=Path(web.__file__).resolve().parents[2]
+        for pin in self.original:
+            raw=subprocess.check_output(['git','-C',str(source),'show',pin['gitLocator']],stderr=subprocess.PIPE)
+            self.assertEqual(self.hash(raw),pin['sha256'])
+            path=self.repo/pin['path'];path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
+        self.git('init','-b','feature/material-source');self.git('add','.');self.git('commit','-qm','Synthetic measured accepted context')
+        self.issue='UIF-150';self.issue_id='afdbffdc-c051-4849-a960-2a51d8dcbbe0'
+        self.contract=dict(issue_id=self.issue_id,project_id=self.role['project_id'],scope=self.selected['scope'],
+            input_paths=self.selected['input_paths'],source_outcome=dict(team_id=self.role['team_id'],full_issue_contract=False))
+        self.source=self.source_facts()
+        self.profile=dict(issue_id=self.issue_id,project_id=self.role['project_id'],source={k:self.source[k] for k in ('repository','head','tree','branch')},
+            scope=self.selected['scope'],input_paths=self.selected['input_paths'],test_paths=self.selected['test_paths'],
+            output_paths=self.selected['output_paths'],tap_tests=23)
+        refs={k:self.record(k+'.json',{'synthetic qualified artifact':k}) for k in ('spec','authority','intent','result','output')}
+        self.details=dict(contract=self.contract,javascript_profile=self.profile,role='ingredient-identity-persistence',
+            role_sha256=fingerprint(self.role),qualification_sha256=fingerprint(refs),source_ref=self.source['ref'],qualification_refs=refs,admission=None)
+
+    def git(self,*args):
+        import subprocess
+        return subprocess.check_output(['git','-C',str(self.repo),'-c','user.name=Fixture',
+            '-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false',*args],stderr=subprocess.PIPE).decode().strip()
+
+    def record(self,name,data):
+        path=self.root/name;raw=(json.dumps(data,sort_keys=True)+'\n').encode();path.write_bytes(raw)
+        return dict(path=str(path),sha256=self.hash(raw))
+
+    def source_facts(self):
+        head=self.git('rev-parse','HEAD');tree=self.git('rev-parse','HEAD^{tree}')
+        evidence=self.record('accepted-'+head+'.json',{'head':head,'tree':tree,'boundary':'synthetic protected source acceptance'})
+        return dict(repository='maldous/offmenu',head=head,tree=tree,branch='feature/material-source',checkout=str(self.repo),
+            accepted=dict(branch='develop',head=head,tree=tree,evidence=evidence),ref=self.record('acquisition-'+head+'.json',evidence))
+
+    def context(self,head):
+        import subprocess
+        result={}
+        for pin in self.original:
+            raw=subprocess.check_output(['git','-C',str(self.repo),'show',head+':'+pin['path']],stderr=subprocess.PIPE)
+            result[pin['path']]=dict(sha256=self.hash(raw),bytes=len(raw))
+        return result
+
+    def call(self,**changes):
+        data=dict(role=self.role,identifier=self.issue,source=self.source,details=self.details,phase='admission',
+            authority=self.authority,context=self.context(self.source['head']))
+        data.update(changes)
+        return web.material_contract_alignment(**data)
+
+    def produced(self):
+        binding=self.call()['binding'];self.contract['source_outcome']['contract_alignment']=binding
+        task=self.record('task-contract.json',self.contract)
+        self.details['admission']=self.record('coding-admission.json',dict(inputs={task['path']:task['sha256']}))
+        self.git('checkout','-b','bugfix/material-candidate')
+        for path in self.selected['scope']:
+            with (self.repo/path).open('a') as stream:stream.write('\n// synthetic candidate metadata witness\n')
+        self.git('add','.');self.git('commit','-qm','Synthetic produced candidate metadata')
+        head=self.git('rev-parse','HEAD');context=self.context(head)
+        candidate=dict(checkout=str(self.repo),head=head,base=self.source['head'],tree=self.git('rev-parse','HEAD^{tree}'),
+            branch='bugfix/material-candidate',outputs={p:context[p]['sha256'] for p in self.selected['scope']},context=context)
+        validation=dict(operation_key='a'*64,receipt=dict(status='succeeded',exit_code=0,child_tree_gone=True,reconcile_required=False))
+        review=dict(origin='native-readonly-review-v1',source={k:candidate[k] for k in ('head','base','tree','branch','outputs')},
+            verdict='accept',findings=[],receipt=self.record('independent-review.json',{'synthetic actual review':'accept'}),
+            policy=self.record('review-policy.json',{'reviewer':'independent-fixture'}))
+        return dict(phase='publication',candidate=candidate,validation=validation,review=review)
+
+    def test_real_semantic_records_shared_guard_and_admission_determinism(self):
+        import contract_impact
+        actual=contract_impact.require_contract_alignment
+        with patch.object(contract_impact,'require_contract_alignment',wraps=actual) as guard:
+            first=self.call();guard.assert_called_once()
+        self.assertEqual(first['request']['records'][0]['phase'],'admission')
+        self.assertEqual(first['receipt']['resolutions'],{})
+        self.assertNotIn('hashes',first['request']['records'][0]['current']['outputs'])
+        self.contract['source_outcome']['contract_alignment']=first['binding']
+        task=self.record('task-contract.json',self.contract)
+        self.details['admission']=self.record('actual-admission.json',{'inputs':{task['path']:task['sha256']}})
+        self.assertEqual(self.call(),first)
+        with self.assertRaisesRegex(web.WebIntakeHold,'material_no_future_facts'):self.call(candidate={})
+
+    def test_next_measured_accepted_source_allows_four_writable_blobs_to_advance(self):
+        from native_harness_contract import fingerprint
+        previous_role=copy.deepcopy(self.role)
+        for path in self.selected['scope']:
+            with (self.repo/path).open('a') as stream:stream.write('\n// synthetic already accepted predecessor\n')
+        self.git('add','.');self.git('commit','-qm','Synthetic next accepted source')
+        self.source=self.source_facts();self.details['source_ref']=self.source['ref']
+        self.profile['source']={k:self.source[k] for k in ('repository','head','tree','branch')}
+        self.issue='UIF-151';self.contract['issue_id']='00000000-0000-4000-8000-000000000151';self.profile['issue_id']=self.contract['issue_id']
+        self.assertEqual(self.call()['binding']['phase'],'admission')
+        self.assertEqual(self.role,previous_role)
+        self.assertEqual(self.details['role_sha256'],fingerprint(previous_role))
+
+    def test_valid_role_and_tap_do_not_replace_missing_or_changed_semantic_authority(self):
+        web.validate_policy(dict(version=1,roles={'selected':self.role}))
+        role=copy.deepcopy(self.role);del role['contract_impact']
+        with self.assertRaisesRegex(web.WebIntakeHold,'material_semantic_authority_required'):self.call(role=role)
+        for field in ('absent','getterSafety','source'):
+            records=copy.deepcopy(self.authority);records['contract']['fieldContract'][field]='incompatible behavior'
+            with self.subTest(field=field),self.assertRaisesRegex(web.WebIntakeHold,'material_semantic_authority'):
+                self.call(authority=records)
+        role=copy.deepcopy(self.role);role['contract_impact']['review']['sha256']='0'*64
+        with self.assertRaisesRegex(web.WebIntakeHold,'material_authority_reference'):self.call(role=role)
+        for change in (dict(rights='export'),dict(allowed_files=sorted(self.role['allowed_files']+['apps/web/src/foreign.js']))):
+            role=dict(self.role,**change);details=dict(self.details)
+            from native_harness_contract import fingerprint
+            details['role_sha256']=fingerprint(role)
+            with self.subTest(change=change),self.assertRaisesRegex(web.WebIntakeHold,'material_contract_alignment_required'):
+                self.call(role=role,details=details)
+
+    def test_publication_requires_original_admission_binding_and_current_review(self):
+        facts=self.produced()
+        self.assertEqual(self.call(**facts)['binding']['phase'],'publication')
+        original=self.contract['source_outcome'].pop('contract_alignment')
+        with self.assertRaisesRegex(web.WebIntakeHold,'material_original_admission_binding'):self.call(**facts)
+        self.contract['source_outcome']['contract_alignment']=original
+        for rule in ('legacy absence','no getters','unchanged rights'):
+            bad=copy.deepcopy(facts);bad['review'].update(verdict='reject',findings=[{'rule':rule,'finding':'incompatible'}])
+            with self.subTest(rule=rule),self.assertRaisesRegex(web.WebIntakeHold,'material_contract_alignment_required'):
+                self.call(**bad)
+        bad=copy.deepcopy(facts);bad['validation']['receipt']['child_tree_gone']=False
+        with self.assertRaisesRegex(web.WebIntakeHold,'material_contract_alignment_required'):self.call(**bad)
+        bad=copy.deepcopy(facts);bad['review']['source']['head']='0'*40
+        with self.assertRaisesRegex(web.WebIntakeHold,'material_exact_source_review'):self.call(**bad)
+        bad=copy.deepcopy(facts);bad['candidate']['outputs']=[]
+        with self.assertRaisesRegex(web.WebIntakeHold,'material_candidate_context'):self.call(**bad)
+        bad=copy.deepcopy(facts);bad['candidate']['context'][self.selected['scope'][0]]=None
+        with self.assertRaisesRegex(web.WebIntakeHold,'material_candidate_blob'):self.call(**bad)
+
+    def test_readonly_context_and_opaque_receipts_are_not_silent_alignment(self):
+        context=self.context(self.source['head']);context['apps/web/src/record-policy.js']['sha256']='0'*64
+        with self.assertRaisesRegex(web.WebIntakeHold,'material_readonly_context_drift'):self.call(context=context)
+        facts=self.produced();facts['candidate']['context']['integrations/candidates/meal-availability.mjs']['sha256']='0'*64
+        with self.assertRaisesRegex(web.WebIntakeHold,'material_candidate_context'):self.call(**facts)
+        unrelated=copy.deepcopy(self.details);unrelated['contract']['scope']=['apps/web/src/example.js']
+        role=copy.deepcopy(self.role);del role['contract_impact']
+        self.assertIsNone(self.call(role=role,details=unrelated))
+
+
 if __name__ == '__main__':
     unittest.main()
