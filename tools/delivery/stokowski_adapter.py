@@ -1017,6 +1017,204 @@ class CurrentWork:
         self.save()  # Child validates this exact PID before consuming the reservation.
         raise AdmissionError('qualification_proposal_pending: owner handoff required before publication')
 
+    def qualification_disposition(self, issue, kind, next_action, *, evidence=None, **details):
+        """Observation on the existing job; never authority from proposal text."""
+        value=dict(schema='offmenu-qualification-disposition/1',kind=kind,
+            next_actor=self.config['owner'],next_action=next_action,evidence=evidence or {},**details)
+        self.state.setdefault('tasks',{}).setdefault(issue,{})['qualification_disposition']=value
+        self.save()
+        return value
+
+    def _qualification_terminal_evidence(self, issue):
+        """Reopen original pins, not a spec regenerated against newer CONTROL."""
+        record=self.state['intake'][issue];authority=record['authority']
+        spec=self._private_pin(authority['qualification']);selection=record['selection']
+        workspace=self.private(spec['workspace']);directory=qualification_directory(workspace)
+        paths={name:directory/file for name,file in
+            (('intent','intent.json'),('marker','worker-start.json'),('result','result.json'))}
+        if any(p!=p.resolve() or not p.is_file() for p in paths.values()):
+            raise AdmissionError('qualification_recovery_original_artifacts')
+        old_policy_ref=record['owner_policy']
+        policy_raw=protected_owner_bytes(Path(old_policy_ref['path']))
+        if hashlib.sha256(policy_raw).hexdigest()!=old_policy_ref['sha256']:
+            raise AdmissionError('qualification_recovery_policy_pin')
+        old_policy=json.loads(policy_raw)
+        metadata_suffix='. Requested metadata: '+json.dumps(selection,sort_keys=True)
+        prompt_header=spec['prompt'][:-len(metadata_suffix)] if spec['prompt'].endswith(metadata_suffix) else ''
+        if (old_policy.get('schema')!='offmenu-owner-policy-intake/1'
+            or old_policy.get('owner')!=self.config['owner'] or old_policy.get('coordinator_runtime')!=str(self.runtime)
+            or selection.get('identifier')!=issue or selection.get('issue_id')!=authority['issue_id']
+            or selection.get('project_id')!=authority['project_id']
+            or spec['resources']!=old_policy['workclass']['resources']
+            or 'Root-sealed CONTROL head: '+old_policy['source_head']+'.' not in prompt_header):
+            raise AdmissionError('qualification_recovery_policy_binding')
+        discovery=old_policy['workclass'].get('discovery')
+        if selection.get('discovery_only') is True and (not isinstance(discovery,dict)
+            or selection.get('state') not in discovery['states']
+            or selection['project_id'] not in old_policy['workclass']['project_ids']
+            or not (selection.get('assignee_id') in discovery['assignee_ids']
+                or selection.get('assignee_id') is None and discovery['allow_unassigned'])):
+            raise AdmissionError('qualification_recovery_discovery_binding')
+        from stokowski_worker import git,changed_paths
+        if (git(workspace,'rev-parse','HEAD')!=spec['head'] or git(workspace,'branch','--show-current')!=spec['branch']
+            or any(name!=spec['output'] and not (directory==workspace/'qualification-runtime'
+                and name.startswith('qualification-runtime/')) for name in changed_paths(workspace))):
+            raise AdmissionError('qualification_recovery_source_drift')
+        values={name:read_record(p) for name,p in paths.items()}
+        refs={name:dict(path=str(p),sha256=file_sha(p)) for name,p in paths.items()}
+        original=record['qualification_intent'];reservation=original['reservation']
+        binding=dict(branch=spec['branch'],head=spec['head'],owner=authority['owner'],
+            write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
+        lease='qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
+        if (authority['issue']!=issue or authority['issue_id']!=record['issue_id']
+            or authority['owner']!=self.config['owner'] or authority['decision']!='qualification-only'
+            or original['spec']!=authority['qualification'] or original['directory']!=str(directory)
+            or reservation['lease']!=lease or reservation['binding_sha256']!=digest(binding)
+            or reservation['intent_sha256']!=refs['intent']['sha256']
+            or values['intent']['lease']!=lease or values['intent']['binding']!=binding
+            or values['marker']!=dict(lease=lease,pid=original['pid'],parent_pid=reservation['parent_pid'],
+                intent_sha256=reservation['intent_sha256'])
+            or spec['head']!=authority['source_head']
+            or not spec['prompt'].endswith('. Requested metadata: '+json.dumps(selection,sort_keys=True))):
+            raise AdmissionError('qualification_recovery_original_binding')
+        result=values['result'];cached=record.get('qualification_result')
+        if cached is not None and cached!=dict(**refs['result'],record=result):
+            raise AdmissionError('qualification_recovery_result_pin')
+        if (result.get('origin')!='native-qualification' or result.get('lease')!=lease or result.get('child_tree_gone') is not True
+            or result.get('requested_model')!=MODEL or result.get('requested_effort')!='medium'
+            or result.get('provider_route')!='codex-chatgpt' or result.get('authority')!='proposal-only'
+            or result.get('accepted_delivery') is not False):
+            raise AdmissionError('qualification_recovery_unknown_effect')
+        child=getattr(self,'_qualification_children',{}).get(str(directory))
+        if child is not None:
+            if child.pid!=original['pid'] or child.poll() is None:
+                raise AdmissionError('qualification_recovery_unknown_effect')
+            child.wait()
+        elif Path('/proc',str(original['pid'])).exists():
+            raise AdmissionError('qualification_recovery_unknown_effect')
+        capacity=read_record(self.runtime/'capacity-policy.json')
+        dbpath=Path(capacity['symphony']['pool_path'])/'state.sqlite'
+        if dbpath!=dbpath.resolve() or not dbpath.is_file():
+            raise AdmissionError('qualification_recovery_pool_custody')
+        with sqlite3.connect(dbpath.as_uri()+'?mode=ro',uri=True) as db:
+            row=db.execute('SELECT binding,fingerprint,status,outcome FROM leases WHERE id=?',(lease,)).fetchone()
+        expected=('finished','succeeded') if result.get('status')=='succeeded' else ('failed','failed')
+        if (result.get('status') not in ('succeeded','failed') or row is None
+            or json.loads(row[0])!=binding or row[1]!=digest(binding) or row[2:]!=expected):
+            raise AdmissionError('qualification_recovery_unknown_effect')
+        return record,spec,directory,result,dict(refs,spec=authority['qualification'],policy=old_policy_ref,
+            producer_control_source_head=old_policy['source_head'],task_source_head=spec['head'],
+            selection_sha256=digest(selection),lease=lease,pool_status=expected[0])
+
+    def recover_qualification(self, issue):
+        """One job at the existing poll; no model retries or second scheduler."""
+        self.guard()
+        if self.read_only or not self.owner_custody or self.stopping or (self.runtime/'cancel.json').exists():
+            raise AdmissionError('qualification_recovery_owner_required')
+        record=self.state.get('intake',{}).get(issue,{})
+        if not record.get('qualification_intent'):
+            return None
+        try:
+            record,spec,directory,result,refs=self._qualification_terminal_evidence(issue)
+            prelaunch=(result.get('status')=='failed' and result.get('child_started') is False
+                and result.get('error_type')=='ConfinementError'
+                and result.get('launch_classification')=='confinement-prelaunch-refusal')
+            if prelaunch:
+                if record['owner_policy']==self.config.get('owner_intake_policy'):
+                    return self.qualification_disposition(issue,'current-defect',
+                        'Repair the current producer; fresh sealed policy is required before another attempt.',evidence=refs)
+                task=self.state.setdefault('tasks',{}).setdefault(issue,{})
+                key=digest(dict(version='prelaunch-new-policy/1',result=refs['result'],
+                    next_policy=self.config['owner_intake_policy']))
+                retry=task.get('qualification_retry')
+                if retry is None or retry.get('key')!=key:
+                    # Native Stokowski's first-retry 10s delay, bounded to one
+                    # fresh sealed policy attempt on the existing poll.
+                    task['qualification_retry']=dict(key=key,attempt=1,not_before=time.time()+10,
+                        policy=self.config['owner_intake_policy'],maximum_attempts=1)
+                    return self.qualification_disposition(issue,'retry-backoff',
+                        'Existing poll will archive this proven prelaunch refusal and admit the fresh policy once.',evidence=refs)
+                if time.time()<retry['not_before']:
+                    return self.qualification_disposition(issue,'retry-backoff',
+                        'Await the bounded normal-poll eligibility time.',evidence=refs,not_before=retry['not_before'])
+                if retry.get('attempt')!=1 or retry.get('maximum_attempts')!=1:
+                    raise AdmissionError('qualification_recovery_retry_budget')
+                self.archive_qualification_confinement_refusal(issue,observed_result_ref=refs['result'])
+                self.qualification_disposition(issue,'fresh-policy-ready',
+                    'Continue ordinary capacity and source admission with the new policy identity.',evidence=refs)
+                return None
+            if record.get('selection',{}).get('discovery_only') is not True:
+                return None  # Existing coding/review consumers retain their contract.
+            if result['status']=='succeeded':
+                output=self.private(spec['workspace'])/spec['output']
+                core=qualification_discovery_core(read_record(output),record['selection'],allow_envelope=False)
+                if file_sha(output)!=result.get('output_sha256') or result.get('proposal')!=core:
+                    raise AdmissionError('qualification_recovery_valid_output_pin')
+                return self.qualification_disposition(issue,'valid-discovery-history',
+                    'Existing owner must qualify the review, metadata or domain continuation; discovery grants no coding.',
+                    evidence=dict(refs,output=dict(path=str(output),sha256=file_sha(output))))
+            if (result.get('reason')!='qualification_output_schema' or result.get('exit_code')!=0
+                or result.get('turn_completed') is not True or not result.get('session_id')):
+                raise AdmissionError('qualification_recovery_unsupported_failure')
+            raw_path=directory/'attempts'/'qualification'/'final-message.txt'
+            events_path=directory/'stdout.jsonl'
+            if any(p!=p.resolve() or not p.is_file() for p in (raw_path,events_path)):
+                raise AdmissionError('qualification_recovery_original_artifacts')
+            if raw_path.stat().st_size>1048576:
+                raise AdmissionError('qualification_recovery_output_bounds')
+            raw=read_record(raw_path);core=qualification_discovery_core(raw,record['selection'],allow_envelope=True)
+            if set(raw)==set(core):
+                raise AdmissionError('qualification_recovery_unsupported_failure')
+            from stokowski_worker import summarize_events
+            session=summarize_events(events_path)
+            session_ids=[]
+            with events_path.open() as stream:
+                for line in stream:
+                    event=json.loads(line)
+                    if not isinstance(event,dict):
+                        raise AdmissionError('qualification_recovery_unsupported_failure')
+                    if event.get('type')=='thread.started':session_ids.append(event.get('thread_id'))
+            if (not session_ids or any(value!=result['session_id'] for value in session_ids)
+                or session.get('session_id')!=result['session_id'] or session.get('turn_completed') is not True):
+                raise AdmissionError('qualification_recovery_unknown_effect')
+            refs.update(raw=dict(path=str(raw_path),sha256=file_sha(raw_path)),
+                events=dict(path=str(events_path),sha256=file_sha(events_path)))
+            version='discovery-identity-envelope/1'
+            key=digest(dict(version=version,inputs=refs,consumer=self.config['source_head']))
+            derived=dict(schema='offmenu-derived-discovery/1',migration=version,key=key,inputs=refs,
+                consumer_source_head=self.config['source_head'],original_status='failed',core=core,
+                session_id=result['session_id'],authority='discovery-only-no-coding-promotion',accepted_delivery=False)
+            path=directory/('derived-discovery-'+key+'.json')
+            if path!=path.resolve():
+                raise AdmissionError('qualification_recovery_derived_conflict')
+            if path.exists():
+                if read_record(path)!=derived:
+                    raise AdmissionError('qualification_recovery_derived_conflict')
+            else:
+                checkpoint(path,derived)
+            previous=record.get('qualification_derived')
+            if previous is not None and previous.get('key')!=key:
+                record.setdefault('qualification_derived_history',[]).append(previous)
+            record['qualification_derived']=dict(path=str(path),sha256=file_sha(path),migration=version,key=key)
+            return self.qualification_disposition(issue,'derived-discovery-only',
+                'Existing owner must qualify the domain continuation using this derived evidence and original failed receipts.',
+                evidence=dict(refs,derived=record['qualification_derived']))
+        except (AdmissionError,OSError,ValueError,KeyError,TypeError,sqlite3.Error) as error:
+            code=str(error) if isinstance(error,AdmissionError) else type(error).__name__
+            if code in ('qualification_recovery_unknown_effect','qualification_recovery_original_artifacts'):
+                kind='unknown-effect'
+            elif isinstance(error,PermissionError):
+                kind='prerequisite-access'
+            elif code in ('qualification_recovery_unsupported_failure','qualification_recovery_unsupported_envelope',
+                          'duplicate_current_key','JSONDecodeError','qualification_recovery_output_bounds'):
+                kind='unsupported-migration'
+            else:
+                kind='evidence-conflict'
+            return self.qualification_disposition(issue,kind,
+                'Existing owner must reconcile the exact original evidence; no automatic model retry.',
+                evidence=dict(reference=record.get('reference'),intent=record.get('qualification_intent')),
+                reason=str(error)[:256])
+
     def archive_qualification_confinement_refusal(self, issue, *, observed_result_ref=None):
         """Archive a bound, already-failed no-child result for a new policy.
 
@@ -1756,8 +1954,21 @@ class CurrentWork:
                 task[name] = {'path': str(path), 'sha256': file_sha(path), 'record': read_record(path)}
 
     def defer(self, issue, reason):
-        self.state['tasks'].setdefault(issue, {})['defer'] = reason
-        self.save()
+        task=self.state['tasks'].setdefault(issue,{})
+        task['defer']=reason
+        if reason.startswith('owner_policy_recovery_') or reason=='owner_policy_tracker_terminal':
+            self.save();return  # Keep the precise typed evidence disposition.
+        if reason.startswith('qualification_admission_deferred:') or reason=='provider_unavailable_or_stale':
+            kind='capacity-deferred';action='Existing engine will recheck actual capacity/provider admission on its normal poll.'
+        elif reason in ('owner_policy_tracker_binding','owner_policy_dependency_native_unreconciled','owner_policy_contract_missing'):
+            kind='prerequisite';action='Existing owner must qualify tracker ownership, dependencies or the sealed continuation.'
+        elif reason.startswith('owner_policy_discovery_only'):
+            kind='discovery-owner-continuation';action='Observe the original attempt, then route qualified discovery evidence to the existing domain owner.'
+        else:
+            kind='current-defect-or-unsupported';action='Existing owner must inspect the exact per-job source/evidence; unrelated eligible jobs continue.'
+        record=self.state.get('intake',{}).get(issue,{})
+        self.qualification_disposition(issue,kind,action,evidence=dict(
+            reference=record.get('reference'),intent=record.get('qualification_intent')),reason=reason[:256])
 
     def _check_task_control_source(self, issue, manifest, source, *, review=False, observation=False):
         """Completed evidence may precede its guarded protected controller.
@@ -4865,6 +5076,21 @@ async def reconcile_metadata(runtime):
         print(json.dumps({'status':'reconciled','results':results,'credential_exported':False}))
     finally:
         await client.close()
+
+
+def qualification_discovery_core(value, selection, *, allow_envelope):
+    """Versioned known identity extras only; proposal prose never grants rights."""
+    core={'schema','proposal','missing_inputs'}
+    extras=set(value)-core
+    known={'identifier','issue_id','project_id','assignee_id','dependencies','state','discovery_only'}
+    if (not core<=set(value) or extras and not allow_envelope or not extras<=known
+        or value.get('schema')!='offmenu-qualification-proposal/1'
+        or not isinstance(value.get('proposal'),str) or not isinstance(value.get('missing_inputs'),list)
+        or any(not isinstance(item,str) for item in value.get('missing_inputs',[]))):
+        raise AdmissionError('qualification_recovery_unsupported_envelope')
+    if any(key not in selection or digest(value[key])!=digest(selection[key]) for key in extras):
+        raise AdmissionError('qualification_recovery_identity_mismatch')
+    return {key:value[key] for key in sorted(core)}
 
 
 def qualification_mkdirs(root, path, *, exclusive_leaf=False):
