@@ -159,6 +159,19 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(self.local(p.STATE + '/' + p.RECEIPT).exists())
         self.assertFalse(self.local(p.TARGET).exists())
 
+    def test_role_native_admission_rejects_unbound_role_or_unknown_terminal(self):
+        from test_native_publisher_invocation import web_role_fixture,module as invocation
+        c=web_role_fixture();p._native_source_admission(c)
+        for change in (
+            lambda c:c['integration_admission']['native_origin']['web_intake'].update(role_sha256='0'*64),
+            lambda c:c['integration_admission']['native_origin']['web_intake'].update(admission=None),
+            lambda c:c['snapshot']['validation'].update(status='unknown'),
+            lambda c:c['snapshot']['validation'].update(child_tree_gone=False),
+        ):
+            candidate=copy.deepcopy(c);change(candidate)
+            with self.subTest(change=change),self.assertRaises((p.InstallError,invocation.InvocationHold)):
+                p._native_source_admission(candidate)
+
     def test_javascript_native_admission_rechecks_sealed_profile_and_terminal_state(self):
         from test_native_publisher_invocation import javascript_fixture,module as invocation
         c=javascript_fixture();p._native_source_admission(c)

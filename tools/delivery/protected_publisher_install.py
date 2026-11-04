@@ -254,7 +254,7 @@ def _native_source_admission(c):
             head=b['head'],tree=b['tree'],target='develop',policy_sha256=n['source'].get('policy_sha256'))
         and _hex(n['source']['policy_sha256'])
         and set(o) == {'version','kind','profile','source_sha256','packet_sha256','validation_operation_key',
-            'outputs','native_receipt','validation_receipt'} | ({'javascript_profile'} if o.get('profile')=='delivery-javascript-focused' else set())
+            'outputs','native_receipt','validation_receipt'} | (({'javascript_profile'} | ({'web_intake'} if 'web_intake' in o else set())) if o.get('profile')=='delivery-javascript-focused' else set())
         and type(o['version']) is int and o['version'] == 1 and o['kind'] == 'native-v1'
         and (o['profile'] == 'enrichment-resilience-focused' or
              delegated and o['profile'] in c['native_policy']['profiles'])

@@ -590,3 +590,26 @@ test('sealed JavaScript source admission rejects payload-only profile and unknow
     c=>c.snapshot.review.independent=false,
   ]) {const value=clone(before);change(value);assert.throws(()=>qualifyIntegrationAdmission(value));}
 });
+
+
+test('role-derived JavaScript publication enforces Root bounds and original admission',async()=>{
+  const python=process.env.OFFMENU_DELIVERY_TEST_PYTHON || fileURLToPath(new URL('../../.venv-delivery/bin/python',import.meta.url));
+  const {stdout}=await promisify(execFile)(python,['-B','-c',
+    'import json; from test_native_publisher_invocation import web_role_fixture; print(json.dumps(web_role_fixture()))'],
+    {cwd:resolve('.'),env:{PATH:'/usr/bin:/bin',PYTHONPATH:resolve('tools/delivery')+':'+resolve('tests/delivery'),LANG:'C.UTF-8'}});
+  const c=JSON.parse(stdout);assert.equal(qualifyIntegrationAdmission(c),c.integration_admission);
+  assert.deepEqual(qualifyJavascriptPublication(c),c.integration_admission.native_origin.javascript_profile);
+  const overlap=clone(c);overlap.native_policy.web_intake.roles.overlap={...clone(overlap.native_policy.web_intake.roles['web-source']),tap_tests:2};
+  assert.throws(()=>qualifyJavascriptPublication(overlap));
+  for(const change of [
+    c=>delete c.integration_admission.native_origin.web_intake,
+    c=>c.integration_admission.native_origin.web_intake.role='payload-role',
+    c=>c.integration_admission.native_origin.web_intake.role_sha256='0'.repeat(64),
+    c=>c.integration_admission.native_origin.web_intake.qualification_sha256='',
+    c=>c.integration_admission.native_origin.web_intake.admission.path='/other/admission.json',
+    c=>c.integration_admission.native_origin.javascript_profile.test_paths=['tests/web/foreign.test.mjs'],
+    c=>c.integration_admission.native_origin.javascript_profile.tap_tests=2,
+    c=>c.native_policy.web_intake.roles['web-source'].producer.source_sha256='0'.repeat(64),
+    c=>c.snapshot.validation.status='unknown',
+  ]) {const value=clone(c);change(value);assert.throws(()=>qualifyIntegrationAdmission(value));}
+});

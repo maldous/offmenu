@@ -120,10 +120,65 @@ export function qualifyJavascriptProfile(v) {
   return v;
 }
 
+export function qualifyWebIntakePolicy(value,pins,projects) {
+  check(exact(value,['version','roles']) && value.version===1 && value.roles && !Array.isArray(value.roles) &&
+    Object.keys(value.roles).length>0 && Object.keys(value.roles).length<=16);
+  const uuid=x=>typeof x==='string' && x.length===36 && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x) && !/^0{8}-0{4}-0{4}-0{4}-0{12}$/.test(x);
+  const paths=(a,min,max)=>Array.isArray(a) && a.length>=min && a.length<=max && a.every(x=>typeof x==='string') &&
+    same(a,[...new Set(a)].sort()) && a.every(x=>x.length<=256 && !/[\r\n]/.test(x) &&
+      /^(?:apps\/web\/(?:src|server)|src|tests\/(?:web|edge|compat))\/[A-Za-z0-9_./-]+\.(?:js|mjs)$/.test(x) &&
+      x.split('/').every(v=>v && !v.startsWith('.')));
+  for(const [name,r] of Object.entries(value.roles)) {
+    check(/^[a-z][a-z0-9-]{0,63}$/.test(name) && !/[\r\n]/.test(name) &&
+      exact(r,['project_id','team_id','allowed_files','test_paths','tap_tests','resources','timeout_seconds','acceptance','rights','producer']) &&
+      uuid(r.project_id) && uuid(r.team_id) && projects.includes(r.project_id) && paths(r.allowed_files,1,16) && paths(r.test_paths,1,4) &&
+      r.test_paths.every(x=>r.allowed_files.includes(x) && /^tests\/(?:web|edge|compat)\/[A-Za-z0-9_-]+\.test\.(?:js|mjs)$/.test(x)) &&
+      Number.isSafeInteger(r.tap_tests) && r.tap_tests>=1 && r.tap_tests<=10000);
+    const a=r.resources;
+    check(exact(a,['cpu_millis','memory_bytes','io_slots','output_bytes']) &&
+      ['cpu_millis','memory_bytes','output_bytes'].every(k=>Number.isSafeInteger(a[k]) && a[k]>=(k==='output_bytes'?0:1)) &&
+      Number.isFinite(a.io_slots) && a.io_slots>=.125 && Number.isSafeInteger(a.io_slots*8) &&
+      Number.isSafeInteger(r.timeout_seconds) && r.timeout_seconds>=1 && r.timeout_seconds<=600 && r.rights==='source-only-synthetic' &&
+      Array.isArray(r.acceptance) && r.acceptance.length>0 && r.acceptance.length<=7 && new Set(r.acceptance).size===r.acceptance.length &&
+      r.acceptance.every(x=>typeof x==='string' && x.trim().length>0 && x.trim().length<=1024) &&
+      exact(r.producer,['kind','source_path','source_sha256']) && r.producer.kind==='agent' &&
+      r.producer.source_path==='tools/delivery/stokowski_worker.py' && hex(r.producer.source_sha256) &&
+      pins[r.producer.source_path]===r.producer.source_sha256);
+  }
+  return value;
+}
+
+export function qualifyWebIntakePublication(c,v,proof) {
+  const p=qualifyNativePolicy(c),b=c.binding,o=c.integration_admission.native_origin;
+  check(exact(proof,['version','role','role_sha256','qualification_sha256','source_ref','admission']) && proof.version===1 &&
+    typeof proof.role==='string' && hex(proof.role_sha256) && hex(proof.qualification_sha256));
+  const roles=p.web_intake?.roles??{},role=roles[proof.role];
+  check(role && fingerprint(role)===proof.role_sha256);
+  const matches=Object.entries(roles).filter(([name,r])=>r.project_id===v.project_id && r.team_id===role.team_id &&
+    [...v.scope,...v.input_paths].every(x=>r.allowed_files.includes(x)) && same(v.test_paths,r.test_paths));
+  check(matches.length===1 && matches[0][0]===proof.role && v.tap_tests===role.tap_tests && same(v.output_paths,v.scope));
+  const ref=r=>exact(r,['path','sha256']) && hex(r.sha256) && typeof r.path==='string' &&
+    /^\/[a-zA-Z0-9_./-]{1,511}$/.test(r.path) && !/[\r\n]/.test(r.path) && !r.path.includes('//') &&
+    !r.path.split('/').some(x=>x==='.'||x==='..');
+  const native=o.native_receipt.path;
+  const sources=c.snapshot.web_intake_qualification_sources;
+  check(exact(sources,['spec','authority','intent','result','output']) && Object.values(sources).every(ref));
+  check(ref(proof.source_ref) && ref(proof.admission) && /\/attempts\/UIF-[1-9][0-9]*\/receipt\.json$/.test(native) &&
+    proof.admission.path===native.replace(/\/attempts\/UIF-[1-9][0-9]*\/receipt\.json$/,'/current-admission.json') &&
+    v.source.repository===b.repository && v.source.head===b.base);
+  return v;
+}
+
 export function qualifyJavascriptPublication(c) {
   const p=qualifyNativePolicy(c),n=c.snapshot.native_runtime,b=c.binding,o=c.integration_admission.native_origin;
   check(o.profile==='delivery-javascript-focused');
-  const matches=Object.values(p.javascript_validation.contracts).filter(v=>v.issue_id===n.issue_id && v.project_id===n.project_id);
+  const supplied=qualifyJavascriptProfile(o.javascript_profile);
+  if(Object.hasOwn(o,'web_intake')) {
+    const v=qualifyWebIntakePublication(c,supplied,o.web_intake);
+    check(v.issue_id===n.issue_id && v.project_id===n.project_id && same(Object.keys(b.outputs).sort(),[...v.output_paths].sort()));
+    return v;
+  }
+  const matches=Object.values(p.javascript_validation?.contracts??{}).filter(v=>v.issue_id===n.issue_id && v.project_id===n.project_id);
   check(matches.length===1 && same(o.javascript_profile,matches[0]));
   const v=matches[0];
   check(v.source.repository===b.repository && v.source.head===b.base &&
@@ -133,7 +188,7 @@ export function qualifyJavascriptPublication(c) {
 
 export function qualifyNativePolicy(c) {
   const p=c.native_policy;
-  const extra=['project_source','javascript_validation'].filter(k=>Object.hasOwn(p??{},k));
+  const extra=['project_source','javascript_validation','web_intake'].filter(k=>Object.hasOwn(p??{},k));
   check(c.version===1 && exact(p,['version','kind','owner','project_ids','controller_runtime',
     'source_head','source_sha256','owner_python_sha256','profiles','automatic_integration_enabled',...extra]) && p.version===1 &&
     p.kind==='native-source-publication-policy-v1' && p.owner===c.logicalOwner && p.automatic_integration_enabled===true &&
@@ -148,24 +203,29 @@ export function qualifyNativePolicy(c) {
       !n.split('/').some(v=>v==='.'||v==='..') && hex(h)) &&
     p.profiles && Object.keys(p.profiles).length>0 && Object.keys(p.profiles).length<=3 &&
     Object.entries(p.profiles).every(([n,s])=>['enrichment-resilience-focused','delivery-unit-focused','delivery-javascript-focused'].includes(n) &&
-      exact(s,['allowed_paths']) && Array.isArray(s.allowed_paths) && s.allowed_paths.length>0 && s.allowed_paths.length<=(n==='delivery-javascript-focused'?128:16) &&
+      exact(s,['allowed_paths']) && Array.isArray(s.allowed_paths) && s.allowed_paths.length>0 && s.allowed_paths.length<=(n==='delivery-javascript-focused'?384:16) &&
       new Set(s.allowed_paths).size===s.allowed_paths.length && s.allowed_paths.every(v=>typeof v==='string' &&
         (n==='delivery-javascript-focused'||/^(?:(?:tools\/delivery|tests\/delivery|src\/offmenu\/delivery|tests\/web)\/[a-zA-Z0-9_.-]+|docs\/development\/project-aware-intake\.md)$/.test(v)) &&
         (n!=='delivery-unit-focused'||v.endsWith('.py')||v==='docs/development/project-aware-intake.md'))));
   const js=p.javascript_validation;
-  check(Object.hasOwn(p.profiles,'delivery-javascript-focused')===(js!==undefined));
+  check(Object.hasOwn(p.profiles,'delivery-javascript-focused')===['javascript_validation','web_intake'].some(k=>Object.hasOwn(p,k)));
+  const outputs=new Set();
   if(js!==undefined) {
     check(exact(js,['version','contracts']) && js.version===1 && js.contracts && !Array.isArray(js.contracts) &&
       Object.keys(js.contracts).length>0 && Object.keys(js.contracts).length<=32);
-    const ids=new Set(),outputs=new Set();
+    const ids=new Set();
     for(const [issue,value] of Object.entries(js.contracts)) {
       check(/^UIF-[1-9][0-9]*$/.test(issue));qualifyJavascriptProfile(value);
       check(p.project_ids.includes(value.project_id) && !ids.has(value.issue_id));ids.add(value.issue_id);
       value.output_paths.forEach(v=>outputs.add(v));
     }
-    check(same(p.profiles['delivery-javascript-focused'].allowed_paths,
-      [...outputs].sort((a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b)))));
   }
+  if(Object.hasOwn(p,'web_intake')) {
+    qualifyWebIntakePolicy(p.web_intake,p.source_sha256,p.project_ids);check(Object.hasOwn(p,'project_source'));
+    Object.values(p.web_intake.roles).forEach(r=>r.allowed_files.forEach(x=>outputs.add(x)));
+  }
+  if(Object.hasOwn(p.profiles,'delivery-javascript-focused'))check(same(p.profiles['delivery-javascript-focused'].allowed_paths,
+    [...outputs].sort((a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b)))));
   if(Object.hasOwn(p,'project_source')) {
     const s=p.project_source;
     check(exact(s,['repository','branch','origin','source_repository','seed','accepted_facts_path']) &&
@@ -213,7 +273,7 @@ function qualifyNativeSourceAdmission(c) {
     same(n.source,{repository:b.repository,branch:b.head_branch,base:b.base,head:b.head,
       tree:b.tree,target:'develop',policy_sha256:n.source?.policy_sha256}) && hex(n.source.policy_sha256) &&
     exact(o,['version','kind','profile','source_sha256','packet_sha256','validation_operation_key',
-      'outputs','native_receipt','validation_receipt',...(o?.profile==='delivery-javascript-focused'?['javascript_profile']:[])]) && o.version===1 && o.kind==='native-v1' &&
+      'outputs','native_receipt','validation_receipt',...(o?.profile==='delivery-javascript-focused'?['javascript_profile',...(Object.hasOwn(o,'web_intake')?['web_intake']:[])]:[])]) && o.version===1 && o.kind==='native-v1' &&
     (o.profile==='enrichment-resilience-focused' || (delegated && c.native_policy.profiles[o.profile])) && o.source_sha256===fingerprint(n.source) &&
     o.packet_sha256===n.packet_sha256 && o.validation_operation_key===b.validation_operation_key &&
     same(o.outputs,b.outputs) && Object.keys(b.outputs).length>0 &&
