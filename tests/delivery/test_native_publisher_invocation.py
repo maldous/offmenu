@@ -176,6 +176,25 @@ class InvocationTests(unittest.TestCase):
         self.host.prepare()
         self.config, self.envelope = fixture()
 
+    def test_public_capabilities_are_detached_policy_data_without_private_config(self):
+        c=javascript_fixture()
+        c.update(appId=12345,keyPath='/private/synthetic.pem',workspace='/private/claim')
+        expected=dict(version=1,owner=c['logicalOwner'],
+            controller_runtime=c['native_policy']['controller_runtime'],
+            source_head=c['sourceHead'],review_template_sha256='c'*64,
+            python_sha256=c['native_policy']['owner_python_sha256'],project_ids=c['native_policy']['project_ids'],
+            profiles=c['native_policy']['profiles'])
+        view=module.native_publication_capabilities(c,review_template_sha256='c'*64)
+        self.assertEqual(view,expected)
+        self.assertEqual(set(view),{'version','owner','controller_runtime','source_head',
+            'review_template_sha256','python_sha256','project_ids','profiles'})
+        self.assertNotIn('/private/',json.dumps(view))
+        view['profiles']['delivery-javascript-focused']['allowed_paths'].append('mutated')
+        self.assertEqual(module.native_publication_capabilities(c,review_template_sha256='c'*64),expected)
+        broken=copy.deepcopy(c);broken['native_policy']['source_head']='0'*40
+        with self.assertRaises(module.InvocationHold):module.native_publication_capabilities(broken,review_template_sha256='c'*64)
+        with self.assertRaises(module.InvocationHold):module.native_publication_capabilities(c,review_template_sha256='unqualified')
+
     def test_javascript_policy_and_publication_require_exact_sealed_association(self):
         c=javascript_fixture();before=copy.deepcopy(c)
         self.assertEqual(module.javascript_publication(c),c['native_policy']['javascript_validation']['contracts']['UIF-142'])
