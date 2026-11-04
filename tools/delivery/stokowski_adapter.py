@@ -482,13 +482,25 @@ class CurrentWork:
             raise AdmissionError('replacement_identity')
         runtime = self.private(entry['runtime'])
         policy = read_record(SOURCE/'tools/delivery/capacity-policy.json')
+        policy_sha256 = self.config['policy_sha256']
+        if manifest is None:
+            catalog = self.catalog_record()['entries']
+            if (previous in catalog and entry in catalog
+                and file_sha(self.private(previous['runtime'])/'capacity-policy.json') != policy_sha256):
+                # Startup precedes self.entries. Only an already sealed edge
+                # may reopen its original policy; fresh publication stays current.
+                original = self._unit_policy_sha256(previous['issue'],entry=previous)
+                if self._unit_policy_sha256(entry['issue'],entry=entry) != original:
+                    raise AdmissionError('replacement_new_admission')
+                policy_sha256 = original
+                policy = read_record(self.private(previous['runtime'])/'capacity-policy.json')
         witness = replacement.refusal_witness(previous, entry['replacement_of'], root=self.root,
-            owner=self.config['owner'], policy=policy, policy_sha256=self.config['policy_sha256'])
+            owner=self.config['owner'], policy=policy, policy_sha256=policy_sha256)
         if manifest is None:
             admission = replacement.record(runtime/'current-admission.json', self.root, entry['admission_sha256'])
             if (admission['owner'] != self.config['owner'] or admission['issue'] != entry['issue']
                 or admission['issue_id'] != entry['issue_id']
-                or admission['policy_sha256'] != self.config['policy_sha256']):
+                or admission['policy_sha256'] != policy_sha256):
                 raise AdmissionError('replacement_new_admission')
             manifest = replacement.record(runtime/'manifest.json', self.root, admission['manifest_sha256'])
             request_sha256 = admission['request_sha256']
@@ -1809,7 +1821,7 @@ class CurrentWork:
                     raise AdmissionError('current_retained_lease_requires_reconciliation')
         return runtime, manifest, source
 
-    def _unit_policy_sha256(self, issue):
+    def _unit_policy_sha256(self, issue, *, entry=None):
         """Original sealed unit policy for read-only continuation, never admission.
 
         Callers retain the current-source guard and full origin/terminal checks.
@@ -1817,7 +1829,11 @@ class CurrentWork:
         policy additionally needs its original admitted Git bytes. No old code
         is executed, no artifact is repinned and no unknown effect is released.
         """
-        entry = self.entries.get(issue)
+        if entry is None:
+            entry = self.entries.get(issue)
+        elif (not self.owner_custody or entry.get('issue') != issue
+              or entry not in self.catalog_record()['entries']):
+            raise AdmissionError('current_policy_drift')
         if entry is None:
             raise AdmissionError('current_policy_drift')
         runtime = self.private(entry['runtime'])
