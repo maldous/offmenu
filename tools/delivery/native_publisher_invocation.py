@@ -221,20 +221,20 @@ def native_policy(config):
     return p
 
 
-def native_publication_capabilities(config, *, review_template_sha256):
+def native_publication_capabilities(config):
     """Public data projection, not proof of actor qualification or admission.
 
     Adoption obtains config through the existing qualified publisher loader as
-    its real actor, then Root may seal this view in ownerpolicy.delivery_tail.
+    its real actor. Root normalizes it with actual owner metadata and seals the
+    inline ownerpolicy.delivery_tail; this reader does not invent that metadata.
     No configuration/credential/claim digest or private-read route is exported.
     """
     p=native_policy(config)
-    require(hex64(review_template_sha256),'native_capability_review_template')
-    return json.loads(json.dumps(dict(version=1,
+    value=dict(schema='offmenu-native-publication-capabilities/1',
         owner=p['owner'],controller_runtime=p['controller_runtime'],
-        source_head=p['source_head'],review_template_sha256=review_template_sha256,
-        python_sha256=p['owner_python_sha256'],project_ids=p['project_ids'],
-        profiles=p['profiles'])))
+        source=dict(head=p['source_head'],sha256=p['source_sha256']),profiles=p['profiles'])
+    if 'web_intake' in p:value['web_intake']=p['web_intake']
+    return json.loads(json.dumps(value))
 
 
 def project_source(value):
