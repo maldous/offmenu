@@ -4,8 +4,15 @@ UIF's [general harness design](native-platform-harness.md#general-framework-and-
 serves subprojects. The implementation described below is the current
 OffMenu/UIF binding, not a general repository registration API. Both supported
 Linear routes currently consume OffMenu repository/source and protected-publisher
-contracts. Adding a project UUID or reusing this policy for CircularKey would
+contracts. Adding a project UUID or reusing this policy for CircularQuay would
 not qualify its source, tools, rights, review, publication or coordinator.
+
+The [subproject contracts](delivery-architecture.md#subproject-contracts) retain
+each project's purpose, toolchain, authority and privacy boundaries. Actual
+CircularQuay project/issue IDs and an owner-selected unclaimed first unit are
+required inputs; the current OffMenu/UIF UUIDs cannot stand in for them.
+Project-bound [classification and saved views](delivery-architecture.md#classification-and-saved-views)
+observe these identities without moving issues or creating execution authority.
 
 The existing protected owner can admit the two already supported exact project
 pairs in one current coordinator. Stokowski 1.1.0 supplies native

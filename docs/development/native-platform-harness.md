@@ -7,15 +7,15 @@ separate. UIF-120 owns the outcome; UIF-121–130 divide the reviewed implementa
 ## General framework and qualified project bindings
 
 UIF is the general delivery harness for subprojects, including OffMenu and
-CircularKey. Its design covers source selection, admitted execution, validation,
+CircularQuay. Its design covers source selection, admitted execution, validation,
 independent review, publication and recovery under each project's authority.
 The implementation in this repository currently qualifies specific OffMenu/UIF
 bindings. Two Linear project routes do not establish two repository adapters or
-general multi-project delivery. OffMenu checks cannot establish CircularKey
+general multi-project delivery. OffMenu checks cannot establish CircularQuay
 support, toolchain compatibility or permission to operate that project.
 
 Each project's existing coordinator retains its requirements and subtasks;
-CircularKey's ultimate coordinator continues to own CircularKey work. Root/Gateway
+CircularQuay's ultimate coordinator continues to own CircularQuay work. Root/Gateway
 use the established owner routes for framework changes and exceptions. This
 design adds no planner, controller, queue or competing project coordinator.
 
@@ -37,10 +37,18 @@ paths and test counts belong to the OffMenu adapter's reviewed authority. Shared
 contract, source, lifecycle and publisher code that rejects other repositories
 is a separate generalization gap; renaming those constants would not qualify it.
 
-This clarification does not admit CircularKey, extend rights or alter runtime
+This clarification does not admit CircularQuay, extend rights or alter runtime
 policy. It proceeds independently of the current OffMenu adoption cut. Further
 implementation needs a bounded unit with actual second-project inputs, exact
 owner and source/profile/publication contracts, followed by independent review.
+
+The [subproject contracts](delivery-architecture.md#subproject-contracts) describe
+OffMenu and CircularQuay purposes, repositories, toolchains and authority/privacy
+boundaries. Concrete CQ configuration preparation runs now alongside OffMenu
+fixes. Shared code changes require an explicitly appointed smallest source cut;
+the existing Go1.27.3/profile and repository restrictions cannot be resolved by
+relabeling a JavaScript task. Draft fields, synthetic callsite evidence, installed
+capability and real delivery remain separate facts.
 
 ## Source and release flow
 

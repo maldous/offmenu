@@ -61,12 +61,12 @@ main. Existing production, CIX, source/data and credential boundaries still appl
 ## General framework and project ownership
 
 UIF is designed as a general harness for subprojects, including OffMenu and
-CircularKey. The [harness contract](native-platform-harness.md#general-framework-and-qualified-project-bindings)
+CircularQuay. The [harness contract](native-platform-harness.md#general-framework-and-qualified-project-bindings)
 separates that design from the specific OffMenu bindings qualified in this
 repository. Source presence, two Linear routes and synthetic OffMenu checks do
-not establish general multi-repository operation or CircularKey support.
+not establish general multi-repository operation or CircularQuay support.
 Each project's existing coordinator remains accountable for its requirements
-and subtasks; CircularKey's ultimate coordinator is not replaced by this harness
+and subtasks; CircularQuay's ultimate coordinator is not replaced by this harness
 documentation or by another framework planner. Root/Gateway retain the existing
 framework change and exception routes.
 
@@ -78,6 +78,26 @@ and publisher consumers. The existing `offmenu` module/path names alone are not
 proof of a defect; the enforced identity and custody checks determine support.
 
 ## Multi-project verification gap
+
+### Subproject contracts
+
+The project descriptions below identify purpose and current evidence, not new
+execution grants. CircularQuay is the canonical name; earlier “CircularKey”
+wording referred to the same project and must not create another identity.
+
+| Project | Purpose and source/toolchain evidence | Authority, privacy and publication |
+| --- | --- | --- |
+| OffMenu | The [product North Star](../../README.md) connects household product/ingredient knowledge, cooking, consumption, planning and shopping. It explicitly distinguishes intended experience from available behavior. Repository `maldous/offmenu`; accepted product and installed control sources have separate pins. The maintainer baseline is Node 24/Python 3.12; each admitted profile still needs its actual fixed tool/runtime and source evidence. | Existing product owners and Root's shared integration/Linear authority remain in place. Household/profile/health information and held food-source bodies retain their specific rights and custody. The current source-only synthetic role is not corpus access or live ordering authority. Develop integration, reviewed main/tag release and product deployment are separate. |
+| CircularQuay | Its [revision-scoped README](https://github.com/maldous/CircularQuay/blob/74e17dd62ac83d6504d6589e9d7a46b26ee77252/README.md) describes workload-scoped delivery of secrets from existing stores, with optional identity/MCP controls. Repository `maldous/CircularQuay`; the owner-reported public source lead is `74e17dd62ac83d6504d6589e9d7a46b26ee77252`, tree `b47d902663d55c400498d0eebe6fbc68096613be`, on `feature/initial-implementation`. Git objects were inspected locally; this is not a UIF accepted-source/admission grant. Workflows pin Go 1.27.3 while `go.mod` declares 1.27.0. SDK/native workflow matrices retain their own exact targets and evidence. | The existing “CircularQuay — Fix code and CI” coordinator owns its canonical checklist, task tree, active leases and all CQ Linear writes. Configuration stays client-side; existing loopback/SSH previews do not authorize another listener, hosted service or remote administration. Assessment uses source and synthetic fixtures, never operational secret values or provider credentials. UIF publication/release authority and the first transferred unit are unresolved until the CQ owner supplies exact pins; public source or CI badges do not establish a qualified release. |
+
+CQ's coordinator remains `01a1a102-5d55-7593-96ea-0c9ef716faa7`.
+Root exchanges the framework configuration and source handoff through that
+existing route. Transfer only an explicitly selected unclaimed unit after
+qualification; current coding owners, active leases and uncertain effects stay
+with their original owner. The CQ owner's canonical checklist remains its home
+for CQ work; this architecture guide records the shared migration boundary.
+
+### Configuration preparation and verification
 
 At the audited `5b8ca36e3a212d60db7b74bb8ccb37e3993bb01e` source cut,
 `native_harness_contract._policy`, `symphony_tasks.PROJECT_ROUTES`,
@@ -108,9 +128,28 @@ selected before code changes. Reuse UIF-140 for source/custody, UIF-141/UIF-142
 for complete-path/profile compatibility, UIF-159 for repeated delivery/refill,
 UIF-161 for affected-consumer alignment, and UIF-120/UIF-130 for framework intent
 and coherent verification, subject to Root's exact scope reconciliation.
-UIF-139 remains the OffMenu portfolio parent, not a CircularKey work queue.
-The gap does not gate unrelated current OffMenu adoption, admit CircularKey or
+UIF-139 remains the OffMenu portfolio parent, not a CircularQuay work queue.
+The gap does not gate unrelated current OffMenu adoption, admit CircularQuay or
 change CIX, production, access, data rights, credentials or spending permissions.
+
+### Classification and saved views
+
+Project bindings determine classification and views. Do not move issues between
+projects, infer a project from its title, or substitute the OffMenu default to
+make an unsupported task appear admitted. The same binding must reach source
+selection, validation, metadata, publication and recovery consumers.
+
+Required saved views select all statuses and nonarchived issues in exactly:
+
+- UIF `P-UIF-16`, project UUID `ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0`.
+- OffMenu `P-UIF-14`, project UUID `ce60c1ab-a732-4a71-8471-14c9dc393886`.
+
+Gateway owns saved-view creation/readback in the current browser workflow;
+this document neither creates those views nor attests their UI state. CQ's
+coordinator verifies its own project binding and owns CQ issue changes. A view
+is an observation filter, not a grant to execute, publish or reassign work.
+Shared changes must assess affected consumers in both projects, while each
+project's failures and progress remain independently attributed.
 
 ## State and evidence ownership
 
