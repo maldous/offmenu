@@ -172,6 +172,14 @@ class InstallTests(unittest.TestCase):
             with self.subTest(change=change),self.assertRaises((p.InstallError,invocation.InvocationHold)):
                 p._native_source_admission(candidate)
 
+    def test_semantic_role_requires_admission_bound_publication_alignment(self):
+        from test_native_publisher_invocation import semantic_role_fixture,module as invocation
+        c=semantic_role_fixture()
+        # A valid Root descriptor/role/profile and terminal validation alone do
+        # not replace original admission-bound semantic compatibility material.
+        with self.assertRaisesRegex(invocation.InvocationHold,'native_web_contract_alignment_required'):
+            p._native_source_admission(c)
+
     def test_javascript_native_admission_rechecks_sealed_profile_and_terminal_state(self):
         from test_native_publisher_invocation import javascript_fixture,module as invocation
         c=javascript_fixture();p._native_source_admission(c)

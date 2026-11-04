@@ -120,6 +120,19 @@ export function qualifyJavascriptProfile(v) {
   return v;
 }
 
+export function qualifyWebContractImpact(v) {
+  check(exact(v,['version','kind','contract','review','input_binding']) && v.version===1 && v.kind==='optional-ingredient-metadata-v1');
+  const pins={contract:'51e8daac153d91fa21eefc4d7b38158ea645af64a3307fc427a413d099b7830b',
+    review:'7c09fe56b11011c761f376f9d264f0cca0bdf31c2cc1db2c9cf392720a8e8da2',
+    input_binding:'6376b3f7912d50672f6155f884fc6969d5a53fe25305bc5c4f7061a8429f7504'};
+  for(const [k,pin] of Object.entries(pins)) {
+    const r=v[k];check(exact(r,['path','sha256']) && r.sha256===pin && typeof r.path==='string' &&
+      /^\/[a-zA-Z0-9_./-]{1,511}$/.test(r.path) && !/[\r\n]/.test(r.path) && !r.path.includes('//') &&
+      !r.path.split('/').some(x=>x==='.'||x==='..'));
+  }
+  return v;
+}
+
 export function qualifyWebIntakePolicy(value,pins,projects) {
   check(exact(value,['version','roles']) && value.version===1 && value.roles && !Array.isArray(value.roles) &&
     Object.keys(value.roles).length>0 && Object.keys(value.roles).length<=16);
@@ -130,10 +143,19 @@ export function qualifyWebIntakePolicy(value,pins,projects) {
       x.split('/').every(v=>v && !v.startsWith('.')));
   for(const [name,r] of Object.entries(value.roles)) {
     check(/^[a-z][a-z0-9-]{0,63}$/.test(name) && !/[\r\n]/.test(name) &&
-      exact(r,['project_id','team_id','allowed_files','test_paths','tap_tests','resources','timeout_seconds','acceptance','rights','producer']) &&
+      exact(r,['project_id','team_id','allowed_files','test_paths','tap_tests','resources','timeout_seconds','acceptance','rights','producer',
+        ...(Object.hasOwn(r,'contract_impact')?['contract_impact']:[])]) &&
       uuid(r.project_id) && uuid(r.team_id) && projects.includes(r.project_id) && paths(r.allowed_files,1,16) && paths(r.test_paths,1,4) &&
       r.test_paths.every(x=>r.allowed_files.includes(x) && /^tests\/(?:web|edge|compat)\/[A-Za-z0-9_-]+\.test\.(?:js|mjs)$/.test(x)) &&
       Number.isSafeInteger(r.tap_tests) && r.tap_tests>=1 && r.tap_tests<=10000);
+    if(Object.hasOwn(r,'contract_impact')) {
+      qualifyWebContractImpact(r.contract_impact);
+      check(['stokowski_web_intake','contract_impact','native_harness_adoption','native_harness_contract',
+        'protected_owner_install','protected_publisher_install'].every(n=>hex(pins['tools/delivery/'+n+'.py'])));
+      check(same(r.allowed_files,['apps/web/server/state.mjs','apps/web/src/model.js','apps/web/src/recipe-review.js',
+        'apps/web/src/record-policy.js','tests/web/collection.test.mjs','tests/web/core.test.mjs']) &&
+        same(r.test_paths,['tests/web/collection.test.mjs','tests/web/core.test.mjs']) && r.tap_tests===23);
+    }
     const a=r.resources;
     check(exact(a,['cpu_millis','memory_bytes','io_slots','output_bytes']) &&
       ['cpu_millis','memory_bytes','output_bytes'].every(k=>Number.isSafeInteger(a[k]) && a[k]>=(k==='output_bytes'?0:1)) &&
@@ -154,6 +176,8 @@ export function qualifyWebIntakePublication(c,v,proof) {
     typeof proof.role==='string' && hex(proof.role_sha256) && hex(proof.qualification_sha256));
   const roles=p.web_intake?.roles??{},role=roles[proof.role];
   check(role && fingerprint(role)===proof.role_sha256);
+  if(Object.hasOwn(role,'contract_impact') || v.scope.some(p=>['apps/web/src/model.js','apps/web/src/recipe-review.js'].includes(p)))
+    qualifyWebContractAlignment(c,v,proof,role);
   const matches=Object.entries(roles).filter(([name,r])=>r.project_id===v.project_id && r.team_id===role.team_id &&
     [...v.scope,...v.input_paths].every(x=>r.allowed_files.includes(x)) && same(v.test_paths,r.test_paths));
   check(matches.length===1 && matches[0][0]===proof.role && v.tap_tests===role.tap_tests && same(v.output_paths,v.scope));
@@ -167,6 +191,86 @@ export function qualifyWebIntakePublication(c,v,proof) {
     proof.admission.path===native.replace(/\/attempts\/UIF-[1-9][0-9]*\/receipt\.json$/,'/current-admission.json') &&
     v.source.repository===b.repository && v.source.head===b.base);
   return v;
+}
+
+function qualifyWebContractAlignment(c,profile,proof,role) {
+  // Mirror the one Python phase projection over already-qualified transferred
+  // DATA. UID984 never reopens the owner's private authority/acquisition files.
+  qualifyWebContractImpact(role.contract_impact);
+  const s=c.snapshot,b=c.binding,i=s.web_intake_contract_alignment_inputs;
+  check(exact(i,['identifier','source','details','authority','context','candidate','validation','review']));
+  const {source,details:d,authority:a,context,candidate:x,validation,review}=i;
+  check(exact(d,['contract','javascript_profile','role','role_sha256','qualification_sha256','source_ref','qualification_refs','admission']) &&
+    same(d.javascript_profile,profile) && ['role','role_sha256','qualification_sha256','source_ref','admission'].every(k=>same(d[k],proof[k])) &&
+    same(d.qualification_refs,s.web_intake_qualification_sources));
+  check(exact(a,['contract','review','input_binding']) &&
+    fingerprint(a.contract)==='85ecd800cfbbd6b2b299b8e3405ecb155079e383d4dd3e421dfc3ef039738893' &&
+    fingerprint(a.review)==='cb704a5fde3204464baa7f1350d99490996c600c0b552914c1dd417aeab7da43' &&
+    fingerprint(a.input_binding)==='7463bf8afea6b5b9b1b177a20632e7d1e6dc0906a72294b3057548e73a19810c');
+  const descriptor=role.contract_impact,semantic=a.contract,selected=a.input_binding.proposedNormalBinding,k=d.contract;
+  check(same(a.review.reviewedPacket,descriptor.contract) && same(a.input_binding.immutableContract,descriptor.contract) &&
+    a.input_binding.review.sha256===descriptor.review.sha256 &&
+    exact(source,['repository','head','tree','branch','checkout','accepted','ref']) && source.repository==='maldous/offmenu' &&
+    same(source.ref,proof.source_ref) && exact(source.accepted,['branch','head','tree','evidence']) && source.accepted.branch==='develop' &&
+    source.accepted.head===source.head && source.accepted.tree===source.tree &&
+    same(profile.source,Object.fromEntries(['repository','head','tree','branch'].map(k=>[k,source[k]]))) &&
+    same(profile.scope,k.scope) && same(profile.input_paths,k.input_paths) && profile.issue_id===k.issue_id && profile.project_id===k.project_id);
+  const original=Object.fromEntries(semantic.sourcePins.map(p=>[p.path,{sha256:p.sha256,bytes:p.bytes}]));
+  const names=Object.keys(original).sort(),validContext=v=>exact(v,names) && Object.values(v).every(p=>exact(p,['sha256','bytes']) &&
+    hex(p.sha256) && Number.isSafeInteger(p.bytes) && p.bytes>=0 && p.bytes<=1048576);
+  check(names.length===18 && validContext(context) && exact(x,['checkout','head','base','tree','branch','outputs','context']) &&
+    validContext(x.context) && x.base===source.head && ['head','base','tree','outputs'].every(k=>same(x[k],b[k])) &&
+    x.branch===b.head_branch && x.checkout===review.source.root &&
+    same(Object.keys(x.outputs).sort(),selected.scope) && Object.entries(x.outputs).every(([p,h])=>x.context[p].sha256===h));
+  check(names.filter(p=>!selected.scope.includes(p)).every(p=>same(context[p],original[p]) && same(x.context[p],context[p])) &&
+    exact(validation,['operation_key','receipt']) && validation.operation_key===b.validation_operation_key &&
+    review.origin==='native-readonly-review-v1' && review.verdict==='accept' && same(review.findings,[]) &&
+    same(review.receipt,s.review.evidence_source) && fingerprint(review.unit_binding)===s.native_runtime.unit_sha256 &&
+    ['head','base','tree','branch','outputs'].every(k=>same(review.source[k],x[k])));
+  const originalBinding=k.source_outcome.contract_alignment;
+  const current={schema:{kind:descriptor.kind,version:descriptor.version,semantics:semantic.fieldContract},
+    source:{repository:source.repository,head:source.head,tree:source.tree,branch:source.branch,acquisition:source.ref,context},
+    scope_permissions:{project:k.project_id,team:k.source_outcome.team_id,rights:role.rights,allowed_files:role.allowed_files,scope:k.scope,inputs:k.input_paths,
+      full_issue_contract:k.source_outcome.full_issue_contract},
+    validation:{test_paths:profile.test_paths,declared_tests:profile.tap_tests,role_test_paths:role.test_paths,role_declared_tests:role.tap_tests},
+    review_publication:{authority:descriptor,scope:'contract-review-only',candidate_review:'independent-exact-source-required'},
+    outputs:{paths:profile.output_paths},recovery:{issue:i.identifier,issue_id:k.issue_id,qualification:d.qualification_sha256,
+      qualification_refs:d.qualification_refs,rules:semantic.recovery}};
+  let required=structuredClone(current);
+  Object.assign(required.scope_permissions,{project:role.project_id,team:role.team_id,rights:'source-only-synthetic',
+    allowed_files:selected.validation_scope,scope:selected.scope,inputs:selected.input_paths,full_issue_contract:false});
+  required.validation={test_paths:selected.test_paths,declared_tests:selected.tap_tests,role_test_paths:selected.test_paths,role_declared_tests:selected.tap_tests};
+  required.outputs={paths:selected.output_paths};
+  function checkedProjection(phase,actual,required,after) {
+    // A publication reader only accepts the unchanged, resolved single current
+    // consumer. It cannot supply a resolution or invent a new semantic grant.
+    check(same(actual,required));
+    const id='web-material-'+phase,axes=['schema','source','scope_permissions','validation','review_publication','outputs','recovery'].sort();
+    const request={version:1,kind:'consumed-contract-impact-v1',before_source:semantic.baseline.acceptedProduct,after_source:after,
+      contracts:{'optional-ingredient-metadata':{before:descriptor.contract.sha256,after:descriptor.input_binding.sha256,axes}},
+      records:[{id,issue:i.identifier,owner:'native-web-owner',kind:'current',phase,reference:descriptor.input_binding,
+        consumes:{'optional-ingredient-metadata':descriptor.contract.sha256},current:structuredClone(actual),required:structuredClone(required)}]};
+    const assessment={version:1,kind:'consumed-contract-impact-assessment-v1',request_sha256:fingerprint(request),
+      rows:[{id,issue:i.identifier,owner:'native-web-owner',phase,reference:descriptor.input_binding,classification:'unaffected',
+        changed_axes:axes,transformations:[],missing:[],immutable:false}]};
+    const receipt={version:1,kind:'consumed-contract-alignment-v1',assessment_sha256:fingerprint(assessment),resolutions:{}};
+    return {request,receipt,binding:{version:1,kind:'web-material-contract-alignment-v1',phase,
+      request_sha256:fingerprint(request),assessment_sha256:fingerprint(assessment),receipt_sha256:fingerprint(receipt),
+      selected:[id],records:{[id]:descriptor.input_binding.sha256}}};
+  }
+  const admission=checkedProjection('admission',current,required,source.head);
+  check(same(originalBinding,admission.binding));
+  const facts=Object.fromEntries(['head','base','tree','branch','outputs'].map(k=>[k,x[k]]));
+  Object.assign(current.source,{candidate:facts,context:x.context});
+  Object.assign(current.validation,{operation_key:validation.operation_key,receipt_sha256:fingerprint(validation.receipt)});
+  Object.assign(current.review_publication,{verdict:review.verdict,finding_count:review.findings.length,findings_sha256:fingerprint(review.findings),receipt:review.receipt,
+    policy:review.policy,admission:d.admission,original_alignment:admission.binding});
+  current.outputs={paths:Object.keys(x.outputs).sort(),hashes:x.outputs};
+  Object.assign(current.recovery,{status:validation.receipt.status,stopped:validation.receipt.child_tree_gone,
+    reconcile_required:validation.receipt.reconcile_required,exit_code:validation.receipt.exit_code});
+  required=structuredClone(current);Object.assign(required.review_publication,{verdict:'accept',finding_count:0,findings_sha256:fingerprint([])});
+  Object.assign(required.recovery,{status:'succeeded',stopped:true,reconcile_required:false,exit_code:0});
+  check(same(s.web_intake_contract_alignment,checkedProjection('publication',current,required,x.head)));
 }
 
 export function qualifyJavascriptPublication(c) {
