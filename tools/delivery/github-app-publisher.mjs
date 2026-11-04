@@ -100,9 +100,40 @@ export function validateConfig(c, identity) {
   return c;
 }
 
+export function qualifyJavascriptProfile(v) {
+  check(exact(v,['issue_id','project_id','source','scope','input_paths','test_paths','output_paths','tap_tests']));
+  const uuid=x=>typeof x==='string' && x.length===36 && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(x);
+  check(uuid(v.issue_id) && uuid(v.project_id) && exact(v.source,['repository','head','tree','branch']) &&
+    v.source.repository==='maldous/offmenu' && hex(v.source.head,40) && v.source.head.length===40 && hex(v.source.tree,40) && v.source.tree.length===40 &&
+    typeof v.source.branch==='string' && /^(?:feature|bugfix)\/[a-z0-9][a-z0-9/-]{0,159}$/.test(v.source.branch) &&
+    !v.source.branch.endsWith('/') && !v.source.branch.includes('//') && !/[\r\n]/.test(v.source.branch));
+  const sorted=a=>[...new Set(a)].sort((a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b)));
+  for(const [key,min,max] of [['scope',1,4],['input_paths',0,6],['test_paths',1,4],['output_paths',1,4]]) {
+    const a=v[key];
+    check(Array.isArray(a) && a.length>=min && a.length<=max && a.every(x=>typeof x==='string') && same(a,sorted(a)) &&
+      a.every(x=>!x.includes('\\') && !x.startsWith('/') && (x.endsWith('.js')||x.endsWith('.mjs')) &&
+        ['src','apps','tests'].includes(x.split('/')[0]) && x.split('/').every(p=>p && !p.startsWith('.'))));
+  }
+  check(v.test_paths.every(x=>!/[\r\n]/.test(x) && /^tests\/(?:web|edge|compat)\/[A-Za-z0-9_-]+\.test\.(?:mjs|js)$/.test(x)) &&
+    v.output_paths.every(x=>v.scope.includes(x)) && v.test_paths.every(x=>[...v.scope,...v.input_paths].includes(x)) &&
+    new Set([...v.scope,...v.input_paths]).size<=6 && Number.isSafeInteger(v.tap_tests) && v.tap_tests>=1 && v.tap_tests<=10000);
+  return v;
+}
+
+export function qualifyJavascriptPublication(c) {
+  const p=qualifyNativePolicy(c),n=c.snapshot.native_runtime,b=c.binding,o=c.integration_admission.native_origin;
+  check(o.profile==='delivery-javascript-focused');
+  const matches=Object.values(p.javascript_validation.contracts).filter(v=>v.issue_id===n.issue_id && v.project_id===n.project_id);
+  check(matches.length===1 && same(o.javascript_profile,matches[0]));
+  const v=matches[0];
+  check(v.source.repository===b.repository && v.source.head===b.base &&
+    same(Object.keys(b.outputs).sort(),[...v.output_paths].sort()));
+  return v;
+}
+
 export function qualifyNativePolicy(c) {
   const p=c.native_policy;
-  const extra=Object.hasOwn(p??{},'project_source')?['project_source']:[];
+  const extra=['project_source','javascript_validation'].filter(k=>Object.hasOwn(p??{},k));
   check(c.version===1 && exact(p,['version','kind','owner','project_ids','controller_runtime',
     'source_head','source_sha256','owner_python_sha256','profiles','automatic_integration_enabled',...extra]) && p.version===1 &&
     p.kind==='native-source-publication-policy-v1' && p.owner===c.logicalOwner && p.automatic_integration_enabled===true &&
@@ -115,13 +146,27 @@ export function qualifyNativePolicy(c) {
     p.source_sha256 && Object.keys(p.source_sha256).length>0 && Object.keys(p.source_sha256).length<=128 &&
     Object.entries(p.source_sha256).every(([n,h])=>/^(?:tools\/delivery|src\/offmenu\/delivery)\/[a-zA-Z0-9_./-]+$/.test(n) &&
       !n.split('/').some(v=>v==='.'||v==='..') && hex(h)) &&
-    p.profiles && Object.keys(p.profiles).length>0 && Object.keys(p.profiles).length<=2 &&
-    Object.entries(p.profiles).every(([n,s])=>['enrichment-resilience-focused','delivery-unit-focused'].includes(n) &&
-      exact(s,['allowed_paths']) && Array.isArray(s.allowed_paths) && s.allowed_paths.length>0 && s.allowed_paths.length<=16 &&
+    p.profiles && Object.keys(p.profiles).length>0 && Object.keys(p.profiles).length<=3 &&
+    Object.entries(p.profiles).every(([n,s])=>['enrichment-resilience-focused','delivery-unit-focused','delivery-javascript-focused'].includes(n) &&
+      exact(s,['allowed_paths']) && Array.isArray(s.allowed_paths) && s.allowed_paths.length>0 && s.allowed_paths.length<=(n==='delivery-javascript-focused'?128:16) &&
       new Set(s.allowed_paths).size===s.allowed_paths.length && s.allowed_paths.every(v=>typeof v==='string' &&
-        /^(?:(?:tools\/delivery|tests\/delivery|src\/offmenu\/delivery|tests\/web)\/[a-zA-Z0-9_.-]+|docs\/development\/project-aware-intake\.md)$/.test(v) &&
+        (n==='delivery-javascript-focused'||/^(?:(?:tools\/delivery|tests\/delivery|src\/offmenu\/delivery|tests\/web)\/[a-zA-Z0-9_.-]+|docs\/development\/project-aware-intake\.md)$/.test(v)) &&
         (n!=='delivery-unit-focused'||v.endsWith('.py')||v==='docs/development/project-aware-intake.md'))));
-  if(extra.length) {
+  const js=p.javascript_validation;
+  check(Object.hasOwn(p.profiles,'delivery-javascript-focused')===(js!==undefined));
+  if(js!==undefined) {
+    check(exact(js,['version','contracts']) && js.version===1 && js.contracts && !Array.isArray(js.contracts) &&
+      Object.keys(js.contracts).length>0 && Object.keys(js.contracts).length<=32);
+    const ids=new Set(),outputs=new Set();
+    for(const [issue,value] of Object.entries(js.contracts)) {
+      check(/^UIF-[1-9][0-9]*$/.test(issue));qualifyJavascriptProfile(value);
+      check(p.project_ids.includes(value.project_id) && !ids.has(value.issue_id));ids.add(value.issue_id);
+      value.output_paths.forEach(v=>outputs.add(v));
+    }
+    check(same(p.profiles['delivery-javascript-focused'].allowed_paths,
+      [...outputs].sort((a,b)=>Buffer.compare(Buffer.from(a),Buffer.from(b)))));
+  }
+  if(Object.hasOwn(p,'project_source')) {
     const s=p.project_source;
     check(exact(s,['repository','branch','origin','source_repository','seed','accepted_facts_path']) &&
       s.repository==='maldous/offmenu' && s.branch==='develop' && s.origin==='git@github.com:maldous/offmenu.git' &&
@@ -168,7 +213,7 @@ function qualifyNativeSourceAdmission(c) {
     same(n.source,{repository:b.repository,branch:b.head_branch,base:b.base,head:b.head,
       tree:b.tree,target:'develop',policy_sha256:n.source?.policy_sha256}) && hex(n.source.policy_sha256) &&
     exact(o,['version','kind','profile','source_sha256','packet_sha256','validation_operation_key',
-      'outputs','native_receipt','validation_receipt']) && o.version===1 && o.kind==='native-v1' &&
+      'outputs','native_receipt','validation_receipt',...(o?.profile==='delivery-javascript-focused'?['javascript_profile']:[])]) && o.version===1 && o.kind==='native-v1' &&
     (o.profile==='enrichment-resilience-focused' || (delegated && c.native_policy.profiles[o.profile])) && o.source_sha256===fingerprint(n.source) &&
     o.packet_sha256===n.packet_sha256 && o.validation_operation_key===b.validation_operation_key &&
     same(o.outputs,b.outputs) && Object.keys(b.outputs).length>0 &&
@@ -195,6 +240,7 @@ function qualifyNativeSourceAdmission(c) {
       (s.review.resolution_status==='observed' && typeof s.review.resolved_model==='string' && s.review.resolved_model.length>0)) &&
     ref(s.review.evidence_source) && a.review_sha256===s.review.evidence_source.sha256 &&
     s.review.evidence_sha256===fingerprint(Object.fromEntries(Object.entries(s.review).filter(([k])=>k!=='evidence_sha256'))));
+  if(o.profile==='delivery-javascript-focused')qualifyJavascriptPublication(c);
   return a;
 }
 

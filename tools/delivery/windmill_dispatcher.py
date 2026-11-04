@@ -27,6 +27,8 @@ IDENTITY_TESTS = ('tests/web/offmenu-identity-client.test.mjs',
 PROFILES = {'delivery-suite'}
 ENRICHMENT_PROFILE = 'enrichment-resilience-focused'
 UNIT_PROFILE = 'delivery-unit-focused'
+JAVASCRIPT_PROFILE = 'delivery-javascript-focused'
+JAVASCRIPT_BODY_SHA256 = '3991ebe10b295834e07ec7f16ae95b13beb9fe9750741b86bfd92cbbbe91d29e'
 UNIT_BODY_SHA256 = '68a5be9c7a838b0dd42c2b69a3c47b09af10d5aa046696204aa001fa8d35d482'
 ENRICHMENT_TEST = 'tests/web/enrichment-resilience.test.mjs'
 PROFILES.add(ENRICHMENT_PROFILE)
@@ -44,10 +46,51 @@ def _reviewed_workspace(value):
         raise ValueError('Invalid exact workspace')
 
 
+def _javascript_branch(value):
+    return (isinstance(value,str) and bool(re.fullmatch(r'(?:feature|bugfix)/[a-z0-9][a-z0-9/-]{0,159}',value))
+            and not value.endswith('/') and '//' not in value)
+
+
+def validate_javascript_profile(value):
+    fields = {'issue_id','project_id','source','scope','input_paths','test_paths','output_paths','tap_tests'}
+    if not isinstance(value,dict) or set(value) != fields:
+        raise ValueError('Invalid sealed JavaScript profile')
+    for key in ('issue_id','project_id'):
+        try:
+            valid = isinstance(value[key],str) and str(UUID(value[key])) == value[key]
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ValueError('Invalid JavaScript identity')
+    source = value['source']
+    if (not isinstance(source,dict) or set(source) != {'repository','head','tree','branch'}
+        or source['repository'] != 'maldous/offmenu' or not _javascript_branch(source['branch'])
+        or any(not isinstance(source[k],str) or not re.fullmatch('[0-9a-f]{40}',source[k]) for k in ('head','tree'))):
+        raise ValueError('Invalid JavaScript source')
+    for key,limit,minimum in (('scope',4,1),('input_paths',6,0),('test_paths',4,1),('output_paths',4,1)):
+        paths = value[key]
+        if (not isinstance(paths,list) or not minimum <= len(paths) <= limit
+            or any(not isinstance(p,str) for p in paths) or paths != sorted(set(paths))):
+            raise ValueError('Invalid JavaScript paths')
+        for name in paths:
+            path = PurePosixPath(name)
+            if (str(path) != name or path.is_absolute() or '\\' in name
+                or any(p in ('','.','..') or p.startswith('.') for p in name.split('/'))
+                or path.parts[0] not in ('src','apps','tests') or path.suffix not in ('.js','.mjs')):
+                raise ValueError('Invalid JavaScript source path')
+    if (any(not re.fullmatch(r'tests/(?:web|edge|compat)/[A-Za-z0-9_-]+\.test\.(?:mjs|js)',p) for p in value['test_paths'])
+        or not set(value['output_paths']) <= set(value['scope'])
+        or not set(value['test_paths']) <= set(value['scope'] + value['input_paths'])
+        or len(set(value['scope'] + value['input_paths'])) > 6
+        or type(value['tap_tests']) is not int or not 1 <= value['tap_tests'] <= 10000):
+        raise ValueError('Invalid JavaScript test/output contract')
+    return value
+
 def _reviewed_legacy(spec):
     fields = {'version','issue_id','issue','stage','head','base','owner','policy_sha256',
               'acceptance_sha256','outputs','profile','runner_sha256','executor_sha256'}
-    extra={'branch','validation_targets','validation_scope','tree','native_receipt_sha256'} if isinstance(spec,dict) and spec.get('profile')==UNIT_PROFILE else {'branch'}
+    extra={'branch','validation_targets','validation_scope','tree','native_receipt_sha256'} if isinstance(spec,dict) and spec.get('profile') in (UNIT_PROFILE,JAVASCRIPT_PROFILE) else {'branch'}
+    if isinstance(spec,dict) and spec.get('profile')==JAVASCRIPT_PROFILE:extra=extra|{'javascript_profile'}
     if not isinstance(spec,dict) or set(spec) not in (fields,fields|extra) or type(spec['version']) is not int or spec['version'] != 1:
         raise ValueError('Invalid operation fields')
     if not _reviewed_branch(spec.get('branch','feature/langgraph-delivery-standardization')):
@@ -62,7 +105,7 @@ def _reviewed_legacy(spec):
                        ('runner_sha256',64),('executor_sha256',64)]:
         if not isinstance(spec[name],str) or not re.fullmatch('[0-9a-f]{'+str(width)+'}',spec[name]):
             raise ValueError('Invalid '+name)
-    if spec['profile'] not in PROFILES and spec['profile'] != UNIT_PROFILE:
+    if spec['profile'] not in PROFILES and spec['profile'] not in (UNIT_PROFILE,JAVASCRIPT_PROFILE):
         raise ValueError('Unreviewed validation profile')
     if not isinstance(spec['outputs'],dict) or not 1 <= len(spec['outputs']) <= 64:
         raise ValueError('Missing accepted outputs')
@@ -73,6 +116,16 @@ def _reviewed_legacy(spec):
             or path.parts[0] not in ('src','apps','tests','tools','scripts','docs','contracts','config')
             or not isinstance(value,str) or not re.fullmatch('[0-9a-f]{64}',value)):
             raise ValueError('Invalid output binding')
+    if spec['profile']==JAVASCRIPT_PROFILE:
+        js=validate_javascript_profile(spec.get('javascript_profile'))
+        if (not extra<=set(spec) or spec['issue_id']!=js['issue_id'] or spec['base']!=js['source']['head']
+            or spec['validation_targets']!=js['test_paths']
+            or spec['validation_scope']!=sorted(set(js['scope']+js['input_paths']))
+            or set(spec['outputs'])!=set(js['output_paths'])
+            or not re.fullmatch('[0-9a-f]{40}',spec['tree'])
+            or not re.fullmatch('[0-9a-f]{64}',spec['native_receipt_sha256'])
+            or spec['branch']!='bugfix/native-'+spec['issue'].lower()+'-'+spec['native_receipt_sha256'][:16]):
+            raise ValueError('Invalid JavaScript operation association')
     return spec
 
 
@@ -224,6 +277,37 @@ def _identity_command(command, logical_id, tokens):
 
 
 
+def _javascript_command(command,logical_id,tokens):
+    """Frozen portable transport and fixed Node TAP consumer, never eval."""
+    body=tokens[2]
+    if (tokens[:2]!=['/offmenu/.venv-delivery/bin/python','-c']
+        or command!='/offmenu/.venv-delivery/bin/python -c '+shlex.quote(body)):
+        raise ValueError('Noncanonical JavaScript envelope')
+    parsed=ast.parse(body)
+    spec=json.loads(ast.literal_eval(parsed.body[1].value.args[0]),object_pairs_hook=_unique_json)
+    _reviewed_legacy(spec)
+    if spec['profile']!=JAVASCRIPT_PROFILE:
+        raise ValueError('JavaScript body requires exact profile')
+    argv=('/bin/node','--test','--test-isolation=none','--test-concurrency=1',
+          '--test-reporter=tap',*spec['javascript_profile']['test_paths'])
+    calls=[n.value for n in ast.walk(parsed) if isinstance(n,ast.Assign)
+        and len(n.targets)==1 and isinstance(n.targets[0],ast.Name) and n.targets[0].id=='result'
+        and isinstance(n.value,ast.Call) and isinstance(n.value.func,ast.Attribute)
+        and isinstance(n.value.func.value,ast.Name) and n.value.func.value.id=='subprocess'
+        and n.value.func.attr=='run' and n.value.args]
+    if len(calls)!=1 or ast.literal_eval(calls[0].args[0])!=argv:
+        raise ValueError('Unreviewed JavaScript argv')
+    line='  result=subprocess.run('+repr(argv)+',cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=150)'
+    if body.splitlines().count(line)!=1:
+        raise ValueError('Noncanonical JavaScript test consumer')
+    normalized=body.replace(line,line.replace(repr(argv),'NODE_COMMAND',1),1)
+    key=hashlib.sha256(json.dumps({k:v for k,v in spec.items() if k!='owner'},sort_keys=True,separators=(',',':')).encode()).hexdigest()
+    if (logical_id!='offmenu-'+key[:48] or _body_hash(normalized,
+        [('spec=json.loads('+repr(json.dumps(spec,sort_keys=True))+')','SPEC')])!=JAVASCRIPT_BODY_SHA256):
+        raise ValueError('Unreviewed JavaScript binding/body')
+    return key
+
+
 def _unit_command(command,logical_id,tokens):
     body=tokens[2]
     if tokens[:2]!=['/offmenu/.venv-delivery/bin/python','-c'] or command!='/offmenu/.venv-delivery/bin/python -c '+shlex.quote(body):
@@ -288,6 +372,8 @@ def _reviewed_command(command, logical_id):
                 and isinstance(parsed.body[1].targets[0],ast.Name)
                 and parsed.body[1].targets[0].id == 'spec'):
                 spec=json.loads(ast.literal_eval(parsed.body[1].value.args[0]),object_pairs_hook=_unique_json)
+                if spec.get('profile')==JAVASCRIPT_PROFILE:
+                    return _javascript_command(command,logical_id,tokens)
                 if spec.get('profile')==UNIT_PROFILE:
                     return _unit_command(command,logical_id,tokens)
                 return _enrichment_command(command,logical_id,tokens)
