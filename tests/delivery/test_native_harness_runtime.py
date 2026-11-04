@@ -699,8 +699,13 @@ class SealedCurrentFactoryTests(unittest.TestCase):
         git('init','-q','-b','feature/test-current');git('add','.')
         git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','Qualified code fixture')
         config['source_head']=git('rev-parse','HEAD')
-        f.fixture.git.side_effect=lambda args,**kw: (REAL_CHECK_OUTPUT(args,**kw)
-            if args[2]==str(source) else f.fixture.git_read(args,**kw))
+        def fixture_git(args,**kw):
+            # Source reads retain the real guard's safe.directory option.
+            source_prefix=['git','-c','safe.directory='+str(source),'-C',str(source)]
+            if args[:len(source_prefix)]==source_prefix or args[:3]==['git','-C',str(source)]:
+                return REAL_CHECK_OUTPUT(args,**kw)
+            return f.fixture.git_read(args,**kw)
+        f.fixture.git.side_effect=fixture_git
         f.fixture.write(self.protected/'current.json',config)
         python=b'synthetic kernel-qualified interpreter bytes'
         binding=dict(schema='protected-current-owner-v1',runtime=str(f.current.runtime),
