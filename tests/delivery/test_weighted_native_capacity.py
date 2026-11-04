@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import time
 import unittest
+from unittest.mock import patch
 
 from tools.delivery.symphony_capacity import AdmissionError, Pool, digest, io_weight
 from tools.delivery import symphony_launch as launch
@@ -13,7 +14,10 @@ from tools.delivery.symphony_tasks import load_manifest
 import stokowski_refill as refill
 import stokowski_performance as performance
 
+# Explicit snapshot of the historical reservation interpretation.
 POLICY=json.loads((Path(__file__).resolve().parents[2]/'tools/delivery/capacity-policy.json').read_text())
+POLICY.pop('resource_accounting',None)
+POLICY['symphony'].update(cpu_budget_millis=8000,memory_budget_bytes=32*1024**3,io_slots=8)
 
 
 class WeightedNativeCapacity(unittest.TestCase):
@@ -31,10 +35,12 @@ class WeightedNativeCapacity(unittest.TestCase):
 
     def test_partition_conservation_and_windmill_policy_readback(self):
         self.assertEqual(POLICY['symphony']['memory_budget_bytes'],32*1024**3)
-        self.assertEqual(runner.MEMORY_BUDGET,22*1024**3)
-        self.assertEqual(POLICY['symphony']['memory_budget_bytes']+runner.MEMORY_BUDGET,
-            POLICY['host']['memory_budget_bytes'])
-        self.assertEqual((runner.NATIVE_CPU_RESERVATION,runner.IO_BUDGET),(8000,32))
+        with patch.multiple(runner,OBSERVED_HOST=False,NATIVE_CPU_RESERVATION=8000,
+                            NATIVE_MEMORY_RESERVATION=32*1024**3,MEMORY_BUDGET=22*1024**3,IO_BUDGET=32):
+            request=dict(workers=1,overhead_processes=8,cpu_millis=1000,memory_bytes=2*1024**3,
+                         io_slots=1,output_bytes=0,read_roots=['/offmenu'],write_roots=[])
+            self.assertIsNone(runner.decide(request,[],31,42*1024**3,200*1024**3))
+            self.assertEqual(runner.decide(request,[],31,41*1024**3,200*1024**3),'capacity_memory_reserved')
         self.assertEqual((POLICY['host']['cpu_reserve'],POLICY['host']['memory_reserve_bytes'],
             POLICY['host']['disk_reserve_bytes']),(4,8*1024**3,70*1024**3))
         self.assertEqual(self.heavy,dict(cpu_millis=1000,memory_bytes=1610612736,

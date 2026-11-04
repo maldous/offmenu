@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 
-from symphony_capacity import Pool, AdmissionError, host_snapshot, digest
+from symphony_capacity import Pool, AdmissionError, host_snapshot, host_pressure, digest
 from symphony_codex import isolated_codex_environment
 from symphony_protocol import BINARY
 from coding_child_launch import bind_native, ConfinementError
@@ -136,6 +136,8 @@ def supervise(command, prompt, workspace, environment, directory, timeout, resou
                     reason = 'process_budget'
                 elif usage['rss_bytes'] > resources['memory_bytes']:
                     reason = 'memory_budget'
+                elif pressure := host_pressure(workspace):
+                    reason = pressure
                 elif out.tell() + err.tell() > 1048576:
                     reason = 'log_budget'
                 if reason:

@@ -195,7 +195,7 @@ for records versus checkpoints, proven adapters and remaining optional capabilit
 
 ## Parallel operating capacity
 
-Use the reviewed [8/16/32/64 capacity policy](capacity-policy.json),
+Use the reviewed [64/16/32/64 capacity policy](capacity-policy.json),
 [parallel task admission](../../docs/development/parallel-capacity.md) and
 [protocol handover](../../docs/development/execution-protocols.md). The earlier
 one-issue pilot receipts remain historical proof, not current capacity limits.

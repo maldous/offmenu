@@ -1,5 +1,6 @@
 """Exact operating ceilings and admission invariants, with no service/model load."""
 import concurrent.futures
+import copy
 import importlib.util
 import json
 from pathlib import Path
@@ -35,9 +36,15 @@ class CapacityPolicy(unittest.TestCase):
         self.assertEqual(runner.validate_resources(demand,'read')['workers'],64)
         with self.assertRaises(ValueError):runner.validate_resources(dict(demand,workers=65),'read')
         self.assertIsNone(runner.decide(demand,[demand]*31,31,100*1024**3,1000*1024**3))
-        self.assertEqual(runner.decide(demand,[demand]*32,31,100*1024**3,1000*1024**3),'capacity_io_reserved')
+        self.assertEqual(runner.decide(demand,[demand]*32,31,100*1024**3,1000*1024**3),'capacity_slots_active')
 
-    def test_default_resources_still_bind_at_eight(self):
+    def legacy_policy(self):
+        policy=copy.deepcopy(POLICY);policy.pop('resource_accounting',None)
+        policy['symphony'].update(cpu_budget_millis=8000,memory_budget_bytes=32*1024**3,io_slots=8)
+        return policy
+
+    def test_legacy_default_resources_still_bind_at_eight(self):
+        self.pool=Pool(self.path,self.legacy_policy())
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
             self.assertEqual(len(list(executor.map(self.admit,range(8)))),8)
         with self.assertRaisesRegex(AdmissionError,'capacity_cpu_millis'):self.admit(8)
@@ -56,12 +63,13 @@ class CapacityPolicy(unittest.TestCase):
             pool.admit('count-64',self.binding(64),self.provider,self.host)
         self.assertEqual(len(pool.status()),64)
 
-    def test_memory_and_io_budgets_remain_independent_limits(self):
+    def test_legacy_memory_and_io_budgets_remain_independent_limits(self):
+        policy=self.legacy_policy()
         for resource,expected in (('memory_bytes','capacity_memory_bytes'),('io_slots','capacity_io_slots')):
             with self.subTest(resource=resource):
-                pool=Pool(Path(self.temp.name)/resource,POLICY)
-                maximum=(POLICY['symphony']['memory_budget_bytes']//POLICY['symphony']['default_resources']['memory_bytes']
-                    if resource=='memory_bytes' else POLICY['symphony']['io_slots'])
+                pool=Pool(Path(self.temp.name)/resource,policy)
+                maximum=(policy['symphony']['memory_budget_bytes']//policy['symphony']['default_resources']['memory_bytes']
+                    if resource=='memory_bytes' else policy['symphony']['io_slots'])
                 for n in range(maximum+1):
                     binding=self.binding(n)
                     binding['resources']['cpu_millis']=1
