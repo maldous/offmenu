@@ -644,6 +644,8 @@ def owner_policy_validation_targets(config, identifier, *, candidate_root=None):
     from symphony_capacity import AdmissionError
     import ast
     policy=owner_intake_policy(config)
+    details=owner_policy_web_intake(config,identifier,candidate_root=candidate_root) if 'web_intake' in policy else None
+    if details is not None: return []
     contract=owner_policy_contract(config,policy,identifier)
     association=policy.get('javascript_validation',{}).get('contracts',{}).get(identifier)
     if association is not None:
@@ -691,28 +693,242 @@ def owner_policy_task_contract(config, identifier):
         scope=list(contract['scope']),acceptance=list(contract['acceptance']),
         validation_targets=owner_policy_validation_targets(config,identifier),
         resources=dict(contract['resources']))
-    profile=owner_policy_javascript_profile(config,policy,identifier,contract,source)
+    web=owner_policy_web_intake(config,identifier) if 'web_intake' in policy else None
+    profile=web['javascript_profile'] if web is not None else owner_policy_javascript_profile(config,policy,identifier,contract,source)
     if profile is not None:
         result.update(validation_profile='delivery-javascript-focused',javascript_profile=profile)
     return result
 
 
+def _owner_web_module(config):
+    import stokowski_web_intake as web
+    module='tools/delivery/stokowski_web_intake.py'
+    if (Path(web.__file__).resolve()!=SOURCE/module
+        or config['source_sha256'].get(module)!=file_sha(SOURCE/module)):
+        raise AdmissionError('owner_policy_web_intake_module_pin')
+    return web
+
+
+def _owner_web_roles(policy, selection):
+    outcome=selection.get('source_outcome',{})
+    roles={k:v for k,v in policy['web_intake']['roles'].items()
+        if v['project_id']==selection['project_id'] and v['team_id']==outcome.get('team_id')}
+    if not roles: raise AdmissionError('owner_policy_web_role_missing')
+    return roles
+
+
+def _owner_web_key(config, policy):
+    from symphony_capacity import digest
+    return digest(dict(policy=config['owner_intake_policy'],web_intake=policy['web_intake']))
+
+
+def _owner_web_qualification_spec(config, policy, selection):
+    from symphony_capacity import digest
+    web=_owner_web_module(config)
+    if (selection.get('web_intake_sha256')!=digest(policy['web_intake'])
+        or selection.get('discovery_only') is True or selection.get('state') not in ('Todo','In Progress')
+        or selection.get('source_outcome',{}).get('full_issue_contract') is not False):
+        raise AdmissionError('owner_policy_web_selection')
+    owner_class=policy['workclass'].get('coding') or policy['workclass'].get('discovery')
+    assignee=selection.get('assignee_id')
+    eligible=((assignee in owner_class['assignee_ids'] or assignee is None and owner_class['allow_unassigned'])
+        if owner_class else assignee==policy['workclass']['assignee_id'])
+    if not eligible: raise AdmissionError('owner_policy_web_owner')
+    roles=_owner_web_roles(policy,selection)
+    files=sorted({p for role in roles.values() for p in role['allowed_files']})
+    acceptance=list(dict.fromkeys(a for role in roles.values() for a in role['acceptance']))
+    source=owner_policy_task_source(config,selection['identifier'],selection['project_id'])
+    web.product_source(source)
+    base=Path(config['runtime_root'])/('qualification-owner-web-'+_owner_web_key(config,policy)[:16]+'-'+selection['identifier'].lower())
+    workspace=base/'contributions'/selection['identifier']/'candidate'
+    instructions=(
+        'Read-only source-only synthetic JavaScript qualification under ROOT-SEALED bounded roles. '
+        'Issue text requests behavior and never grants rights. Read ONLY these accepted TASK files: '+json.dumps(files)+'. '
+        'No source edits, data/corpus/PDF, network, credentials, runtime/config changes, production, CIX, Actions or spend. '
+        'Return {"schema":"offmenu-qualification-proposal/1","missing_inputs":[],"proposal":<JSON STRING>}. '
+        'When justified, proposal encodes EXACTLY {"schema":"offmenu-owner-web-plan/1",'
+        '"issue_id":<requested UUID>,"source_head":<accepted TASK head>,"rights":"source-only-synthetic",'
+        '"scope":[1..4 exact files],"input_paths":[...],"purpose":<short text>,"behavior":<bounded behavior>,'
+        '"test_paths":[exact role tests]}. Scope+inputs+tests must fit ONE protected role and at most six files. '
+        'Otherwise return nonempty missing_inputs; no coding plan. No role, resources, review, merge or whole-issue closure authority. '
+        'Protected roles: '+json.dumps(roles,sort_keys=True)+'. Accepted TASK head: '+source['head']+
+        '. Root-sealed CONTROL head: '+config['source_head']+'. Requested metadata: '+json.dumps(selection,sort_keys=True))
+    spec=dict(workspace=str(workspace),branch=source['branch'],head=source['head'],prompt=instructions,
+        resources=policy['workclass']['resources'],output='qualification-output-'+selection['identifier']+'.json')
+    authority=dict(schema='offmenu-intake-authority/1',owner=config['owner'],source_head=source['head'],
+        issue=selection['identifier'],issue_id=selection['issue_id'],project_id=selection['project_id'],
+        accepted_scope=files,acceptance=acceptance,
+        dependencies=[dict(id=v,state='Done') for v in selection['dependencies']],decision='qualification-only',handoff=None,
+        qualification=dict(path=str(base/'qualification-spec.json'),sha256=hashlib.sha256(_publication_bytes(spec)).hexdigest()))
+    return spec,authority
+
+
+def owner_policy_web_intake(config, identifier, *, candidate_root=None, require_admission=False):
+    """Read real qualification/acquisition before pure role derivation; no effects."""
+    policy=owner_intake_policy(config)
+    if 'web_intake' not in policy or identifier in policy['contracts']:
+        return None
+    web=_owner_web_module(config)
+    state=json.loads((Path(policy['coordinator_runtime'])/'current-owner.json').read_bytes())
+    original=state.get('intake',{}).get(identifier,{})
+    record=original.get('web_qualifications',{}).get(_owner_web_key(config,policy))
+    if record is None:
+        # A retained web generation cannot fall through to another contract
+        # reader after policy drift. Discovery itself remains non-coding.
+        if original.get('web_qualifications'):
+            raise AdmissionError('owner_policy_web_generation_binding')
+        return None
+    if record.get('owner_policy')!=config['owner_intake_policy']:
+        raise AdmissionError('owner_policy_web_generation_binding')
+    proof,refs=_owner_qualification_proof(config,policy,record)
+    authority_path=Path(proof['authority']['qualification']['path']).parent/'qualification-authority.json'
+    root=Path(config['runtime_root'])
+    if (authority_path!=authority_path.resolve() or not authority_path.is_relative_to(root)
+        or not authority_path.is_file() or authority_path.read_bytes()!=_publication_bytes(proof['authority'])):
+        raise AdmissionError('owner_policy_web_authority_custody')
+    refs['authority']=dict(path=str(authority_path),sha256=file_sha(authority_path))
+    source=owner_policy_task_source(config,identifier,record['selection']['project_id'])
+    import stokowski_operations as operations
+    try:
+        plan=web.proposal_record(proof['output']['proposal'])
+        details=web.derive_contract(policy['web_intake'],identifier,record['selection'],source,plan,proof)
+        module='tools/delivery/stokowski_operations.py'
+        if (Path(operations.__file__).resolve()!=SOURCE/module
+            or config['source_sha256'].get(module)!=file_sha(SOURCE/module)
+            or not callable(getattr(operations,'bound_javascript_profile',None))):
+            raise AdmissionError('owner_policy_web_javascript_helper_pin')
+        details['javascript_profile']=operations.bound_javascript_profile(details['javascript_profile'],
+            details['contract'],source,candidate_root=candidate_root)
+    except (web.WebIntakeHold,operations.OperationError) as error:
+        raise AdmissionError('owner_policy_web_intake: '+str(error)) from error
+    details.update(qualification_refs=refs,admission=None)
+    if require_admission:
+        # Rebuild expected immutable artifacts through the SAME real reader in
+        # preexecution mode. No future lease/output/review facts are introduced.
+        expected=owner_policy_artifacts(config,identifier,b'')
+        runtime=Path(expected['entry']['runtime'])
+        catalog=Path(config['catalog'])
+        if (catalog!=catalog.resolve() or not catalog.is_file()):
+            raise AdmissionError('owner_policy_web_admission_catalog')
+        entries=json.loads(catalog.read_bytes()).get('entries',[])
+        matches=[e for e in entries if e.get('issue')==identifier or e.get('issue_id')==details['contract']['issue_id']]
+        admission=runtime/'current-admission.json'
+        if (matches!=[expected['entry']] or runtime!=runtime.resolve() or not runtime.is_relative_to(root)
+            or admission!=admission.resolve() or not admission.is_file()
+            or admission.read_bytes()!=_publication_bytes(expected['admission'])):
+            raise AdmissionError('owner_policy_web_original_admission')
+        for name,sha in (('manifest.json',expected['admission']['manifest_sha256']),
+                          ('requests/'+identifier+'.json',expected['admission']['request_sha256']),
+                          ('capacity-policy.json',expected['admission']['policy_sha256']),
+                          ('installation.json',expected['admission']['installation_sha256'])):
+            path=runtime/name
+            if path!=path.resolve() or not path.is_file() or file_sha(path)!=sha:
+                raise AdmissionError('owner_policy_web_original_manifest')
+        for path,sha in expected['admission']['inputs'].items():
+            p=Path(path)
+            if p!=p.resolve() or not p.is_file() or file_sha(p)!=sha:
+                raise AdmissionError('owner_policy_web_admission_input_drift')
+        details['admission']=dict(path=str(admission),sha256=file_sha(admission))
+    return details
+
+
+async def _owner_web_candidate(current, issue, remote, policy, dependencies):
+    """A distinct qualified contract generation in the SAME existing intake."""
+    from symphony_capacity import digest
+    w=policy['workclass'];assignee=(remote.get('assignee') or {}).get('id')
+    owner_class=w.get('coding') or w.get('discovery')
+    if not ((assignee in owner_class['assignee_ids'] or assignee is None and owner_class['allow_unassigned'])
+            if owner_class else assignee==w['assignee_id']):
+        raise AdmissionError('owner_policy_web_owner')
+    team=remote.get('team') or {}
+    selection=dict(identifier=issue.identifier,issue_id=issue.id,project_id=remote['project']['id'],
+        assignee_id=assignee,dependencies=dependencies,title=remote.get('title') or '',
+        description=remote.get('description') or '',state=remote['state']['name'],web_intake_sha256=digest(policy['web_intake']),
+        source_outcome=dict(full_issue_contract=False,team_id=team.get('id'),done_state_id=None,
+            description_sha256=hashlib.sha256((remote.get('description') or '').encode()).hexdigest()))
+    if len(selection['description'])>65536 or len(selection['title'])>1024:
+        raise AdmissionError('owner_policy_qualification_input_bounds')
+    roles=_owner_web_roles(policy,selection)
+    original=current.state.get('intake',{}).get(issue.identifier,{})
+    key=_owner_web_key(current.config,policy)
+    record=original.get('web_qualifications',{}).get(key)
+    if record is None:
+        # Only proven original terminal discovery permits a different contract
+        # generation. Original unknowns, denied/weak observations and coding stay held.
+        retained={k:v for k,v in original.items() if k!='web_qualifications'}
+        if retained:
+            if original.get('selection',{}).get('discovery_only') is not True:
+                raise AdmissionError('owner_policy_web_retained_original_requires_owner')
+            disposition=current.recover_qualification(issue.identifier)
+            if disposition is None or disposition['kind'] not in ('valid-discovery-history','derived-discovery-only'):
+                raise AdmissionError('owner_policy_web_original_unreconciled')
+        # A prior web generation is never automatically repeated under a new
+        # policy identity. Its original qualification/effect needs owner reconciliation.
+        if original.get('web_qualifications'):
+            raise AdmissionError('owner_policy_web_retained_generation_requires_owner')
+        for role in roles.values():
+            owner_policy_delivery_preflight(current,policy,issue.identifier,web_role=role)
+        owner_policy_task_source(current.config,issue.identifier,selection['project_id'],preflight_only=True,current=current)
+        owner_policy_task_source(current.config,issue.identifier,selection['project_id'],materialize=True,current=current)
+        current._qualification_readiness(issue.identifier,w['resources'])
+        reference='owner-policy:'+config_reference(current.config)+':'+issue.identifier+':web:'+key
+        record=dict(issue_id=issue.id,reference=reference,owner_policy=current.config['owner_intake_policy'],selection=selection)
+        current.state.setdefault('intake',{}).setdefault(issue.identifier,{}).setdefault('web_qualifications',{})[key]=record
+    if record.get('selection')!=selection or record.get('owner_policy')!=current.config['owner_intake_policy']:
+        raise AdmissionError('owner_policy_web_qualification_input_drift')
+    spec,authority=owner_qualification_spec(current.config,policy,selection)
+    record['authority']=authority;current.save()
+    workspace=current.private(spec['workspace'])
+    if not record.get('qualification_intent'):
+        from stokowski_adapter import clone_current_workspace
+        source=owner_policy_task_source(current.config,issue.identifier,selection['project_id'])
+        qualification_mkdirs(current.root,workspace.parent)
+        # Never replay a partial clone or missing intent after an uncertain effect.
+        clone_current_workspace(Path(source['checkout']),workspace,spec['head'],spec['branch'])
+    for path,value in ((Path(authority['qualification']['path']),spec),
+                       (Path(authority['qualification']['path']).parent/'qualification-authority.json',authority)):
+        current.private(str(path));raw=_publication_bytes(value)
+        if path.exists():
+            if path.is_symlink() or path.read_bytes()!=raw:
+                raise AdmissionError('owner_policy_web_qualification_conflict')
+        else:_publication_write(path,raw)
+    try:
+        current._qualification_boundary(record,dict(resources=w['resources'],timeout_seconds=w['timeout_seconds']),authority)
+    except AdmissionError:
+        current.save()
+        return owner_policy_web_intake(current.config,issue.identifier)['contract']
+    raise AdmissionError('owner_policy_web_qualification_pending')
+
+
+def owner_policy_qualification_record(config, reference, *, state=None):
+    """Resolve one protected original or nested generation; no state mutation."""
+    policy=owner_intake_policy(config)
+    if state is None:
+        state=json.loads((Path(policy['coordinator_runtime'])/'current-owner.json').read_bytes())
+    records=[]
+    for original in state.get('intake',{}).values():
+        records.append(original)
+        records.extend(original.get('web_qualifications',{}).values())
+    matches=[r for r in records if r.get('reference')==reference]
+    if len(matches)!=1 or matches[0].get('owner_policy')!=config['owner_intake_policy']:
+        raise AdmissionError('owner_policy_qualification_identity')
+    return matches[0]
+
+
 def owner_policy_authority(config, reference):
     """Let the existing read-only child reopen only its owner-pinned request."""
-    from symphony_capacity import AdmissionError
-    policy = owner_intake_policy(config)
-    records = json.loads((Path(policy['coordinator_runtime'])/'current-owner.json').read_bytes()).get('intake', {})
-    record = next((v for v in records.values() if v.get('reference') == reference), None)
-    if not record or record.get('owner_policy') != config['owner_intake_policy']:
-        raise AdmissionError('owner_policy_qualification_identity')
-    spec, authority = owner_qualification_spec(config,policy,record['selection'])
-    if record.get('authority') != authority:
+    policy=owner_intake_policy(config)
+    record=owner_policy_qualification_record(config,reference)
+    spec,authority=owner_qualification_spec(config,policy,record['selection'])
+    if record.get('authority')!=authority:
         raise AdmissionError('owner_policy_qualification_drift')
-    return dict(resources=spec['resources'],timeout_seconds=policy['workclass']['timeout_seconds']), authority
+    return dict(resources=spec['resources'],timeout_seconds=policy['workclass']['timeout_seconds']),authority
 
 
 def owner_qualification_spec(config, policy, selection):
     """The delegated operation is fixed even when the requested behavior varies."""
+    if 'web_intake_sha256' in selection:
+        return _owner_web_qualification_spec(config,policy,selection)
     w=policy['workclass']
     source=owner_policy_task_source(config,selection['identifier'],selection['project_id'])
     base=Path(config['runtime_root'])/('qualification-owner-policy-'+
@@ -811,22 +1027,11 @@ def owner_qualification_spec(config, policy, selection):
     return spec,authority
 
 
-def owner_policy_contract(config, policy, name):
-    """A bare proposal is insufficient: requalify its original finished lease."""
-    from symphony_capacity import AdmissionError,digest
+def _owner_qualification_proof(config, policy, record):
+    """One real spec/authority/intent/result/output/Pool custody reader."""
+    from symphony_capacity import digest
     import sqlite3
-    if name in policy['contracts']:
-        return policy['contracts'][name]
-    if 'workclass' not in policy:
-        raise AdmissionError('owner_policy_contract_missing')
     runtime=Path(policy['coordinator_runtime'])
-    record=json.loads((runtime/'current-owner.json').read_bytes()).get('intake',{}).get(name,{})
-    if record.get('owner_policy') != config['owner_intake_policy']:
-        raise AdmissionError('owner_policy_qualification_pending')
-    if record.get('selection',{}).get('discovery_only') is True:
-        # Every contract consumer must enforce the sealed discovery boundary;
-        # a completed proposal cannot promote itself through another caller.
-        raise AdmissionError('owner_policy_discovery_only: separately sealed coding/review contract required')
     spec,authority=owner_qualification_spec(config,policy,record['selection'])
     _,loaded=owner_policy_authority(config,record['reference'])
     if loaded!=authority or record.get('qualification_intent',{}).get('spec')!=authority['qualification']:
@@ -844,6 +1049,8 @@ def owner_policy_contract(config, policy, name):
     lease='qualification-'+digest(dict(runtime=str(runtime),reference=record['reference']))[:48]
     capacity=json.loads((runtime/'capacity-policy.json').read_bytes())
     database=Path(capacity['symphony']['pool_path'])/'state.sqlite'
+    if database!=database.resolve() or not database.is_file():
+        raise AdmissionError('owner_policy_qualification_pool_custody')
     with sqlite3.connect(database.as_uri()+'?mode=ro',uri=True) as db:
         row=db.execute('SELECT binding,fingerprint,status,outcome FROM leases WHERE id=?',(lease,)).fetchone()
     if (not row or json.loads(row[0])!=binding or row[1:]!=(digest(binding),'finished','succeeded')
@@ -856,6 +1063,32 @@ def owner_policy_contract(config, policy, name):
         or result.get('output_sha256')!=file_sha(paths[3]) or result.get('proposal')!=output
         or output.get('schema')!='offmenu-qualification-proposal/1' or output.get('missing_inputs')!=[]):
         raise AdmissionError('owner_policy_qualification_receipt_or_missing_inputs')
+    proof=dict(spec=spec,authority=authority,intent=intent,result=result,output=output,
+        pool=dict(id=lease,binding=json.loads(row[0]),fingerprint=row[1],status=row[2],outcome=row[3]))
+    refs={k:dict(path=str(p),sha256=file_sha(p)) for k,p in zip(('spec','intent','result','output'),paths)}
+    return proof,refs
+
+
+def owner_policy_contract(config, policy, name):
+    """A bare proposal is insufficient: requalify its original finished lease."""
+    if name in policy['contracts']:
+        return policy['contracts'][name]
+    web=owner_policy_web_intake(config,name) if 'web_intake' in policy else None
+    if web is not None:
+        return web['contract']
+    if 'workclass' not in policy:
+        raise AdmissionError('owner_policy_contract_missing')
+    runtime=Path(policy['coordinator_runtime'])
+    record=json.loads((runtime/'current-owner.json').read_bytes()).get('intake',{}).get(name,{})
+    if record.get('owner_policy') != config['owner_intake_policy']:
+        raise AdmissionError('owner_policy_qualification_pending')
+    if record.get('selection',{}).get('discovery_only') is True:
+        # Every contract consumer must enforce the sealed discovery boundary;
+        # a completed proposal cannot promote itself through another caller.
+        raise AdmissionError('owner_policy_discovery_only: separately sealed coding/review contract required')
+    proof,refs=_owner_qualification_proof(config,policy,record)
+    spec=proof['spec'];output=proof['output']
+    paths=[Path(v['path']) for v in refs.values()]
     plan=json.loads(output['proposal'])
     w=policy['workclass']
     coding=owner_policy_coding_class(config,policy,name)
@@ -913,7 +1146,7 @@ def owner_intake_policy(config, *, creating=False):
             result[k] = v
         return result
     policy = json.loads(raw, object_pairs_hook=unique)
-    require(set(policy) - {'workclass','project_source','new_work','legacy_metadata','task_source_roles','javascript_validation','delivery_tail'} == {'schema','owner','source_head','source_branch','coordinator_runtime',
+    require(set(policy) - {'workclass','project_source','new_work','legacy_metadata','task_source_roles','javascript_validation','delivery_tail','web_intake'} == {'schema','owner','source_head','source_branch','coordinator_runtime',
         'expires_at','resource_ceiling','provider_requirements','installation','contracts'}
         and policy['schema'] == 'offmenu-owner-policy-intake/1'
         and policy['owner'] == config['owner'] and policy['source_head'] == config['source_head']
@@ -922,6 +1155,17 @@ def owner_intake_policy(config, *, creating=False):
         and (not creating or time.time() < policy['expires_at'])
         and isinstance(policy['contracts'], dict) and (0 if 'workclass' in policy else 1) <= len(policy['contracts']) <= 32)
     require('project_source' not in policy or isinstance(policy['project_source'],dict))
+    if 'web_intake' in policy:
+        web=_owner_web_module(config)
+        try:
+            web.validate_policy(policy['web_intake'])
+            require('workclass' in policy and 'project_source' in policy)
+            for role in policy['web_intake']['roles'].values():
+                require(role['project_id'] in policy['workclass']['project_ids']
+                    and resources_within(role['resources'],policy['resource_ceiling'])
+                    and role['producer']['source_sha256']==config['source_sha256'].get(role['producer']['source_path']))
+        except (ValueError,TypeError,KeyError) as error:
+            raise AdmissionError('owner_policy_web_intake_policy') from error
     if 'delivery_tail' in policy:
         require(type(policy['delivery_tail']) is dict)
     if 'task_source_roles' in policy:
@@ -1106,7 +1350,8 @@ def owner_policy_artifacts(config, name, before):
         issue_id=c['issue_id'],project_id=c['project_id'],control_source_head=config['source_head'],
         task_source=task_source,scope=c['scope'],acceptance=c['acceptance'],
         validation_targets=c.get('validation_targets'),resources=c['resources'])
-    profile=owner_policy_javascript_profile(config,policy,name,c,task_source,candidate_root=checkout)
+    web=owner_policy_web_intake(config,name,candidate_root=checkout) if 'web_intake' in policy else None
+    profile=web['javascript_profile'] if web is not None else owner_policy_javascript_profile(config,policy,name,c,task_source,candidate_root=checkout)
     if profile is not None:
         task_contract.update(validation_targets=[],validation_profile='delivery-javascript-focused',
             javascript_profile=profile)
@@ -1139,6 +1384,8 @@ def owner_policy_artifacts(config, name, before):
     inputs[str(SOURCE/'tools/delivery/capacity-policy.json')] = file_sha(SOURCE/'tools/delivery/capacity-policy.json')
     inputs[config['owner_intake_policy']['path']] = config['owner_intake_policy']['sha256']
     inputs.update(c.get('_qualification_inputs', {}))
+    if web is not None:
+        inputs.update({v['path']:v['sha256'] for v in web['qualification_refs'].values()})
     inputs[config['catalog']] = hashlib.sha256(before).hexdigest()
     packet = dict(schema='offmenu-owner-bound-preexecution-task/1', origin='owner-policy-v1',
         contract=name, owner=config['owner'],
@@ -1187,7 +1434,7 @@ class DeliveryPreflightHold(AdmissionError):
         super().__init__('delivery_preflight_'+component+'; owner='+actor+'; prerequisite='+prerequisite)
 
 
-def owner_policy_delivery_preflight(current, policy, identifier, contract=None, *, coding=None):
+def owner_policy_delivery_preflight(current, policy, identifier, contract=None, *, coding=None, web_role=None):
     """Pure knowable-tail check before preparation/provider/Pool/native coding.
 
     Source acquisition/actual target checks stay with the role-source reader.
@@ -1209,7 +1456,12 @@ def owner_policy_delivery_preflight(current, policy, identifier, contract=None, 
     pinned_module(operations,'tools/delivery/stokowski_operations.py')
     pinned_module(worker,'tools/delivery/stokowski_worker.py')
     pinned_module(publisher,'tools/delivery/native_publisher_invocation.py')
-    if contract is None:
+    if web_role is not None:
+        need(callable(getattr(operations,'bound_javascript_profile',None)),
+            'validation','platform/JavaScript-profile','Install the reviewed common JavaScript association reader.')
+        scope=web_role['allowed_files'];inputs=[];resources=web_role['resources']
+        allowed=set(scope);profile='delivery-javascript-focused';targets=web_role['test_paths']
+    elif contract is None:
         workclass=policy['workclass'];declared=coding or workclass
         scope=list(declared['allowed_files']);inputs=[];resources=declared['resources']
         allowed=set(scope);profile='delivery-unit-focused';targets=None
@@ -1218,7 +1470,12 @@ def owner_policy_delivery_preflight(current, policy, identifier, contract=None, 
     else:
         scope=contract['scope'];inputs=contract['input_paths'];resources=contract['resources']
         association=policy.get('javascript_validation',{}).get('contracts',{}).get(identifier)
-        if association is not None:
+        web=owner_policy_web_intake(config,identifier) if 'web_intake' in policy else None
+        if web is not None:
+            need(web['contract']==contract,'validation','platform/JavaScript-profile','Use the actual role-qualified contract.')
+            js=web['javascript_profile'];profile='delivery-javascript-focused'
+            targets=js['test_paths'];allowed=set(js['scope']+js['input_paths'])
+        elif association is not None:
             try: js=owner_policy_javascript_profile(config,policy,identifier,contract,association['source'])
             except AdmissionError as error:
                 raise DeliveryPreflightHold('validation','platform/JavaScript-profile',
@@ -1302,7 +1559,8 @@ def owner_policy_delivery_preflight(current, policy, identifier, contract=None, 
             for path in profile_view['allowed_paths']:canonical_scope(path)
         except AdmissionError as error:
             raise DeliveryPreflightHold('publication','Root/publisher-owner','Remove noncanonical or wildcard publication bounds.') from error
-    need(set(policy['workclass']['project_ids'])<=set(view['project_ids']) if contract is None
+    need(web_role['project_id'] in view['project_ids'] if web_role is not None else
+         set(policy['workclass']['project_ids'])<=set(view['project_ids']) if contract is None
          else contract['project_id'] in view['project_ids'],
         'publication','Root/publisher-owner','Qualify the actual project in the reusable publisher capability view.')
     publish=view['profiles'].get(profile)
@@ -1341,6 +1599,10 @@ async def owner_policy_candidate(current, client, issue, route):
         discovery = None
     else:
         coding = None
+    web_candidate=(c is None and remote.get('state',{}).get('name') in ('Todo','In Progress')
+        and any(r['project_id']==route['project_id'] and r['team_id']==(remote.get('team') or {}).get('id')
+            for r in policy.get('web_intake',{}).get('roles',{}).values()))
+    if web_candidate: discovery=None;coding=None
     dependencies = sorted(n['issue']['id'] for n in remote.get('inverseRelations',{}).get('nodes',[])
                           if n['type']=='blocks')
     if (remote.get('id')==issue.id and remote.get('identifier')==issue.identifier
@@ -1361,7 +1623,9 @@ async def owner_policy_candidate(current, client, issue, route):
     for entry in current.entries.values():
         if entry['issue_id'] in dependencies and not current._reconciled_unit(entry['issue']):
             raise AdmissionError('owner_policy_dependency_native_unreconciled')
-    if c is None:
+    if web_candidate:
+        c=await _owner_web_candidate(current,issue,remote,policy,dependencies)
+    elif c is None:
         w=policy.get('workclass')
         assignee=(remote.get('assignee') or {}).get('id')
         selected_class=coding if coding is not None else discovery

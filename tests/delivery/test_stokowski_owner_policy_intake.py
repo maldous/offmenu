@@ -60,6 +60,193 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         current.config_sha=adapter.file_sha(current.config_path)
         return template,view
 
+    def test_web_role_candidates_real_qualification_admission_and_next_child(self):
+        try:
+            import stokowski_web_intake as web
+        except ImportError:
+            self.skipTest('Requires independently owned159 web module in coherent source composition')
+        import shutil
+        import stokowski_operations as operations
+        real_git_output=subprocess.check_output
+        fixture=fixtures.CurrentDispatchTests('runTest');fixture.setUp();self.addCleanup(fixture.doCleanups)
+        fixture.root.chmod(0o700);current=fixture.current
+        original_git=fixture.git.side_effect
+        def observations(argv,**kwargs):
+            if argv[0]=='git':
+                # Real isolated product/acquisition/qualification Git; only the
+                # existing control SOURCE boundary stays synthetic.
+                if str(fixture.source) not in argv and '-C' in argv:
+                    return real_git_output(argv,**kwargs)
+                if argv[:4]==['git','-c','safe.directory='+str(fixture.source),'-C']:
+                    argv=['git',*argv[3:]]
+            return original_git(argv,**kwargs)
+        fixture.git.side_effect=observations
+        project=fixture.root/'product';project.mkdir()
+        def git(*args):
+            return real_git_output(['git','-C',str(project),*args],text=True,stderr=subprocess.PIPE).strip()
+        git('init','-b','develop');git('remote','add','origin','git@github.com:maldous/offmenu.git')
+        paths=['apps/web/src/role.js','tests/web/role.test.mjs']
+        for name in paths:
+            path=project/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('// synthetic accepted source\n')
+        git('add','.');git('-c','user.name=Synthetic','-c','user.email=fixture@example.invalid',
+            '-c','commit.gpgsign=false','commit','-m','Synthetic product')
+        head=git('rev-parse','HEAD');tree=git('rev-parse','HEAD^{tree}')
+        accepted_ref=fixture.root/'accepted.json';fixture.write(accepted_ref,dict(head=head,tree=tree))
+        accepted=dict(repository='maldous/offmenu',branch='develop',head=head,tree=tree,
+            evidence=dict(path=str(accepted_ref),sha256=adapter.file_sha(accepted_ref)))
+        # Exact reviewed module-location boundary only; real source acquisition,
+        # profile/role validators, qualification reader and Pool run below.
+        for module,name in ((web,'stokowski_web_intake.py'),(task_sources,'stokowski_source.py')):
+            target=fixture.source/'tools/delivery'/name;shutil.copyfile(module.__file__,target)
+            current.config['source_sha256']['tools/delivery/'+name]=adapter.file_sha(target)
+            self.enterContext(patch.object(module,'__file__',str(target)))
+        linear=fixture.source/'tools/delivery/native_harness_linear.py';linear.write_text('# synthetic trusted acceptance boundary\n')
+        current.config['source_sha256']['tools/delivery/native_harness_linear.py']=adapter.file_sha(linear)
+        self.enterContext(patch.dict(sys.modules,native_harness_linear=SimpleNamespace(__file__=str(linear),
+            accepted_project_source=lambda *args:copy.deepcopy(accepted))))
+        owner='00000000-0000-4000-8000-000000000901';team='00000000-0000-4000-8000-000000000902'
+        resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912)
+        role=dict(project_id=adapter.PROJECT,team_id=team,allowed_files=paths,test_paths=[paths[1]],tap_tests=1,
+            resources=resources,timeout_seconds=30,acceptance=['Exact synthetic role acceptance'],rights='source-only-synthetic',
+            producer=dict(kind='agent',source_path='tools/delivery/stokowski_worker.py',
+                source_sha256=current.config['source_sha256']['tools/delivery/stokowski_worker.py']))
+        policy=dict(schema='offmenu-owner-policy-intake/1',owner=current.config['owner'],source_head=current.config['source_head'],
+            source_branch='feature/test-current',coordinator_runtime=str(current.runtime),expires_at=time.time()+300,
+            resource_ceiling=resources,installation=dict(path=str(fixture.root/'installation.json'),sha256=adapter.file_sha(fixture.root/'installation.json')),
+            provider_requirements=dict(requested_model=adapter.MODEL,requested_effort='medium',route='codex-chatgpt',session_ceiling=8,
+                max_age_seconds=300,checked_at_max_future_skew_seconds=5),contracts={},
+            project_source=dict(repository='maldous/offmenu',branch='develop',origin='git@github.com:maldous/offmenu.git',source_repository=str(project),
+                seed=dict(head=head,tree=tree),accepted_facts_path=str(fixture.root/'accepted-pointer.json')),
+            workclass=dict(assignee_id=owner,project_ids=[adapter.PROJECT],allowed_files=sorted(prepare.OWNER_CODE_FILES),max_files=4,
+                resources=resources,timeout_seconds=60,acceptance=prepare.OWNER_CODE_ACCEPTANCE,selection_label='synthetic-role',
+                discovery=dict(states=['Todo'],assignee_ids=[owner],allow_unassigned=False,read_files=paths)),
+            web_intake=dict(version=1,roles={'synthetic-web':role}))
+        current.owner_custody={'synthetic-root-boundary':True}
+        template,view=self.bind_tail_capabilities(current,policy,fixture,project)
+        # Use the imported composed operations implementation, while retaining
+        # the fixture's already pinned physical source location.
+        operations_path=fixture.source/'tools/delivery/stokowski_operations.py'
+        composed_operations=Path(operations.__spec__.origin)
+        shutil.copyfile(composed_operations,operations_path)
+        current.config['source_sha256']['tools/delivery/stokowski_operations.py']=adapter.file_sha(operations_path)
+        role['producer']['source_sha256']=current.config['source_sha256']['tools/delivery/stokowski_worker.py']
+        template['source_sha256']=copy.deepcopy(current.config['source_sha256'])
+        fixture.write(Path(current.config['native_review_template']['path']),template)
+        current.config['native_review_template']['sha256']=adapter.file_sha(Path(current.config['native_review_template']['path']))
+        view['review_template_sha256']=current.config['native_review_template']['sha256']
+        view['profiles']={'delivery-javascript-focused':dict(allowed_paths=paths)}
+        protected=fixture.temp/'sealed';protected.mkdir();(protected/'catalog.json').write_bytes(current.catalog.read_bytes())
+        fixture.write(protected/'binding.json',dict(runtime=str(current.runtime)))
+        policy_path=protected/'owner-policy.json';fixture.write(policy_path,policy)
+        current.config['owner_intake_policy']=dict(path=str(policy_path),sha256=adapter.file_sha(policy_path))
+        fixture.write(current.config_path,current.config);current.config_sha=adapter.file_sha(current.config_path)
+        current.state['config_sha256']=current.config_sha;current.save()
+        custody=current.owner_custody
+        self.enterContext(patch.object(adapter,'PROTECTED_OWNER',protected))
+        self.enterContext(patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()))
+        self.enterContext(patch.object(adapter,'current_config',return_value=(current.config,current.config_path,custody)))
+        proof=dict(route='codex-chatgpt',available=True,checked_at=time.time(),requested_model=adapter.MODEL,session_ceiling=8)
+        host=dict(cpu_millis=31000,available_memory_bytes=60*1024**3,available_disk_bytes=200*1024**3)
+        current._qualification_provider_proof=proof
+        self.enterContext(patch('symphony_capacity.host_snapshot',return_value=host))
+        self.enterContext(patch.object(prepare,'owner_policy_provider_proof',return_value=proof))
+        issues=[Issue(id='00000000-0000-4000-8000-00000000080'+str(n),identifier='UIF-80'+str(n),title='Synthetic',state='Todo') for n in (1,2)]
+        states={i.id:'Todo' for i in issues}
+        class Client:
+            async def _graphql(self,query,variables):
+                issue=next(i for i in issues if i.id==variables['id'])
+                deps=[] if issue==issues[0] else [dict(type='blocks',issue=dict(id=issues[0].id,state=dict(name=states[issues[0].id])))]
+                return dict(issue=dict(id=issue.id,identifier=issue.identifier,title='Bounded web behavior',description='Synthetic only',
+                    project=dict(id=adapter.PROJECT),team=dict(id=team),assignee=dict(id=owner),delegate=None,
+                    state=dict(name=states[issue.id]),inverseRelations=dict(nodes=deps),labels=dict(nodes=[])))
+        launches=[]
+        def qualification(record,limits,authority):
+            spec=current._private_pin(authority['qualification']);workspace=Path(spec['workspace'])
+            directory=adapter.qualification_directory(workspace);directory.mkdir(parents=True)
+            binding=dict(branch=spec['branch'],head=spec['head'],owner=current.config['owner'],write_roots=[spec['output']],
+                resources=spec['resources'],task_sha256=digest(spec))
+            lease='qualification-'+digest(dict(runtime=str(current.runtime),reference=record['reference']))[:48]
+            pool=Pool(fixture.policy['symphony']['pool_path'],fixture.policy);pool.admit(lease,binding,proof,host)
+            fixture.write(directory/'intent.json',dict(lease=lease,binding=binding))
+            record['qualification_intent']=dict(spec=authority['qualification'],directory=str(directory))
+            plan=dict(schema='offmenu-owner-web-plan/1',issue_id=record['issue_id'],source_head=spec['head'],rights='source-only-synthetic',
+                scope=[paths[0]],input_paths=[paths[1]],purpose='Synthetic role behavior',behavior='Retain bounded behavior',test_paths=[paths[1]])
+            output=dict(schema='offmenu-qualification-proposal/1',missing_inputs=[],proposal=json.dumps(plan))
+            fixture.write(workspace/spec['output'],output)
+            fixture.write(directory/'result.json',dict(lease=lease,origin='native-qualification',status='succeeded',child_tree_gone=True,exit_code=0,
+                turn_completed=True,requested_model=adapter.MODEL,requested_effort='medium',provider_route='codex-chatgpt',authority='proposal-only',
+                proposal=output,output_sha256=adapter.file_sha(workspace/spec['output'])))
+            pool.finish(lease,True,'succeeded');current.save();launches.append(lease)
+            raise AdmissionError('synthetic_native_model_boundary')
+        self.enterContext(patch.object(current,'_qualification_boundary',side_effect=qualification))
+        client=Client();selected=lambda values:asyncio.run(current.candidates(client,values))
+        # Retained discovery is an original completed attempt, not a coding
+        # proposal to relabel. Build its real custody/Pool proof and keep every
+        # original field while a separate web contract generation is admitted.
+        source=prepare.owner_policy_task_source(current.config,issues[0].identifier,adapter.PROJECT,materialize=True,current=current)
+        old_selection=dict(identifier=issues[0].identifier,issue_id=issues[0].id,project_id=adapter.PROJECT,assignee_id=owner,
+            dependencies=[],title='Original discovery',description='Synthetic only',state='Todo',discovery_only=True)
+        old_spec,old_authority=prepare.owner_qualification_spec(current.config,policy,old_selection)
+        old_workspace=Path(old_spec['workspace']);adapter.qualification_mkdirs(current.root,old_workspace.parent)
+        adapter.clone_current_workspace(Path(source['checkout']),old_workspace,old_spec['head'],old_spec['branch'])
+        old_directory=adapter.qualification_directory(old_workspace);old_directory.mkdir(parents=True)
+        Path(old_authority['qualification']['path']).write_bytes(prepare._publication_bytes(old_spec))
+        old_reference='owner-policy:'+prepare.config_reference(current.config)+':'+issues[0].identifier
+        old_binding=dict(branch=old_spec['branch'],head=old_spec['head'],owner=current.config['owner'],write_roots=[old_spec['output']],
+            resources=old_spec['resources'],task_sha256=digest(old_spec))
+        old_lease='qualification-'+digest(dict(runtime=str(current.runtime),reference=old_reference))[:48]
+        old_pool=Pool(fixture.policy['symphony']['pool_path'],fixture.policy);old_pool.admit(old_lease,old_binding,proof,host)
+        fixture.write(old_directory/'intent.json',dict(lease=old_lease,binding=old_binding))
+        old_intent_sha=adapter.file_sha(old_directory/'intent.json')
+        old_pid=123456789;old_parent=123456788
+        fixture.write(old_directory/'worker-start.json',dict(lease=old_lease,pid=old_pid,parent_pid=old_parent,intent_sha256=old_intent_sha))
+        old_output=dict(schema='offmenu-qualification-proposal/1',proposal='Discovery only',missing_inputs=['Separate coding qualification'])
+        fixture.write(old_workspace/old_spec['output'],old_output)
+        old_result=dict(lease=old_lease,origin='native-qualification',status='succeeded',child_tree_gone=True,exit_code=0,turn_completed=True,
+            requested_model=adapter.MODEL,requested_effort='medium',provider_route='codex-chatgpt',authority='proposal-only',accepted_delivery=False,
+            proposal=old_output,output_sha256=adapter.file_sha(old_workspace/old_spec['output']))
+        fixture.write(old_directory/'result.json',old_result);old_pool.finish(old_lease,True,'succeeded')
+        old_record=dict(issue_id=issues[0].id,reference=old_reference,owner_policy=current.config['owner_intake_policy'],selection=old_selection,
+            authority=old_authority,qualification_intent=dict(spec=old_authority['qualification'],directory=str(old_directory),pid=old_pid,
+                reservation=dict(lease=old_lease,binding_sha256=digest(old_binding),intent_sha256=old_intent_sha,parent_pid=old_parent)))
+        current.state.setdefault('intake',{})[issues[0].identifier]=old_record;current.save();preserved=copy.deepcopy(old_record)
+        fixture.write(old_directory/'result.json',dict(old_result,child_tree_gone=False))
+        with self.assertRaisesRegex(AdmissionError,'original_unreconciled'):
+            asyncio.run(prepare.owner_policy_candidate(current,client,issues[0],current.route))
+        self.assertEqual(old_record,preserved);self.assertEqual(launches,[])
+        fixture.write(old_directory/'result.json',old_result)
+        self.bind_candidate_owner(current)
+        self.assertEqual(current.recover_qualification(issues[0].identifier)['kind'],'valid-discovery-history',current.state)
+        self.assertEqual(selected([issues[0]]),[])
+        self.assertEqual({k:v for k,v in old_record.items() if k!='web_qualifications'},preserved)
+        entries=current.catalog_record()['entries']
+        self.assertEqual([e['issue'] for e in entries],[issues[0].identifier],current.state)
+        details=prepare.owner_policy_web_intake(current.config,issues[0].identifier,require_admission=True)
+        self.assertEqual(set(details),{'contract','javascript_profile','role','role_sha256','qualification_sha256','source_ref','qualification_refs','admission'})
+        self.assertEqual(set(details['qualification_refs']),{'spec','authority','intent','result','output'})
+        self.assertEqual(details['admission']['sha256'],entries[0]['admission_sha256'])
+        self.assertIsNone(prepare.owner_policy_web_intake(current.config,issues[0].identifier)['admission'])
+        self.assertEqual(selected([issues[0]]),[issues[0]])
+        # Dependent child stays held until both authoritative and original
+        # native reconciliation agree. No publication/review effects are faked.
+        self.assertEqual(selected([issues[1]]),[]);self.assertEqual(len(launches),1)
+        states[issues[0].id]='Done'
+        with patch.object(current,'_reconciled_unit',return_value=True):
+            self.assertEqual(selected([issues[1]]),[])
+        self.assertEqual(len(launches),2,current.state)
+        self.assertEqual(len(current.catalog_record()['entries']),2)
+        # Real receipt/Pool/custody reader refuses drift, without any model retry.
+        result=Path(details['qualification_refs']['result']['path']);raw=result.read_bytes()
+        bad=json.loads(raw);bad['lease']='unrelated';fixture.write(result,bad)
+        with self.assertRaisesRegex(AdmissionError,'qualification_receipt'):
+            prepare.owner_policy_web_intake(current.config,issues[0].identifier,require_admission=True)
+        result.write_bytes(raw)
+        admission=Path(details['admission']['path']);raw=admission.read_bytes();admission.write_text('{}')
+        with self.assertRaisesRegex(AdmissionError,'original_admission'):
+            prepare.owner_policy_web_intake(current.config,issues[0].identifier,require_admission=True)
+        admission.write_bytes(raw)
+        self.assertEqual(len(launches),2)
+
     def test_discovery_record_cannot_promote_through_contract_accessor(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime=Path(directory)
@@ -396,49 +583,63 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
             policy=dict(contracts={issue:contract},javascript_validation=dict(version=1,contracts={issue:association}))
             config=dict(owner='synthetic-owner',source_head='a'*40,source_sha256={
                 'tools/delivery/stokowski_operations.py':adapter.file_sha(operations.__file__)})
-            # The base has no JS helper: an optional field must not silently pass.
-            with self.assertRaisesRegex(AdmissionError,'helper_missing_or_unpinned'):
-                prepare.owner_policy_javascript_profile(config,policy,issue,contract,selected)
-            def validate(value):
-                if (set(value)!={'issue_id','project_id','scope','input_paths','source','test_paths','output_paths','tap_tests'}
-                    or type(value['tap_tests']) is not int or value['tap_tests']<1):
-                    raise operations.OperationError('Synthetic invalid profile')
-                return value
-            def profile(pol,identifier,c,source,*,candidate_root=None):
-                value=pol['javascript_validation']['contracts'].get(identifier)
-                if value is None:return None
-                validate(value)
-                if value['source']!={k:source[k] for k in selected} or any(value[k]!=c[k] for k in ('issue_id','project_id','scope','input_paths')):
-                    raise operations.OperationError('Synthetic association mismatch')
-                return copy.deepcopy(value)
-            # Explicit helper seam for 142; real composed helper is verified separately.
-            with patch.object(operations,'javascript_profile',side_effect=profile,create=True), \
-                 patch.object(operations,'validate_javascript_profile',side_effect=validate,create=True), \
-                 patch.object(prepare,'owner_intake_policy',return_value=policy), \
-                 patch.object(prepare,'owner_policy_task_source',return_value=dict(selected,checkout=str(repo),accepted=None,ref=None)):
-                self.assertEqual(prepare.owner_policy_validation_targets(config,issue),[])
-                actual=prepare.owner_policy_task_contract(config,issue)
-                self.assertEqual(actual['validation_profile'],'delivery-javascript-focused')
-                self.assertEqual(actual['javascript_profile'],association)
-                self.assertEqual(actual['validation_targets'],[])
-                task_sources._task_validation_source(config,issue,policy,repo,selected)
-                for change in ({'head':'b'*40},{'tree':'b'*40},{'branch':'bugfix/foreign'}):
-                    with self.subTest(change=change),self.assertRaisesRegex(AdmissionError,'javascript_profile'):
-                        prepare.owner_policy_javascript_profile(config,policy,issue,contract,dict(selected,**change))
-                association['test_paths']=['tests/web/missing.test.mjs']
-                with self.assertRaisesRegex(AdmissionError,'test_missing'):
+            import shutil
+            helper=root/'tools/delivery/stokowski_operations.py';helper.parent.mkdir(parents=True)
+            shutil.copyfile(operations.__spec__.origin,helper)
+            config['source_sha256']['tools/delivery/stokowski_operations.py']=adapter.file_sha(helper)
+            with patch.object(prepare,'SOURCE',root), patch.object(operations,'__file__',str(helper)):
+                # Missing capability is explicit even after142 is composed.
+                with patch.object(operations,'javascript_profile',None,create=True):
+                    with self.assertRaisesRegex(AdmissionError,'helper_missing_or_unpinned'):
+                        prepare.owner_policy_javascript_profile(config,policy,issue,contract,selected)
+                if callable(getattr(operations,'javascript_profile',None)):
+                    # Exercise the real composed helper with its actual source pin.
+                    with patch.object(prepare,'SOURCE',Path(operations.__file__).resolve().parents[2]):
+                        self.assertEqual(prepare.owner_policy_javascript_profile(config,policy,issue,contract,selected,
+                            candidate_root=repo),association)
+                        unpinned=copy.deepcopy(config);unpinned['source_sha256']['tools/delivery/stokowski_operations.py']='0'*64
+                        with self.assertRaisesRegex(AdmissionError,'helper_missing_or_unpinned'):
+                            prepare.owner_policy_javascript_profile(unpinned,policy,issue,contract,selected)
+                def validate(value):
+                    if (set(value)!={'issue_id','project_id','scope','input_paths','source','test_paths','output_paths','tap_tests'}
+                        or type(value['tap_tests']) is not int or value['tap_tests']<1):
+                        raise operations.OperationError('Synthetic invalid profile')
+                    return value
+                def profile(pol,identifier,c,source,*,candidate_root=None):
+                    value=pol['javascript_validation']['contracts'].get(identifier)
+                    if value is None:return None
+                    validate(value)
+                    if value['source']!={k:source[k] for k in selected} or any(value[k]!=c[k] for k in ('issue_id','project_id','scope','input_paths')):
+                        raise operations.OperationError('Synthetic association mismatch')
+                    return copy.deepcopy(value)
+                # Explicit helper seam for 142; real composed helper is verified separately.
+                with patch.object(operations,'javascript_profile',side_effect=profile,create=True), \
+                     patch.object(operations,'validate_javascript_profile',side_effect=validate,create=True), \
+                     patch.object(prepare,'owner_intake_policy',return_value=policy), \
+                     patch.object(prepare,'owner_policy_task_source',return_value=dict(selected,checkout=str(repo),accepted=None,ref=None)):
+                    self.assertEqual(prepare.owner_policy_validation_targets(config,issue),[])
+                    actual=prepare.owner_policy_task_contract(config,issue)
+                    self.assertEqual(actual['validation_profile'],'delivery-javascript-focused')
+                    self.assertEqual(actual['javascript_profile'],association)
+                    self.assertEqual(actual['validation_targets'],[])
                     task_sources._task_validation_source(config,issue,policy,repo,selected)
-                association['test_paths']=[test];association['tap_tests']=True
-                with self.assertRaisesRegex(AdmissionError,'javascript_profile'):
-                    prepare.owner_policy_validation_targets(config,issue)
-                association['tap_tests']=1
-                with patch.object(operations,'javascript_profile',return_value=None,create=True):
-                    with self.assertRaisesRegex(AdmissionError,'profile_missing'):
+                    for change in ({'head':'b'*40},{'tree':'b'*40},{'branch':'bugfix/foreign'}):
+                        with self.subTest(change=change),self.assertRaisesRegex(AdmissionError,'javascript_profile'):
+                            prepare.owner_policy_javascript_profile(config,policy,issue,contract,dict(selected,**change))
+                    association['test_paths']=['tests/web/missing.test.mjs']
+                    with self.assertRaisesRegex(AdmissionError,'test_missing'):
+                        task_sources._task_validation_source(config,issue,policy,repo,selected)
+                    association['test_paths']=[test];association['tap_tests']=True
+                    with self.assertRaisesRegex(AdmissionError,'javascript_profile'):
                         prepare.owner_policy_validation_targets(config,issue)
-                # Removing the explicit association cannot make [] a Python success.
-                policy.pop('javascript_validation')
-                with self.assertRaisesRegex(AdmissionError,'validation_targets_missing'):
-                    prepare.owner_policy_validation_targets(config,issue)
+                    association['tap_tests']=1
+                    with patch.object(operations,'javascript_profile',return_value=None,create=True):
+                        with self.assertRaisesRegex(AdmissionError,'profile_missing'):
+                            prepare.owner_policy_validation_targets(config,issue)
+                    # Removing the explicit association cannot make [] a Python success.
+                    policy.pop('javascript_validation')
+                    with self.assertRaisesRegex(AdmissionError,'validation_targets_missing'):
+                        prepare.owner_policy_validation_targets(config,issue)
 
 
     def test_two_contracts_native_boundary_and_refusals(self):
