@@ -636,10 +636,14 @@ class RuntimeEngineTests(unittest.TestCase):
 
 class SealedCurrentFactoryTests(unittest.TestCase):
     def use_real_task_git(self, workspace):
-        """Opt a real private task repository into Git reads, without fake identities."""
+        """Opt a private standalone clone into real Git; linked worktrees are unsupported."""
         workspace=Path(workspace).resolve(strict=True)
         workspace.relative_to(self.f.task_runtime.resolve(strict=True))
-        (workspace/'.git').resolve(strict=True).relative_to(workspace)
+        metadata=workspace/'.git'
+        # A gitdir file or commondir can redirect Git despite its path being local.
+        if (not metadata.is_dir() or metadata.resolve(strict=True) != metadata
+                or (metadata/'commondir').exists() or (metadata/'commondir').is_symlink()):
+            raise ValueError('private task Git requires standalone clone metadata')
         self.real_task_git_roots.add(str(workspace))
 
     def setUp(self):
@@ -783,6 +787,17 @@ class SealedCurrentFactoryTests(unittest.TestCase):
         git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','Private task')
         head=git('rev-parse','HEAD')
         target.write_text('after\n')
+        indirect=workspace.parent/'indirect-task';indirect.mkdir()
+        (indirect/'.git').write_text('gitdir: '+str(self.f.fixture.source/'.git')+'\n')
+        with self.assertRaises(ValueError):
+            self.use_real_task_git(indirect)
+        self.assertNotIn(str(indirect),self.real_task_git_roots)
+        common=workspace/'.git'/'commondir'
+        common.write_text(str(self.f.fixture.source/'.git')+'\n')
+        with self.assertRaises(ValueError):
+            self.use_real_task_git(workspace)
+        self.assertNotIn(str(workspace),self.real_task_git_roots)
+        common.unlink()
         self.use_real_task_git(workspace)
         for arguments,expected in ((['rev-parse','HEAD'],head),
                 (['branch','--show-current'],'feature/private-task'),
