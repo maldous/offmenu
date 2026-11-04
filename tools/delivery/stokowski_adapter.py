@@ -1016,6 +1016,99 @@ class CurrentWork:
         self.save()  # Child validates this exact PID before consuming the reservation.
         raise AdmissionError('qualification_proposal_pending: owner handoff required before publication')
 
+    def reconcile_qualification_startup_refusal(self, issue, proof_ref, *, archive_for_fresh_policy=False):
+        """Explicit owner intake of a Root-attested original 9e74 refusal.
+
+        This is not a poll/retry hook. The Root evidence binds original owned
+        terminal observation AND the immutable exclusive pre-model barrier and
+        uninterrupted artifact custody. Missing files/PIDs alone prove nothing.
+        Kernel start time is useful supplemental evidence, never a requirement.
+        """
+        self.guard()
+        if self.read_only or not self.owner_custody:
+            raise AdmissionError('qualification_refusal_owner_required')
+        record = self.state.get('intake', {}).get(issue, {})
+        authority = record.get('authority', {})
+        original = record.get('qualification_intent', {})
+        reservation = original.get('reservation', {})
+        if (authority.get('decision') != 'qualification-only' or authority.get('issue') != issue
+            or not record.get('owner_policy') or not record.get('reference', '').startswith('owner-policy:')
+            or authority.get('owner') != self.config['owner'] or not reservation):
+            raise AdmissionError('qualification_refusal_original_required')
+        spec = self._private_pin(authority['qualification'])
+        directory = self.private(spec['workspace'])/'qualification-runtime'
+        intent_path = directory/'intent.json'
+        binding = dict(branch=spec['branch'], head=spec['head'], owner=authority['owner'],
+            write_roots=[spec['output']], resources=spec['resources'], task_sha256=digest(spec))
+        lease = 'qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
+        expected = dict(runtime=str(self.runtime), issue=issue, reference=record['reference'],
+            directory=str(directory), pid=original.get('pid'), parent_pid=reservation.get('parent_pid'),
+            intent_sha256=file_sha(intent_path), binding_sha256=digest(binding), lease=lease)
+        if (directory != directory.resolve() or intent_path != intent_path.resolve()
+            or original.get('directory') != str(directory)
+            or original.get('spec') != authority['qualification']
+            or reservation.get('lease') != lease or reservation.get('binding_sha256') != digest(binding)
+            or reservation.get('intent_sha256') != expected['intent_sha256']
+            or not isinstance(expected['pid'],int) or not isinstance(expected['parent_pid'],int)):
+            raise AdmissionError('qualification_refusal_binding')
+        intent = read_record(intent_path)
+        if intent.get('lease') != lease or intent.get('binding') != binding:
+            raise AdmissionError('qualification_refusal_binding')
+        raw = protected_owner_bytes(Path(proof_ref['path']))
+        if hashlib.sha256(raw).hexdigest() != proof_ref['sha256']:
+            raise AdmissionError('qualification_refusal_proof_pin')
+        proof = json.loads(raw)
+        protocol = dict(exclusive_start_before_any_model=True, no_marker_deletion_path=True,
+            original_artifact_custody_continuous=True, original_process_tree_gone=True,
+            faithful_startup_only_reproduction='ModuleNotFoundError: offmenu.delivery')
+        if (proof.get('schema') != 'offmenu-root-qualification-startup-refusal/1'
+            or proof.get('original') != expected or proof.get('protocol') != protocol
+            or proof.get('terminal') != dict(origin='original-owned-supervisor',exit_code=1,
+                pid=expected['pid'],parent_pid=expected['parent_pid'])
+            or proof.get('launch_source') != dict(head='9e74240154d5b8aad4e15169c36ba7b5016a11bd',
+                adapter_sha256='e47ad336017fbc9a4b66cdfef24929f54f62ef6b3b308eedc2a1685bc1ac7142')
+            or not re.fullmatch('[0-9a-f]{64}',str(proof.get('launch_config_sha256','')))
+            or not proof.get('operator_evidence')):
+            raise AdmissionError('qualification_refusal_positive_protocol_proof')
+        # Root's positive source/custody proof is mandatory; these observations
+        # only veto it. Neither absence nor a generic diagnostic creates proof.
+        if (any(p.name not in ('intent.json','startup-stderr.json','pre-model-refusal.json')
+                for p in directory.iterdir()) or (Path(spec['workspace'])/spec['output']).exists()
+            or record.get('qualification_result')):
+            raise AdmissionError('qualification_refusal_model_or_result_evidence')
+        children = getattr(self,'_qualification_children',{})
+        child = children.get(str(directory))
+        if child is not None and (child.pid != expected['pid'] or child.poll() != 1):
+            raise AdmissionError('qualification_refusal_owned_terminal_conflict')
+        if archive_for_fresh_policy and (not isinstance(self.config.get('owner_intake_policy'),dict)
+            or self.config['owner_intake_policy'].get('sha256') == record['owner_policy'].get('sha256')):
+            raise AdmissionError('qualification_refusal_fresh_policy_required')
+        from symphony_capacity import Pool
+        capacity = read_record(self.runtime/'capacity-policy.json')
+        pool = Pool(capacity['symphony']['pool_path'],capacity)
+        rows = [r for r in pool.status() if r['id'] == lease]
+        if (len(rows) != 1 or rows[0]['binding'] != binding or rows[0]['fingerprint'] != digest(binding)
+            or (rows[0]['status'],rows[0]['outcome']) not in (('running',None),('failed','failed'))):
+            raise AdmissionError('qualification_refusal_pool_binding')
+        receipt = dict(schema='offmenu-qualification-pre-model-refusal/1',original=expected,
+            proof=proof_ref,status='failed',no_model_proven=True,child_tree_gone=True)
+        path = directory/'pre-model-refusal.json'
+        if path != path.resolve():
+            raise AdmissionError('qualification_refusal_receipt_alias')
+        if path.exists() and read_record(path) != receipt:
+            raise AdmissionError('qualification_refusal_receipt_conflict')
+        checkpoint(path,receipt)  # Durable evidence before the normal Pool transition.
+        pool.finish(lease,True,'failed')
+        record['qualification_pre_model_refusal'] = dict(path=str(path),sha256=file_sha(path))
+        children.pop(str(directory),None)
+        if archive_for_fresh_policy:
+            # Preserve the entire original record; the new sealed policy yields
+            # a different reference, workspace and lease on the normal poll.
+            self.state.setdefault('qualification_refusal_history',[]).append(dict(issue=issue,record=record))
+            del self.state['intake'][issue]
+        self.save()
+        return receipt
+
     async def _drain_qualification_children(self):
         """Give owned supervisors their existing TERM/three-second tree cleanup.
 

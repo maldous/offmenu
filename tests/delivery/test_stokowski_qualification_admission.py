@@ -29,6 +29,66 @@ REAL_POPEN=subprocess.Popen
 
 
 class QualificationAdmissionTests(unittest.TestCase):
+    def test_root_protocol_refusal_releases_exact_binding_then_archives_for_new_policy(self):
+        self.reference='owner-policy:'+'a'*64+':'+self.issue.identifier
+        self.record['reference']=self.reference
+        old_policy=dict(path='/etc/offmenu-stokowski-current/old-policy.json',sha256='a'*64)
+        self.record['owner_policy']=old_policy
+        self.current.config['owner']=self.authority['owner']
+        self.current.config['owner_intake_policy']=old_policy
+        child=SimpleNamespace(pid=os.getpid()+100000,poll=lambda:1,wait=Mock())
+        with patch.object(adapter.subprocess,'Popen',return_value=child), \
+             patch.object(capacity,'host_snapshot',return_value=self.host):
+            with self.assertRaisesRegex(capacity.AdmissionError,'qualification_proposal_pending'):
+                self.boundary(self.record,{'resources':self.resources},self.authority)
+        directory=self.workspace/'qualification-runtime';original=(directory/'intent.json').read_bytes()
+        intent=json.loads(original);reserved=self.record['qualification_intent']['reservation']
+        proof=dict(schema='offmenu-root-qualification-startup-refusal/1',
+            original=dict(runtime=str(self.runtime),issue=self.issue.identifier,reference=self.reference,
+                directory=str(directory),pid=child.pid,parent_pid=os.getpid(),
+                intent_sha256=reserved['intent_sha256'],binding_sha256=reserved['binding_sha256'],lease=intent['lease']),
+            terminal=dict(origin='original-owned-supervisor',exit_code=1,pid=child.pid,parent_pid=os.getpid()),
+            launch_source=dict(head='9e74240154d5b8aad4e15169c36ba7b5016a11bd',
+                adapter_sha256='e47ad336017fbc9a4b66cdfef24929f54f62ef6b3b308eedc2a1685bc1ac7142'),
+            launch_config_sha256='b'*64,operator_evidence={'synthetic':'Original owned terminal1 + source/custody evidence'},
+            protocol=dict(exclusive_start_before_any_model=True,no_marker_deletion_path=True,
+                original_artifact_custody_continuous=True,original_process_tree_gone=True,
+                faithful_startup_only_reproduction='ModuleNotFoundError: offmenu.delivery'))
+        method=MethodType(adapter.CurrentWork.reconcile_qualification_startup_refusal,self.current)
+        pool=capacity.Pool(self.policy['symphony']['pool_path'],self.policy)
+        def apply(value,archive=False):
+            raw=json.dumps(value).encode();ref=dict(path='/etc/offmenu-stokowski-current/refusal.json',
+                sha256=hashlib.sha256(raw).hexdigest())
+            with patch.object(adapter,'protected_owner_bytes',return_value=raw):
+                return method(self.issue.identifier,ref,archive_for_fresh_policy=archive)
+        # No kernel starttime is required: positive original ownership/source
+        # protocol/custody proof replaces it; mere absent marker never does.
+        invalid=copy.deepcopy(proof);invalid['protocol']['original_artifact_custody_continuous']=False
+        with self.assertRaisesRegex(capacity.AdmissionError,'positive_protocol_proof'):apply(invalid)
+        child.poll=lambda:None
+        with self.assertRaisesRegex(capacity.AdmissionError,'owned_terminal_conflict'):apply(proof)
+        child.poll=lambda:1
+        marker=directory/'worker-start.json';checkpoint(marker,{'pid':child.pid})
+        with self.assertRaisesRegex(capacity.AdmissionError,'model_or_result_evidence'):apply(proof)
+        marker.unlink()
+        self.assertEqual(pool.status()[0]['status'],'running')
+        with self.assertRaisesRegex(capacity.AdmissionError,'fresh_policy_required'):apply(proof,True)
+        self.assertEqual(pool.status()[0]['status'],'running')
+        receipt=apply(proof)
+        self.assertTrue(receipt['no_model_proven']);self.assertEqual(pool.status()[0]['status'],'failed')
+        self.assertNotIn('qualification_result',self.record)
+        self.assertEqual((directory/'intent.json').read_bytes(),original)
+        # Same proof is idempotent after release, still cannot replay a child.
+        self.assertEqual(apply(proof),receipt)
+        self.current.config['owner_intake_policy']=dict(path='/etc/offmenu-stokowski-current/new-policy.json',sha256='c'*64)
+        apply(proof,True)
+        archived=self.current.state['qualification_refusal_history'][0]['record']
+        self.assertIs(archived,self.record)
+        self.assertNotIn(self.issue.identifier,self.current.state['intake'])
+        self.assertEqual(archived['qualification_intent']['reservation'],reserved)
+        next_ref='owner-policy:'+'c'*64+':'+self.issue.identifier
+        self.assertNotEqual(intent['lease'],'qualification-'+capacity.digest(dict(runtime=str(self.runtime),reference=next_ref))[:48])
+
     def test_real_bootstrap_imports_packages_once_without_pythonpath_no_model(self):
         command=adapter.qualification_command(self.runtime,self.reference)
         # Execute the actual -I/-B bootstrap prefix; replace only the terminal
