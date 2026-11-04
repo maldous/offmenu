@@ -58,6 +58,23 @@ develop/main model remains: develop advances while an exact release candidate is
 frozen and exhaustively tested; only an accepted release is promoted and tagged on
 main. Existing production, CIX, source/data and credential boundaries still apply.
 
+After verified handover, Morgan/Gateway and the normal assistant interface use
+the supervisory [START SERVICE / STOP SERVICE / REPORT ON SERVICE](stokowski-current-service.md#supervisory-interface-after-verified-handover)
+contract. Start and stop are user-directed commands, not standing authority or
+routine manual scheduling/coding/policy/state/publisher work. The existing
+platform must deliver normal units and recover without manual pokes. Current
+authorized restoration remains in scope; this documentation establishes neither
+an active service nor accepted BAU.
+
+Attempt the end state first and fix forward on demonstrated failures. Retain
+required integrity checks, source/permission boundaries, original unknown effects
+and recovery custody; do not create a repeating fallback/rollback workstream.
+Keep OffMenu and migrated CircularQuay profiles progressing independently under
+the general harness. CQ's active source/tasks/leases remain with its coordinator
+until verified per-unit handover. Its first read-only UIF-179 assessment needs no
+Go build or publisher mutation; finite per-unit Root pinning still leaves a
+continuous CQ admission/refill gap, not a gate on unrelated OffMenu restoration.
+
 ## General framework and project ownership
 
 UIF is designed as a general harness for subprojects, including OffMenu and
@@ -202,8 +219,10 @@ Native coding currently requests `gpt-6.1-sol` / `medium` through `codex-chatgpt
 Receipts distinguish that request from an observed resolution or explicit unknown.
 Declared resources, affinity and sampled process/RSS observations are distinct;
 they do not prove a kernel quota. Deterministic jobs have no model. The
-[8 coding / 16 service / 32 admitted jobs / 64 subprocesses ceilings](parallel-capacity.md)
-are capabilities, not utilization targets or guaranteed provider entitlement.
+[capacity policy and historical component budgets](parallel-capacity.md) must be
+read with their source epoch. The current Foo-local ceiling is 64 with eight
+durable workers separate, not the old eight-agent local limit. These are upper
+limits, not utilization targets or guaranteed provider entitlement.
 
 At the UIF-119 documentation checkpoint, compact observer correction
 `0becb3a668d60910c9553118a2ff54bb0552c408` has independent candidate acceptance;
