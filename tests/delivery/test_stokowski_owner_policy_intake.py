@@ -114,6 +114,16 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 prepare._owner_contract_impact_runtime(bad)
 
     def test_web_role_candidates_real_qualification_admission_and_next_child(self):
+        self.check_web_role_candidates_real_qualification_admission_and_next_child()
+
+    def test_material_role_real_admission_and_semantic_refusals(self):
+        import os
+        policy_path=os.environ.get('OFFMENU_MATERIAL_CONTRACT_FIXTURE')
+        if not policy_path:
+            self.skipTest('Supply Root-selected descriptor fixture for source-bound semantic authority test')
+        self.check_web_role_candidates_real_qualification_admission_and_next_child(material_policy=Path(policy_path))
+
+    def check_web_role_candidates_real_qualification_admission_and_next_child(self, *, material_policy=None):
         try:
             import stokowski_web_intake as web
         except ImportError:
@@ -139,8 +149,27 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
             return real_git_output(['git','-C',str(project),*args],text=True,stderr=subprocess.PIPE).strip()
         git('init','-b','develop');git('remote','add','origin','git@github.com:maldous/offmenu.git')
         paths=['apps/web/src/role.js','tests/web/role.test.mjs']
-        for name in paths:
-            path=project/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('// synthetic accepted source\n')
+        scope_paths=[paths[0]];input_paths=[paths[1]];test_paths=[paths[1]]
+        material_role=None
+        if material_policy is not None:
+            selected_policy=json.loads(material_policy.read_bytes())
+            material_role=copy.deepcopy(selected_policy['roles']['ingredient-identity-persistence'])
+            descriptor=material_role['contract_impact']
+            semantic=json.loads(Path(descriptor['contract']['path']).read_bytes())
+            input_record=json.loads(Path(descriptor['input_binding']['path']).read_bytes())
+            selected=input_record['proposedNormalBinding']
+            scope_paths=selected['scope'];input_paths=selected['input_paths'];test_paths=selected['test_paths']
+            paths=material_role['allowed_files']
+            # These are existing reviewed metadata/Git fixtures, never application
+            # imports, corpus data or invented future candidate evidence.
+            origin=Path(descriptor['contract']['path']).parents[3]
+            for pin in semantic['sourcePins']:
+                raw=real_git_output(['git','-C',str(origin),'show',semantic['baseline']['acceptedProduct']+':'+pin['path']])
+                self.assertEqual(adapter.hashlib.sha256(raw).hexdigest(),pin['sha256'])
+                path=project/pin['path'];path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
+        else:
+            for name in paths:
+                path=project/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('// synthetic accepted source\n')
         git('add','.');git('-c','user.name=Synthetic','-c','user.email=fixture@example.invalid',
             '-c','commit.gpgsign=false','commit','-m','Synthetic product')
         head=git('rev-parse','HEAD');tree=git('rev-parse','HEAD^{tree}')
@@ -163,6 +192,8 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
             resources=resources,timeout_seconds=30,acceptance=['Exact synthetic role acceptance'],rights='source-only-synthetic',
             producer=dict(kind='agent',source_path='tools/delivery/stokowski_worker.py',
                 source_sha256=current.config['source_sha256']['tools/delivery/stokowski_worker.py']))
+        if material_role is not None:
+            role=material_role;team=role['team_id']
         policy=dict(schema='offmenu-owner-policy-intake/1',owner=current.config['owner'],source_head=current.config['source_head'],
             source_branch='feature/test-current',coordinator_runtime=str(current.runtime),expires_at=time.time()+300,
             resource_ceiling=resources,installation=dict(path=str(fixture.root/'installation.json'),sha256=adapter.file_sha(fixture.root/'installation.json')),
@@ -183,6 +214,19 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         shutil.copyfile(composed_operations,operations_path)
         current.config['source_sha256']['tools/delivery/stokowski_operations.py']=adapter.file_sha(operations_path)
         role['producer']['source_sha256']=current.config['source_sha256']['tools/delivery/stokowski_worker.py']
+        if material_role is not None:
+            import importlib
+            for name in ('contract_impact','native_harness_adoption','native_harness_contract','protected_owner_install','protected_publisher_install'):
+                module=importlib.import_module(name)
+                target=fixture.source/('tools/delivery/'+name+'.py')
+                shutil.copyfile(module.__file__,target)
+                current.config['source_sha256']['tools/delivery/'+name+'.py']=adapter.file_sha(target)
+                self.enterContext(patch.object(module,'__file__',str(target)))
+            import native_harness_contract
+            schema=fixture.source/'contracts/schemas/delivery-handoff-v1.schema.json'
+            schema.parent.mkdir(parents=True);shutil.copyfile(native_harness_contract._SCHEMA_PATH,schema)
+            current.config['source_sha256']['contracts/schemas/delivery-handoff-v1.schema.json']=adapter.file_sha(schema)
+            self.enterContext(patch.object(native_harness_contract,'_SCHEMA_PATH',schema))
         template['source_sha256']=copy.deepcopy(current.config['source_sha256'])
         fixture.write(Path(current.config['native_review_template']['path']),template)
         current.config['native_review_template']['sha256']=adapter.file_sha(Path(current.config['native_review_template']['path']))
@@ -214,6 +258,8 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                     state=dict(name=states[issue.id]),inverseRelations=dict(nodes=deps),labels=dict(nodes=[])))
         launches=[]
         def qualification(record,limits,authority):
+            if record.get('qualification_intent'):
+                raise AdmissionError('retained_qualification_no_replay')
             spec=current._private_pin(authority['qualification']);workspace=Path(spec['workspace'])
             directory=adapter.qualification_directory(workspace);directory.mkdir(parents=True)
             binding=dict(branch=spec['branch'],head=spec['head'],owner=current.config['owner'],write_roots=[spec['output']],
@@ -223,7 +269,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
             fixture.write(directory/'intent.json',dict(lease=lease,binding=binding))
             record['qualification_intent']=dict(spec=authority['qualification'],directory=str(directory))
             plan=dict(schema='offmenu-owner-web-plan/1',issue_id=record['issue_id'],source_head=spec['head'],rights='source-only-synthetic',
-                scope=[paths[0]],input_paths=[paths[1]],purpose='Synthetic role behavior',behavior='Retain bounded behavior',test_paths=[paths[1]])
+                scope=scope_paths,input_paths=input_paths,purpose='Synthetic role behavior',behavior='Retain bounded behavior',test_paths=test_paths)
             output=dict(schema='offmenu-qualification-proposal/1',missing_inputs=[],proposal=json.dumps(plan))
             fixture.write(workspace/spec['output'],output)
             fixture.write(directory/'result.json',dict(lease=lease,origin='native-qualification',status='succeeded',child_tree_gone=True,exit_code=0,
@@ -278,6 +324,52 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         self.assertEqual(set(details),{'contract','javascript_profile','role','role_sha256','qualification_sha256','source_ref','qualification_refs','admission'})
         self.assertEqual(set(details['qualification_refs']),{'spec','authority','intent','result','output'})
         self.assertEqual(details['admission']['sha256'],entries[0]['admission_sha256'])
+        if material_role is not None:
+            task_contract=next(Path(name) for name in json.loads(Path(details['admission']['path']).read_bytes())['inputs']
+                if name.endswith('/task-contract.json'))
+            persisted=json.loads(task_contract.read_bytes())
+            self.assertEqual(persisted['source_outcome']['contract_alignment'],details['contract']['source_outcome']['contract_alignment'])
+            self.assertNotIn('source_outcome',json.loads((Path(entries[0]['runtime'])/'manifest.json').read_bytes())['tasks'][issues[0].identifier])
+            self.assertEqual(set(details),{'contract','javascript_profile','role','role_sha256','qualification_sha256','source_ref','qualification_refs','admission'})
+            before=task_contract.read_bytes();bad=json.loads(before);bad['source_outcome']['contract_alignment']['phase']='publication'
+            task_contract.write_text(json.dumps(bad))
+            with self.assertRaisesRegex(AdmissionError,'admission_input_drift'):
+                prepare.owner_policy_web_intake(current.config,issues[0].identifier,require_admission=True)
+            task_contract.write_bytes(before)
+            source=prepare.owner_policy_task_source(current.config,issues[0].identifier,adapter.PROJECT)
+            clean=copy.deepcopy(details);clean['admission']=None
+            clean['contract']['source_outcome'].pop('contract_alignment')
+            original_descriptor=copy.deepcopy(role['contract_impact'])
+            import contract_impact
+            with patch.object(contract_impact,'require_contract_alignment',wraps=contract_impact.require_contract_alignment) as guard:
+                prepare._owner_policy_contract_alignment(current.config,issues[0].identifier,source,copy.deepcopy(clean),policy)
+                self.assertTrue(guard.called)
+            # Actual common projection/guard refuses semantic drift even though
+            # role/profile/TAP declarations are still otherwise valid.
+            for changed in ('missing','absence','getter','rights'):
+                changed_policy=copy.deepcopy(policy);changed_role=changed_policy['web_intake']['roles'][details['role']]
+                changed_details=copy.deepcopy(clean)
+                if changed=='missing': changed_role.pop('contract_impact')
+                elif changed=='rights': changed_role['rights']='export-permitted'
+                else:
+                    changed_authority,context=prepare._owner_contract_impact_inputs(original_descriptor,source)
+                    field='absent' if changed=='absence' else 'getterSafety'
+                    changed_authority['contract']['fieldContract'][field]='Incompatible changed semantics'
+                changed_details['role_sha256']=digest(changed_role)
+                from contextlib import nullcontext
+                seam=(patch.object(prepare,'_owner_contract_impact_inputs',return_value=(changed_authority,context))
+                      if changed in ('absence','getter') else nullcontext())
+                real_popen=subprocess.Popen;native_spawns=[]
+                def guarded_spawn(command,*args,**kwargs):
+                    if command[0]=='git':return real_popen(command,*args,**kwargs)
+                    native_spawns.append(command);raise AssertionError('Native spawn before semantic alignment')
+                with seam,patch.object(prepare,'owner_policy_provider_proof') as provider,patch.object(Pool,'admit') as pool,\
+                     patch.object(subprocess,'Popen',side_effect=guarded_spawn):
+                    with self.assertRaisesRegex(AdmissionError,'material_contract_alignment'):
+                        prepare._owner_policy_contract_alignment(current.config,issues[0].identifier,source,changed_details,changed_policy)
+                    provider.assert_not_called();pool.assert_not_called();self.assertEqual(native_spawns,[])
+            self.assertEqual(len(launches),1)
+
         self.assertIsNone(prepare.owner_policy_web_intake(current.config,issues[0].identifier)['admission'])
         self.assertEqual(selected([issues[0]]),[issues[0]])
         # Dependent child stays held until both authoritative and original
@@ -288,6 +380,35 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
             self.assertEqual(selected([issues[1]]),[])
         self.assertEqual(len(launches),2,current.state)
         self.assertEqual(len(current.catalog_record()['entries']),2)
+        if material_role is not None:
+            third=Issue(id='00000000-0000-4000-8000-000000000803',identifier='UIF-803',title='Material held',state='Todo')
+            issues.append(third);states[third.id]='Todo'
+            original_inputs=prepare._owner_contract_impact_inputs
+            def incompatible_inputs(*args):
+                authority,context=original_inputs(*args)
+                if third.identifier in Path(args[1]['checkout']).parts:
+                    authority['contract']['fieldContract']['absent']='Incompatible legacy absence'
+                return authority,context
+            # First pass produces only a real retained qualification, then the
+            # admission guard refuses. No coding catalog/admission is exposed.
+            with patch.object(prepare,'_owner_contract_impact_inputs',side_effect=incompatible_inputs),\
+                 patch.object(current,'_reconciled_unit',return_value=True),\
+                 patch.object(prepare,'owner_policy_provider_proof') as provider:
+                self.assertEqual(selected([third]),[])
+                provider.assert_not_called()
+            self.assertEqual(len(launches),3)
+            self.assertEqual(len(current.catalog_record()['entries']),2)
+            self.assertIn('material_contract_alignment',current.state['tasks'][third.identifier]['defer'])
+            # Same actual candidates/prepare/getter route now reopens ORIGINAL
+            # qualification; incompatible semantics still cause no new effects.
+            with patch.object(prepare,'_owner_contract_impact_inputs',side_effect=incompatible_inputs),\
+                 patch.object(current,'_reconciled_unit',return_value=True),\
+                 patch.object(prepare,'owner_policy_provider_proof') as provider,\
+                 patch.object(Pool,'admit') as pool,patch.object(subprocess,'Popen',side_effect=guarded_spawn):
+                self.assertEqual(selected([third]),[])
+                provider.assert_not_called();pool.assert_not_called();self.assertEqual(native_spawns,[])
+            self.assertEqual(len(launches),3)
+            self.assertEqual(len(current.catalog_record()['entries']),2)
         # Real receipt/Pool/custody reader refuses drift, without any model retry.
         result=Path(details['qualification_refs']['result']['path']);raw=result.read_bytes()
         bad=json.loads(raw);bad['lease']='unrelated';fixture.write(result,bad)
@@ -298,7 +419,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         with self.assertRaisesRegex(AdmissionError,'original_admission'):
             prepare.owner_policy_web_intake(current.config,issues[0].identifier,require_admission=True)
         admission.write_bytes(raw)
-        self.assertEqual(len(launches),2)
+        self.assertEqual(len(launches),3 if material_role is not None else 2)
 
     def test_discovery_record_cannot_promote_through_contract_accessor(self):
         with tempfile.TemporaryDirectory() as directory:

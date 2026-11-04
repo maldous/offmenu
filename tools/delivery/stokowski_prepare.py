@@ -789,8 +789,8 @@ def _owner_contract_impact_runtime(config):
     return modules['contract_impact']
 
 
-def _owner_contract_impact_inputs(descriptor, source):
-    """Read trusted metadata and measure current accepted Git context as data."""
+def _owner_contract_impact_authority(descriptor):
+    """Read only the three Root-pinned bounded original metadata records."""
     import stat
     if (type(descriptor) is not dict or set(descriptor)!={'version','kind','contract','review','input_binding'}
         or type(descriptor['version']) is not int or descriptor['version']!=1
@@ -822,6 +822,12 @@ def _owner_contract_impact_inputs(descriptor, source):
         if len(raw)!=info.st_size or hashlib.sha256(raw).hexdigest()!=reference['sha256']:
             raise AdmissionError('owner_policy_contract_impact_authority_pin')
         records[name]=json.loads(raw,object_pairs_hook=unique)
+    return records
+
+
+def _owner_contract_impact_inputs(descriptor, source):
+    """Read trusted metadata and measure current accepted Git context as data."""
+    records=_owner_contract_impact_authority(descriptor)
     pins=records['contract'].get('sourcePins')
     if (type(pins) is not list or len(pins)!=18
         or any(type(pin) is not dict or type(pin.get('path')) is not str for pin in pins)
@@ -856,6 +862,32 @@ def _owner_contract_impact_inputs(descriptor, source):
         raw=git('show',source['head']+':'+name)
         context[name]=dict(sha256=hashlib.sha256(raw).hexdigest(),bytes=len(raw))
     return records,context
+
+
+def _owner_policy_contract_alignment(config, identifier, source, details, policy):
+    """Qualify actual authority/source facts before normal coding admission."""
+    web=_owner_web_module(config)
+    role=policy['web_intake']['roles'][details['role']]
+    projector=getattr(web,'material_contract_alignment',None)
+    if not callable(projector):
+        raise AdmissionError('owner_policy_material_contract_alignment_capability')
+    records={};context={}
+    if 'contract_impact' in role:
+        _owner_contract_impact_runtime(config)
+        # Caller reopens the Root-pinned original metadata and full current
+        # accepted Git context; no application code is imported or executed.
+        records,context=_owner_contract_impact_inputs(role['contract_impact'],source)
+    try:
+        alignment=projector(role,identifier,source,details,phase='admission',authority=records,context=context)
+    except ValueError as error:
+        raise AdmissionError('owner_policy_material_contract_alignment: '+str(error)) from error
+    if alignment is None:
+        return
+    if type(alignment) is not dict or set(alignment)!={'request','receipt','binding'}:
+        raise AdmissionError('owner_policy_material_contract_alignment_result')
+    # This field is retained in the already admission-bound task-contract.json;
+    # manifest v1, getter8 and publisher-origin6 remain their existing schemas.
+    details['contract']['source_outcome']['contract_alignment']=alignment['binding']
 
 
 def owner_policy_web_intake(config, identifier, *, candidate_root=None, require_admission=False):
@@ -897,6 +929,7 @@ def owner_policy_web_intake(config, identifier, *, candidate_root=None, require_
     except (web.WebIntakeHold,operations.OperationError) as error:
         raise AdmissionError('owner_policy_web_intake: '+str(error)) from error
     details.update(qualification_refs=refs,admission=None)
+    _owner_policy_contract_alignment(config,identifier,source,details,policy)
     if require_admission:
         # Rebuild expected immutable artifacts through the SAME real reader in
         # preexecution mode. No future lease/output/review facts are introduced.
@@ -1483,6 +1516,10 @@ def owner_policy_artifacts(config, name, before):
     inputs.update(c.get('_qualification_inputs', {}))
     if web is not None:
         inputs.update({v['path']:v['sha256'] for v in web['qualification_refs'].values()})
+        role=policy['web_intake']['roles'][web['role']]
+        if 'contract_impact' in role:
+            inputs.update({role['contract_impact'][name]['path']:role['contract_impact'][name]['sha256']
+                for name in ('contract','review','input_binding')})
     inputs[config['catalog']] = hashlib.sha256(before).hexdigest()
     packet = dict(schema='offmenu-owner-bound-preexecution-task/1', origin='owner-policy-v1',
         contract=name, owner=config['owner'],
@@ -1554,6 +1591,11 @@ def owner_policy_delivery_preflight(current, policy, identifier, contract=None, 
     pinned_module(worker,'tools/delivery/stokowski_worker.py')
     pinned_module(publisher,'tools/delivery/native_publisher_invocation.py')
     if web_role is not None:
+        need(callable(getattr(_owner_web_module(config),'material_contract_alignment',None)),
+            'validation','platform/contract-alignment','Install the reviewed common material-contract projection before qualification.')
+        if 'contract_impact' in web_role:
+            _owner_contract_impact_runtime(config)
+            _owner_contract_impact_authority(web_role['contract_impact'])
         need(callable(getattr(operations,'bound_javascript_profile',None)),
             'validation','platform/JavaScript-profile','Install the reviewed common JavaScript association reader.')
         scope=web_role['allowed_files'];inputs=[];resources=web_role['resources']
