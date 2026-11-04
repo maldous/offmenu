@@ -39,7 +39,16 @@ class NormalProducerChainTests(unittest.TestCase):
     def test_long_typed_summary_is_retained_without_changing_handoff_bounds(self):
         self.check_chain(summary='s'*5000)
 
-    def check_chain(self, *, prompt_padding='', summary='Completed'):
+    def test_combined_supported_sizes_recover_same_native_uuid(self):
+        facts=self.check_chain(prompt_padding='x'*5000,summary='s'*5000,warrant='w'*4096)
+        self.assertGreater(facts['prompt_chars'],4096)
+        self.assertGreater(facts['native_body_chars'],4096)
+        self.assertEqual(facts['summary_chars'],5000)
+        self.assertEqual(facts['warrant_chars'],4096)
+        print('combined-supported-size-facts '+json.dumps(facts,sort_keys=True))
+
+    def check_chain(self, *, prompt_padding='', summary='Completed',
+                    warrant='A distinct reproducible synthetic source gap was observed.'):
         f=self.f;old=f.current;seed=f.f;identifier=seed.issue.identifier
         old.root.chmod(0o700);old.runtime.chmod(0o700)
         original=seed.task_runtime;workspace=original/'workspaces'/identifier
@@ -70,7 +79,7 @@ class NormalProducerChainTests(unittest.TestCase):
             expected_lease=runtime_lease_ids(original,manifest)[identifier]))
         candidate=dict(title='Fix the demonstrated bounded source gap',behavior='Preserve valid retained history.',
             scope=['tools/delivery/stokowski_worker.py'],rights='source-only-synthetic',
-            acceptance=['Independent focused validation and review.'],warrant='A distinct reproducible synthetic source gap was observed.')
+            acceptance=['Independent focused validation and review.'],warrant=warrant)
         def complete(command,prompt,root,environment,out,*args):
             self.assertEqual(prompt,request['prompt'])
             target.write_text('bounded source correction\n')
@@ -210,6 +219,11 @@ class NormalProducerChainTests(unittest.TestCase):
         self.assertEqual(child['selection'],saved_selection)
         self.assertEqual(task['native_harness']['projection'],primary_projection)
         self.assertEqual(len(writes),1)
+        operation=current.state['native_harness_linear'][child['native_harness']['operation_id']]
+        self.assertEqual(operation['evidence']['native_ids'],[nodes[0]['id']])
+        body_sha=hashlib.sha256(json.dumps(nodes[0]['description'],sort_keys=True,
+            separators=(',',':'),ensure_ascii=True,allow_nan=False).encode()).hexdigest()
+        self.assertEqual(operation['evidence']['native_body_sha256'],body_sha)
         self.assertIsNone(current._native_harness_refill)
         reopened=f.native.CurrentWork(current.runtime)
         self.assertEqual(reopened.state['tasks'][identifier]['native_new_work'],child)
@@ -224,3 +238,9 @@ class NormalProducerChainTests(unittest.TestCase):
         with self.assertRaisesRegex(AdmissionError,'owner_policy_contract_missing'):
             stokowski_prepare.owner_policy_contract(config,policy,'UIF-999')
         self.assertEqual(len(writes),1)
+        return dict(prompt_chars=len(request['prompt']),summary_chars=len(summary),warrant_chars=len(warrant),
+            native_body_chars=len(nodes[0]['description']),native_uuid=nodes[0]['id'],native_body_sha256=body_sha,
+            native_create_calls=len(writes),same_selected_continuation=child['selection']==saved_selection,
+            child_status=child['status'],parent_projection_preserved=task['native_harness']['projection']==primary_projection,
+            refill_permit=current._native_harness_refill,candidate_state='Backlog',todo_candidates=0,
+            created_issue_admitted='UIF-999' in reopened.entries,missing_coding_contract=True)
