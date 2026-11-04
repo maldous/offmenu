@@ -807,7 +807,7 @@ def owner_intake_policy(config, *, creating=False):
             result[k] = v
         return result
     policy = json.loads(raw, object_pairs_hook=unique)
-    require(set(policy) - {'workclass','project_source','new_work'} == {'schema','owner','source_head','source_branch','coordinator_runtime',
+    require(set(policy) - {'workclass','project_source','new_work','legacy_metadata'} == {'schema','owner','source_head','source_branch','coordinator_runtime',
         'expires_at','resource_ceiling','provider_requirements','installation','contracts'}
         and policy['schema'] == 'offmenu-owner-policy-intake/1'
         and policy['owner'] == config['owner'] and policy['source_head'] == config['source_head']
@@ -816,6 +816,12 @@ def owner_intake_policy(config, *, creating=False):
         and (not creating or time.time() < policy['expires_at'])
         and isinstance(policy['contracts'], dict) and (0 if 'workclass' in policy else 1) <= len(policy['contracts']) <= 32)
     require('project_source' not in policy or isinstance(policy['project_source'],dict))
+    if 'legacy_metadata' in policy:
+        from native_harness_runtime import validate_legacy_metadata_policy
+        try:
+            validate_legacy_metadata_policy(policy['legacy_metadata'])
+        except (ValueError,TypeError,KeyError):
+            raise AdmissionError('owner_policy_legacy_metadata') from None
     if 'new_work' in policy:
         from native_harness_linear import validate_new_work_policy, LinearEffectHold
         try:

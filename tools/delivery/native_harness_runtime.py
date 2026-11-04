@@ -8,7 +8,7 @@ import inspect
 import json
 from typing import Callable
 
-from native_harness_contract import fingerprint, validate_handoff, validate_release_candidate
+from native_harness_contract import fingerprint, load_release_policy, validate_handoff, validate_release_candidate
 from linear_delivery import plan_delivery
 from native_harness_linear import LinearEffectHold, plan_native_linear
 from release_qualification import validate_qualification
@@ -253,13 +253,10 @@ async def consume_boundary(current, issue, *, binding=None, adapters=None):
         current.guard()
         require(await resolved(adapters.authorize(current, issue, binding)) is True,
                 'owner_authority_missing')
-        _, original_manifest, _ = current.context(issue.identifier, review=True, observation=True)
+        unit=owner_unit(current,issue,binding)
         require(issue.id == binding.issue_id
-                and current.entries[issue.identifier]['issue_id'] == issue.id
-                and original_manifest['project_id'] == binding.project_id
                 and current.config['owner'] == binding.owner, 'native_identity')
         # Preserve every existing manifest/admission/resource/provider/receipt gate.
-        unit = current.gate_binding(issue, observation=True)
         require(unit['issue_id'] == binding.issue_id
                 and unit['project_id'] == binding.project_id
                 and fingerprint(unit) == binding.unit_sha256, 'native_gate_identity')
@@ -359,7 +356,7 @@ async def consume_boundary(current, issue, *, binding=None, adapters=None):
         require(not current.read_only and not current.stopping, 'current_not_writable')
         require(await resolved(adapters.authorize(current, issue, binding)) is True,
                 'owner_authority_missing')
-        require(fingerprint(current.gate_binding(issue, observation=True)) == binding.unit_sha256,
+        require(fingerprint(owner_unit(current,issue,binding)) == binding.unit_sha256,
                 'native_gate_drift')
         # Adapter is the existing sole owner, with its original durable intent,
         # exact-source/review/command/permission gates and canonical readback.
@@ -372,7 +369,7 @@ async def consume_boundary(current, issue, *, binding=None, adapters=None):
         # A raised step may already have effected its transaction. Never retry it
         # in this invocation; the existing journal must be observed on reentry.
         return {**result, 'status': 'held',
-                'reason': str(error) if isinstance(error, RuntimeHold) else type(error).__name__,
+                'reason': str(error) if isinstance(error, (RuntimeHold,LinearEffectHold)) else type(error).__name__,
                 'next_action': 'owner-reconcile-existing-operation'}
 
 
@@ -382,14 +379,13 @@ PUBLISHER_ARGV = ('/usr/bin/node', '/opt/offmenu-publisher/tools/delivery/github
 PUBLISHER_CONFIG = '/etc/offmenu-publisher/config.json'
 
 
-def _pinned_private_record(current, ref):
-    """Original descriptor/file/hash/duplicate-key checks, before protocol limits."""
+def _pinned_record_at(path, ref):
+    """Descriptor/file/hash/duplicate-key checks shared by explicit origins."""
     import hashlib
     import os
     import stat
     from protected_owner_install import record
     require(type(ref) is dict and set(ref) == {'path', 'sha256'}, 'private_reference')
-    path = current.private(ref['path'])
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:
         info = os.fstat(fd)
@@ -402,6 +398,11 @@ def _pinned_private_record(current, ref):
     finally:
         os.close(fd)
     return record(raw)
+
+
+def _pinned_private_record(current, ref):
+    require(type(ref) is dict and set(ref)=={'path','sha256'},'private_reference')
+    return _pinned_record_at(current.private(ref['path']),ref)
 
 
 def pinned_private(current, ref):
@@ -422,6 +423,230 @@ def pinned_worker_final(current, ref):
     # larger summary, bounded by the pinned file size rather than handoff JSON.
     fingerprint(value['new_work'])
     return value
+
+
+def validate_legacy_metadata_policy(value):
+    """Finite Root-sealed original-source migrations, never discovery authority."""
+    import copy,re
+    from pathlib import Path
+    from uuid import UUID
+    require(type(value) is dict and set(value)=={'version','grants'}
+        and type(value['version']) is int and value['version']==1
+        and type(value['grants']) is list and 1<=len(value['grants'])<=32,'legacy_metadata_policy')
+    seen=set();ids=set()
+    for grant in value['grants']:
+        require(type(grant) is dict and set(grant)=={'issue','issue_id','project_id','team_id','rights','source'},
+            'legacy_metadata_grant')
+        require(type(grant['issue']) is str and re.fullmatch(r'UIF-[1-9][0-9]*',grant['issue'])
+            and grant['issue'] not in seen and grant['issue_id'] not in ids
+            and grant['rights']=='metadata-source-only','legacy_metadata_grant')
+        for key in ('issue_id','project_id','team_id'):
+            require(type(grant[key]) is str and str(UUID(grant[key]))==grant[key] and UUID(grant[key]).int,
+                'legacy_metadata_identity')
+        ref=grant['source']
+        require(type(ref) is dict and set(ref)=={'path','sha256'} and type(ref['path']) is str
+            and Path(ref['path']).is_absolute() and type(ref['sha256']) is str
+            and re.fullmatch('[0-9a-f]{64}',ref['sha256']),'legacy_metadata_reference')
+        seen.add(grant['issue']);ids.add(grant['issue_id'])
+    fingerprint(value)
+    return copy.deepcopy(value)
+
+
+def legacy_metadata_grants(current):
+    if 'owner_intake_policy' not in current.config:return {}
+    from stokowski_prepare import owner_intake_policy
+    value=owner_intake_policy(current.config).get('legacy_metadata')
+    if value is None:return {}
+    return {g['issue']:g for g in validate_legacy_metadata_policy(value)['grants']}
+
+
+def _legacy_metadata_material(current, identifier, *, creating=False):
+    """Qualify real documentary history without coding/Journal reconstruction."""
+    import hashlib,os,re,subprocess
+    from pathlib import Path
+    from stokowski_adapter import CurrentWork,SOURCE,file_sha
+    from stokowski_prepare import owner_intake_policy
+    require(type(current) is CurrentWork and type(current.owner_custody) is dict,
+        'legacy_metadata_owner')
+    current.guard()
+    require(not current.stopping and not (current.runtime/'cancel.json').exists(),'legacy_metadata_stopped')
+    require(Path(__file__).resolve()==SOURCE/'tools/delivery/native_harness_runtime.py'
+        and current.config['source_sha256'].get('tools/delivery/native_harness_runtime.py')==file_sha(__file__),
+        'legacy_metadata_source_pin')
+    policy=owner_intake_policy(current.config,creating=creating)
+    grants=legacy_metadata_grants(current);require(identifier in grants,'legacy_metadata_not_granted')
+    grant=grants[identifier]
+    require(identifier not in current.entries and any(r['project_id']==grant['project_id'] for r in current.routes),
+        'legacy_metadata_scope')
+    intake=current.state.get('intake',{}).get(identifier,{})
+    require(intake.get('issue_id')==grant['issue_id'],'legacy_metadata_original_issue')
+    def original(ref):
+        require(type(ref) is dict and set(ref)=={'path','sha256'} and type(ref['path']) is str,
+            'legacy_metadata_reference')
+        path=Path(ref['path'])
+        require(path.is_absolute() and path==path.resolve() and not path.is_symlink(),
+            'legacy_metadata_original_path')
+        # Root's exact content pins admit old evidence at its ORIGINAL location
+        # and mode, including retained group-writable files; never chmod/copy it.
+        return _pinned_record_at(path,ref)
+    origin=original(grant['source']);fingerprint(origin)
+    require(set(origin)=={'schema','origin','rights','issue','issue_id','project_id','team_id','owner',
+        'repository_root','accepted_head','accepted_tree','integration','review','action'}
+        and origin['schema']=='offmenu-legacy-documentary-metadata/1'
+        and origin['origin']=='reviewed-source-v1' and origin['owner']==current.config['owner']
+        and all(origin[k]==grant[k] for k in ('issue','issue_id','project_id','team_id','rights')),
+        'legacy_metadata_origin')
+    repo=Path(origin['repository_root'])
+    require(repo.is_absolute() and repo==repo.resolve() and repo.is_dir()
+        and origin['repository_root']==policy.get('project_source',{}).get('source_repository'),
+        'legacy_metadata_repository')
+    for ref in (origin['integration'],origin['review']):
+        require(Path(ref['path']).is_relative_to(repo/'.delivery/product-delivery'),
+            'legacy_metadata_original_path')
+    integration=original(origin['integration']);review=original(origin['review'])
+    action=origin['action'];source=action.get('milestone',{}).get('source',{})
+    release=load_release_policy(SOURCE/'config/delivery-release-policy.json')
+    require(action.get('kind')=='linear-record-source-milestone'
+        and action.get('issue_id')==grant['issue_id'] and action.get('project_id')==grant['project_id']
+        and type(action.get('version')) is int and action['version']==1 and set(action.get('milestone',{}))=={
+            'stage','target','source','pull_request','merge_commit'}
+        and action['milestone']['stage']=='source-integrated' and action['milestone']['target']=='develop',
+        'legacy_metadata_action_scope')
+    require(source.get('repository')=='maldous/offmenu' and source.get('target')=='develop'
+        and source.get('policy_sha256')==fingerprint(release),'legacy_metadata_source')
+    for sha in (source.get('head'),source.get('base'),source.get('tree'),
+                origin['accepted_head'],origin['accepted_tree'],action['milestone']['merge_commit']):
+        require(type(sha) is str and re.fullmatch('[0-9a-f]{40}',sha),'legacy_metadata_source')
+    url=action['milestone']['pull_request'];merge=action['milestone']['merge_commit']
+    outputs=integration.get('outputs',{});rename=integration.get('path_transformation',{})
+    require(re.fullmatch(r'https://github.com/maldous/offmenu/pull/[1-9][0-9]*',url or '')
+        and integration.get('pr')==url and integration.get('candidate')==source['head']
+        and integration.get('base')==source['base'] and integration.get('tree')==source['tree']
+        and integration.get('merge')==merge and integration.get('parents')==[source['base'],source['head']]
+        and integration.get('rename_review_sha256')==origin['review']['sha256']
+        and type(outputs) is dict and len(outputs)==1 and rename.get('kind')=='R100 path-only'
+        and rename.get('original_frozen_author_snapshot_unchanged') is True
+        and outputs=={rename.get('to'):rename.get('content_sha256')},'legacy_metadata_integration')
+    require(type(review.get('schema_version')) is int and review['schema_version']==1
+        and review.get('decision')=='accept' and review.get('findings')==[]
+        and review.get('head')==source['head'] and review.get('base')==source['base']
+        and review.get('original_reviewed_head')==integration.get('original_candidate')
+        and review.get('destination_path')==rename.get('to') and review.get('source_path')==rename.get('from')
+        and review.get('document_sha256')==rename.get('content_sha256')
+        and review.get('original_blob')==review.get('head_blob')
+        and all(review.get('evidence',{}).get(k) is True for k in (
+            'only_tree_change_is_exact_rename','bytes_identical','head_parent_is_original_reviewed_commit',
+            'base_is_ancestor','policy_unchanged')),'legacy_metadata_review')
+    require(type(review.get('original_reviewed_head')) is str
+        and re.fullmatch('[0-9a-f]{40}',review['original_reviewed_head'])
+        and type(review.get('head_blob')) is str and re.fullmatch('[0-9a-f]{40}',review['head_blob']),
+        'legacy_metadata_review')
+    for name in (rename['from'],rename['to']):
+        require(type(name) is str and name.startswith('docs/') and str(Path(name))==name
+            and '..' not in Path(name).parts and not any(c in name for c in ('\\','\n','\r','\x00')),
+            'legacy_metadata_outputs')
+    def git(*args):
+        return subprocess.run(['git','-c','safe.directory='+str(repo),'-C',str(repo),
+            '-c','core.fsmonitor=false',*args],check=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+            env={k:v for k,v in os.environ.items() if not k.startswith('GIT_')}).stdout
+    require(git('rev-parse',source['head']+'^{tree}').decode().strip()==source['tree']
+        and git('rev-parse',merge+'^{tree}').decode().strip()==source['tree']
+        and git('rev-parse',origin['accepted_head']+'^{tree}').decode().strip()==origin['accepted_tree']
+        and git('rev-list','--parents','-n','1',merge).decode().split()==[merge,source['base'],source['head']],
+        'legacy_metadata_canonical')
+    git('merge-base','--is-ancestor',merge,origin['accepted_head'])
+    git('merge-base','--is-ancestor',source['base'],source['head'])
+    require(git('rev-list','--parents','-n','1',source['head']).decode().split()==[
+        source['head'],review['original_reviewed_head']],'legacy_metadata_review_parent')
+    require(git('diff','--name-status','-M',review['original_reviewed_head'],source['head']).decode().strip()==
+        'R100\t'+rename['from']+'\t'+rename['to'],'legacy_metadata_rename')
+    for name,sha in outputs.items():
+        require(type(name) is str and name.startswith('docs/') and '..' not in Path(name).parts
+            and type(sha) is str and re.fullmatch('[0-9a-f]{64}',sha),'legacy_metadata_outputs')
+        for head,path in ((source['head'],name),(merge,name),(origin['accepted_head'],name),
+                          (review['original_reviewed_head'],rename['from'])):
+            require(int(git('cat-file','-s',head+':'+path))<=1048576,'legacy_metadata_output_bounds')
+            require(hashlib.sha256(git('show',head+':'+path)).hexdigest()==sha,'legacy_metadata_output_drift')
+    handoff=dict(version=1,kind='delivery-handoff-v1',issue_id=grant['issue_id'],project_id=grant['project_id'],
+        owner=current.config['owner'],origin=dict(kind='reviewed-source-v1',evidence=origin['integration']),
+        source=source,outputs=[dict(path=n,sha256=h) for n,h in outputs.items()],
+        evidence=[origin['integration'],origin['review']])
+    validate_handoff(handoff,release)
+    linear=dict(version=1,projects=[dict(id=grant['project_id'],name='OffMenu',team_id=grant['team_id'])],
+        outcomes=[dict(id=grant['issue_id'],identifier=identifier,project_id=grant['project_id'],team_id=grant['team_id'],
+            state_type='backlog',blocked_by=[],pr_urls=[url],milestone_ids=[])],
+        changes=[dict(handoff=handoff,pull_request=dict(url=url,head=source['head'],tree=source['tree'],
+            base='develop',merged=True,canonical_verified=True,merge_commit=merge))],dependencies=[],effects=[])
+    require(plan_delivery(linear,release)['actions']==[action],'legacy_metadata_action_identity')
+    unit=dict(schema='offmenu-legacy-metadata-unit/1',issue_id=grant['issue_id'],project_id=grant['project_id'],team_id=grant['team_id'],
+        owner=current.config['owner'],origin='reviewed-source-v1',rights=grant['rights'],
+        grant_sha256=fingerprint(grant),source_sha256=fingerprint(origin))
+    packet=dict(policy=release,handoff=handoff,candidate=None,linear=linear,release=None)
+    binding=OwnerBinding(grant['issue_id'],grant['project_id'],current.config['owner'],fingerprint(packet),
+        action['action_id'],'linear',fingerprint(unit))
+    return dict(binding=binding,packet=packet,unit=unit,source=grant['source'])
+
+
+def legacy_metadata_selection(current, identifier):
+    from dataclasses import asdict
+    material=_legacy_metadata_material(current,identifier)
+    record=current.state['tasks'][identifier]['native_legacy_metadata']
+    selection=pinned_private(current,record['selection'])
+    require(selection==dict(binding=asdict(material['binding']),packet=selection.get('packet'),
+        context=dict(legacy_metadata=material['source']))
+        and pinned_private(current,selection['packet'])==material['packet'],'legacy_metadata_selection_drift')
+    return selection
+
+
+def prepare_legacy_metadata(current, identifier):
+    from dataclasses import asdict
+    from stokowski_adapter import qualification_mkdirs,file_sha,read_record
+    from symphony_workspace import checkpoint
+    task=current.state['tasks'].setdefault(identifier,{})
+    if task.get('native_legacy_metadata',{}).get('selection'):return
+    require(not current.read_only,'legacy_metadata_read_only')
+    material=_legacy_metadata_material(current,identifier,creating=True)
+    directory=current.runtime/'legacy-metadata'/identifier/material['binding'].unit_sha256
+    qualification_mkdirs(current.root,directory)
+    def artifact(name,value):
+        path=directory/name
+        require(not path.is_symlink() and path==path.resolve(),'legacy_metadata_artifact_path')
+        if path.exists():require(read_record(path)==value,'legacy_metadata_immutable_conflict')
+        else:checkpoint(path,value)
+        return dict(path=str(path),sha256=file_sha(path))
+    selection=dict(binding=asdict(material['binding']),packet=artifact('packet.json',material['packet']),
+        context=dict(legacy_metadata=material['source']))
+    task.setdefault('native_legacy_metadata',{}).update(
+        version=1,status='prepared',selection=artifact('selection.json',selection))
+    current.save()  # Same owner/task custody, BEFORE any metadata effect.
+
+
+def owner_unit(current, issue, binding, selected=None):
+    """Explicit legacy metadata unit; all existing native units retain their reader."""
+    if selected is None and issue.identifier not in current.entries and current.state.get('tasks',{}).get(
+            issue.identifier,{}).get('native_legacy_metadata',{}).get('selection'):
+        selected=legacy_metadata_selection(current,issue.identifier)
+    if binding.phase=='linear' and selected is not None and set(selected['context'])=={'legacy_metadata'}:
+        material=_legacy_metadata_material(current,issue.identifier)
+        require(selected==legacy_metadata_selection(current,issue.identifier)
+            and binding==material['binding'] and issue.id==binding.issue_id,'legacy_metadata_unit_drift')
+        return material['unit']
+    _,manifest,_=current.context(issue.identifier,review=True,observation=True)
+    require(manifest['project_id']==binding.project_id,'native_identity')
+    return current.gate_binding(issue,observation=True)
+
+
+def legacy_metadata_admission(current, binding, action, *, creating=False):
+    """Linear guard interface: exact Root grant, real source and saved selection."""
+    from dataclasses import asdict
+    names=[name for name,g in legacy_metadata_grants(current).items() if g['issue_id']==binding.issue_id]
+    require(len(names)==1 and binding.phase=='linear','legacy_metadata_not_granted')
+    material=_legacy_metadata_material(current,names[0],creating=creating)
+    selected=legacy_metadata_selection(current,names[0])
+    require(binding==material['binding'] and selected['binding']==asdict(binding)
+        and plan_delivery(material['packet']['linear'],material['packet']['policy'])['actions']==[action],
+        'legacy_metadata_action_drift')
+    return material['unit']
 
 
 def publisher_request(binding, packet, mode):
@@ -826,7 +1051,8 @@ def owner_adapters(current, issue, binding, selection, *, linear_client=None):
         require(type(context) is dict and (set(context) in (
                     {'engine_root', 'engine_task', 'unit_review'},
                     {'engine_root', 'engine_task', 'unit_review', 'publisher_invocation'})
-                or journal_context or native_context or (binding.phase == 'linear' and context == {})),
+                or journal_context or native_context or (binding.phase == 'linear' and
+                    (context == {} or set(context)=={'legacy_metadata'}))),
                 'owner_context_fields')
         if journal_context:
             require(type(context['reviewed_runtime']) is str

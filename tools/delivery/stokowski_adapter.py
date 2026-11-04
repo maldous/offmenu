@@ -3216,6 +3216,9 @@ class CurrentWork:
     def _native_harness_selection(self, identifier, *, primary=False):
         if not self.owner_custody:
             raise AdmissionError('native_harness_owner_config')
+        if (not primary and self.state['tasks'].get(identifier,{}).get(
+                'native_legacy_metadata',{}).get('selection')):
+            return self._native_harness_module().legacy_metadata_selection(self,identifier)
         reference = self.config.get('native_harness_boundaries',{}).get(identifier)
         if reference is None:
             self.postcoding_template(identifier)
@@ -3348,7 +3351,11 @@ class CurrentWork:
         """One finite owner-bound consumption in the existing locked poll."""
         if self.read_only or self.stopping or (self.runtime/'cancel.json').exists():
             return
-        module = self._native_harness_module() if (self.config.get('native_harness_boundaries') or self.config.get('native_review_template')) else None
+        legacy_enabled = False
+        if self.config.get('owner_intake_policy'):
+            from stokowski_prepare import owner_intake_policy
+            legacy_enabled = 'legacy_metadata' in owner_intake_policy(self.config)
+        module = self._native_harness_module() if (self.config.get('native_harness_boundaries') or self.config.get('native_review_template') or legacy_enabled) else None
         if module is None:
             return
         for identifier in self.entries:
@@ -3367,6 +3374,8 @@ class CurrentWork:
         if self.stopping or (self.runtime/'cancel.json').exists():
             return
         eligible = [i for i in self.entries if i in self.config.get('native_harness_boundaries',{}) or self.state['tasks'].get(i,{}).get('native_publication',{}).get('selection')]
+        legacy_ids = module.legacy_metadata_grants(self)
+        eligible += [i for i in legacy_ids if i not in eligible]
         if not eligible:
             return
         cursor = self.state.get('native_harness_cursor')
@@ -3374,7 +3383,9 @@ class CurrentWork:
         identifier = eligible[index]
         self.state['native_harness_cursor'] = eligible[(index+1) % len(eligible)]
         task = self.state['tasks'].setdefault(identifier, {})
-        state = task.setdefault('native_harness', {})
+        legacy = identifier in legacy_ids
+        state = (task.setdefault('native_legacy_metadata',{}).setdefault('native_harness',{})
+                 if legacy else task.setdefault('native_harness', {}))
         self._native_harness_refill = None
         def stopped():
             if self.stopping or (self.runtime/'cancel.json').exists():
@@ -3383,12 +3394,15 @@ class CurrentWork:
             return False
         try:
             module = self._native_harness_module()
-            try:
-                module.prepare_new_work(self,identifier)
-            except (module.RuntimeHold, module.LinearEffectHold, AdmissionError) as error:
-                task.setdefault('native_new_work',{}).update(
-                    status='held',reason=str(error))
-                self.save()
+            if legacy:
+                module.prepare_legacy_metadata(self,identifier)
+            else:
+                try:
+                    module.prepare_new_work(self,identifier)
+                except (module.RuntimeHold, module.LinearEffectHold, AdmissionError) as error:
+                    task.setdefault('native_new_work',{}).update(
+                        status='held',reason=str(error))
+                    self.save()
             child = task.get('native_new_work',{})
             if child.get('selection') and child.get('status') != 'verified':
                 state = child.setdefault('native_harness',{})
@@ -3403,11 +3417,10 @@ class CurrentWork:
                 continuation = module.invocation_continuation_record(self,binding,
                     self._private_pin(selection['packet']),selection)
             from types import SimpleNamespace
-            issue = SimpleNamespace(identifier=identifier, id=self.entries[identifier]['issue_id'])
+            issue = SimpleNamespace(identifier=identifier, id=binding.issue_id if legacy else self.entries[identifier]['issue_id'])
             if issue.id != binding.issue_id:
                 raise AdmissionError('native_harness_issue_binding')
-            self.context(identifier, review=True, observation=True)
-            if module.fingerprint(self.gate_binding(issue, observation=True)) != binding.unit_sha256:
+            if module.fingerprint(module.owner_unit(self,issue,binding,selection)) != binding.unit_sha256:
                 raise AdmissionError('native_harness_unit_drift')
             if continuation is not None:
                 self.state[module.INVOCATIONS][binding.operation_id] = continuation
@@ -3436,8 +3449,7 @@ class CurrentWork:
                     if (current is not self or admitted != binding
                         or self._native_harness_selection(identifier) != selection):
                         raise AdmissionError('native_harness_selection_drift')
-                    self.context(identifier, review=True, observation=True)
-                    if module.fingerprint(self.gate_binding(native_issue, observation=True)) != binding.unit_sha256:
+                    if module.fingerprint(module.owner_unit(self,native_issue,binding,selection)) != binding.unit_sha256:
                         raise AdmissionError('native_harness_unit_drift')
                     value = adapters.authorize(current, native_issue, admitted)
                     value = await value if inspect.isawaitable(value) else value
@@ -3505,6 +3517,10 @@ class CurrentWork:
                     raise AdmissionError('native_harness_owner_authority_missing')
                 if stopped():
                     return
+                if legacy:
+                    task['native_legacy_metadata'].update(status='verified')
+                    task['native_legacy_metadata'].pop('reason',None)
+                    return  # Documentary metadata never grants coding/refill.
                 if state is task.get('native_new_work',{}).get('native_harness'):
                     # Metadata completion never grants coding/refill admission.
                     task['native_new_work'].update(status='verified')
@@ -3555,7 +3571,7 @@ class CurrentWork:
             state.update(status='unknown', reason='owner-cancelled-reconcile-existing-operation')
             raise
         except Exception as error:
-            state.update(status='held', reason=str(error) if isinstance(error, AdmissionError)
+            state.update(status='held', reason=str(error) if isinstance(error, (AdmissionError,module.RuntimeHold,module.LinearEffectHold))
                          else type(error).__name__)
         finally:
             self._native_harness_refill = None

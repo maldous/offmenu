@@ -133,3 +133,38 @@ The CLI reads bounded local JSON and prints the plan; invalid input returns code
 During disjoint implementation, compatibility checks may append the exact
 authorized UIF-122 sibling `tools/delivery` path to `PYTHONPATH`; record its source
 hash and rerun against the final accepted coherent source before adoption.
+
+## Original documentary metadata admission, version 1
+
+The optional protected owner-policy field `legacy_metadata` admits a finite
+original documentary source event to the existing metadata executor. It has
+`version: 1` and `grants`, each containing `issue`, `issue_id`, `project_id`,
+`team_id`, `rights: "metadata-source-only"` and a pinned `source` reference.
+Discovery output never supplies this authority. Root qualifies and seals the
+grant; coding and existing native admission remain separate.
+
+The source reference selects an `offmenu-legacy-documentary-metadata/1` object
+with exactly `schema`, `origin: "reviewed-source-v1"`, `rights`, `issue`,
+`issue_id`, `project_id`, `team_id`, `owner`, `repository_root`, `accepted_head`,
+`accepted_tree`, pinned `integration` and `review` references, and one exact
+`linear-record-source-milestone` action. Version 1 supports the original
+rename-only documentary receipt/review shape: accepted independent exact-head
+review with no findings, one unchanged document, original and renamed blob
+identity, canonical merge parents/tree, accepted ancestry and output hashes.
+It does not authorize arbitrary legacy origin conversion.
+
+The source repository must match the existing project-source contract. Original
+receipts remain in that repository's `.delivery/product-delivery` custody.
+Descriptor, canonical-path, regular-file, single-link, size, duplicate-key and
+exact content pins qualify those original files without changing their old
+permissions or copying history. Git object reads verify the immutable source;
+no model, validation job, coding lease or native-coding receipt is manufactured.
+
+The normal locked owner poll persists the packet and phase-linear selection
+under the existing task's `native_legacy_metadata` record before an effect. Its
+unit fingerprint binds the exact grant and source object. The factory and Linear
+guard requalify that explicit origin; ordinary native units retain their original
+context/gate reader. Native issue identity and complete comment readback still
+control deduplication. Unknown effects resume the same operation. Expiry blocks
+new intent while allowing existing-effect readback. Metadata verification never
+grants coding/refill, changes workflow state or accepts the whole product issue.
