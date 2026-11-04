@@ -344,8 +344,73 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 with self.assertRaisesRegex(AdmissionError,'role_conflict'):
                     prepare.owner_policy_task_source(config,product_issue,adapter.PROJECT,preflight_only=True,current=current)
 
+    def check_optional_javascript_profile_boundary(self):
+        import stokowski_operations as operations
+        issue='UIF-803';test='tests/web/shopping.test.mjs'
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);repo=root/'project';repo.mkdir()
+            subprocess.run(['git','init','-b','develop',str(repo)],check=True,capture_output=True)
+            path=repo/test;path.parent.mkdir(parents=True);path.write_text('// Synthetic fixed test source\n')
+            def git(*args):return subprocess.check_output(['git','-C',str(repo),*args],text=True).strip()
+            git('add','.');git('-c','user.name=Synthetic','-c','user.email=fixture@example.invalid',
+                '-c','commit.gpgsign=false','commit','-qm','Synthetic source')
+            selected=dict(repository='maldous/offmenu',head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'),
+                branch='bugfix/owner-policy-uif-803-'+git('rev-parse','HEAD')[:12])
+            contract=dict(issue_id='00000000-0000-4000-8000-000000000803',project_id=adapter.PROJECT,
+                scope=[test],input_paths=[],validation_targets=[],acceptance=['Exact JS contract'],resources={})
+            association={k:contract[k] for k in ('issue_id','project_id','scope','input_paths')}
+            association.update(source=selected,test_paths=[test],output_paths=[test],tap_tests=1)
+            policy=dict(contracts={issue:contract},javascript_validation=dict(version=1,contracts={issue:association}))
+            config=dict(owner='synthetic-owner',source_head='a'*40,source_sha256={
+                'tools/delivery/stokowski_operations.py':adapter.file_sha(operations.__file__)})
+            # The base has no JS helper: an optional field must not silently pass.
+            with self.assertRaisesRegex(AdmissionError,'helper_missing_or_unpinned'):
+                prepare.owner_policy_javascript_profile(config,policy,issue,contract,selected)
+            def validate(value):
+                if (set(value)!={'issue_id','project_id','scope','input_paths','source','test_paths','output_paths','tap_tests'}
+                    or type(value['tap_tests']) is not int or value['tap_tests']<1):
+                    raise operations.OperationError('Synthetic invalid profile')
+                return value
+            def profile(pol,identifier,c,source,*,candidate_root=None):
+                value=pol['javascript_validation']['contracts'].get(identifier)
+                if value is None:return None
+                validate(value)
+                if value['source']!={k:source[k] for k in selected} or any(value[k]!=c[k] for k in ('issue_id','project_id','scope','input_paths')):
+                    raise operations.OperationError('Synthetic association mismatch')
+                return copy.deepcopy(value)
+            # Explicit helper seam for 142; real composed helper is verified separately.
+            with patch.object(operations,'javascript_profile',side_effect=profile,create=True), \
+                 patch.object(operations,'validate_javascript_profile',side_effect=validate,create=True), \
+                 patch.object(prepare,'owner_intake_policy',return_value=policy), \
+                 patch.object(prepare,'owner_policy_task_source',return_value=dict(selected,checkout=str(repo),accepted=None,ref=None)):
+                self.assertEqual(prepare.owner_policy_validation_targets(config,issue),[])
+                actual=prepare.owner_policy_task_contract(config,issue)
+                self.assertEqual(actual['validation_profile'],'delivery-javascript-focused')
+                self.assertEqual(actual['javascript_profile'],association)
+                self.assertEqual(actual['validation_targets'],[])
+                task_sources._task_validation_source(config,issue,policy,repo,selected)
+                for change in ({'head':'b'*40},{'tree':'b'*40},{'branch':'bugfix/foreign'}):
+                    with self.subTest(change=change),self.assertRaisesRegex(AdmissionError,'javascript_profile'):
+                        prepare.owner_policy_javascript_profile(config,policy,issue,contract,dict(selected,**change))
+                association['test_paths']=['tests/web/missing.test.mjs']
+                with self.assertRaisesRegex(AdmissionError,'test_missing'):
+                    task_sources._task_validation_source(config,issue,policy,repo,selected)
+                association['test_paths']=[test];association['tap_tests']=True
+                with self.assertRaisesRegex(AdmissionError,'javascript_profile'):
+                    prepare.owner_policy_validation_targets(config,issue)
+                association['tap_tests']=1
+                with patch.object(operations,'javascript_profile',return_value=None,create=True):
+                    with self.assertRaisesRegex(AdmissionError,'profile_missing'):
+                        prepare.owner_policy_validation_targets(config,issue)
+                # Removing the explicit association cannot make [] a Python success.
+                policy.pop('javascript_validation')
+                with self.assertRaisesRegex(AdmissionError,'validation_targets_missing'):
+                    prepare.owner_policy_validation_targets(config,issue)
+
+
     def test_two_contracts_native_boundary_and_refusals(self):
         self.check_role_source_selection_is_explicit_immutable_and_pre_effect()
+        self.check_optional_javascript_profile_boundary()
         real_git_output=subprocess.check_output
         fixture = fixtures.CurrentDispatchTests('runTest')
         fixture.setUp()

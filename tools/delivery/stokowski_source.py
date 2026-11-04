@@ -335,6 +335,26 @@ def acquire_control_task_source(current, identifier, policy, source):
     return read_control_task_source(current.config,identifier,policy,source)
 
 
+def _task_validation_source(config, identifier, policy, repository, selected):
+    contract=policy.get('contracts',{}).get(identifier,{})
+    if identifier in policy.get('javascript_validation',{}).get('contracts',{}):
+        from stokowski_prepare import owner_policy_javascript_profile
+        source=dict(repository='maldous/offmenu',head=selected['head'],tree=selected['tree'],
+            branch='bugfix/owner-policy-'+identifier.lower()+'-'+selected['head'][:12])
+        profile=owner_policy_javascript_profile(config,policy,identifier,contract,source)
+        if profile is None: raise AdmissionError('task_source_javascript_profile_missing')
+        for name in profile['test_paths']:
+            try:
+                if (_git(repository,'ls-tree',selected['head'],'--',name).split()[:2]
+                    not in (['100644','blob'],['100755','blob'])
+                    or int(_git(repository,'cat-file','-s',selected['head']+':'+name))>1048576):
+                    raise AdmissionError('task_source_javascript_test_missing')
+            except (OSError,subprocess.CalledProcessError,ValueError) as error:
+                raise AdmissionError('task_source_javascript_test_missing') from error
+    elif contract.get('validation_targets') is not None:
+        validation_target_source(repository,selected['head'],contract['validation_targets'])
+
+
 def preflight_project_source(config, identifier, policy, accepted):
     """Pure accepted-source/target proof before provider or source acquisition."""
     _,repository,_,selection_path,_=_source_paths(config,identifier,policy)
@@ -344,8 +364,7 @@ def preflight_project_source(config, identifier, policy, accepted):
     selected=_accepted(accepted)
     if _git(repository,'rev-parse',selected['head']+'^{tree}')!=selected['tree']:
         raise AdmissionError('project_source_tree')
-    targets=policy.get('contracts',{}).get(identifier,{}).get('validation_targets')
-    if targets is not None: validation_target_source(repository,selected['head'],targets)
+    _task_validation_source(config,identifier,policy,repository,selected)
 
 
 def read_project_source(config, identifier, policy):
@@ -405,9 +424,7 @@ def acquire_project_source(current, issue, policy, accepted):
             or not getattr(current,'owner_custody',None)):
             raise AdmissionError('project_source_not_materialized')
         selected = _accepted(accepted)
-        targets=policy.get('contracts',{}).get(identifier,{}).get('validation_targets')
-        if targets is not None:
-            validation_target_source(repository,selected['head'],targets)
+        _task_validation_source(current.config,identifier,policy,repository,selected)
         selection = dict(version=1,owner=current.config['owner'],issue=identifier,route=route,
             accepted=selected,control_source_head=current.config['source_head'],source_before=_snapshot(repository))
         root.mkdir(parents=True,exist_ok=True,mode=0o700)
