@@ -295,6 +295,8 @@ class CurrentWork:
         if (self.state['owner'] != self.config['owner']
             or self.state['config_sha256'] != self.config_sha):
             raise AdmissionError('current_owner_binding_conflict')
+        prior_stop={key:self.state[key] for key in ('pid','process_start','source_head','runtime',
+            'stopped','fatal','cancellation_requested') if key in self.state}
         self.state.update(pid=os.getpid(), process_start=Path('/proc/self/stat').read_text().split()[21],
                           source_head=self.config['source_head'], runtime=str(self.runtime))
         self.entries = {}
@@ -333,6 +335,13 @@ class CurrentWork:
                 raise AdmissionError('current_catalog_rollback')
         else:
             self.refresh()
+            # Only a fully qualified writable startup changes current liveness.
+            # Keep prior stop/error observations with their original owner pins.
+            if prior_stop.get('stopped') is True or prior_stop.get('fatal') is not None:
+                self.state.setdefault('owner_stop_history',[]).append(prior_stop)
+            self.state['stopped']=False
+            self.state.pop('fatal',None)
+            self.save()
 
     @property
     def route(self):
@@ -5293,6 +5302,12 @@ def qualification_child(runtime, reference):
     if not reserved:
         checkpoint(directory/'intent.json', dict(lease=lease, binding=binding, provider=proof))
     try:
+        cpus=sorted(os.sched_getaffinity(0))
+        first=capacity['host']['cpu_reserve']
+        width=(capacity['symphony']['cpu_budget_millis']+999)//1000
+        if len(cpus)<=first:
+            raise AdmissionError('No admitted qualification CPUs')
+        os.sched_setaffinity(0,cpus[first:first+width])
         attempt = directory/'attempts'/'qualification'
         qualification_mkdirs(current.root,attempt,exclusive_leaf=True)
         final_message = attempt/'final-message.txt'
