@@ -4524,6 +4524,73 @@ class ProjectAssessmentConsumerTests(unittest.TestCase):
         self.context=self.prepare.owner_policy_project_context(self.current.config,self.policy,self.project,identifier=self.issue.identifier)
         self.launches=[];self.pid=999999990;self.child=SimpleNamespace(pid=self.pid,stderr=None,poll=lambda:None,wait=lambda:0)
 
+    def seal_provider_requirements(self, **bounds):
+        self.policy['provider_requirements'].update(bounds)
+        path=Path(self.current.config['owner_intake_policy']['path'])
+        self.fixture.write(path,self.policy)
+        self.current.config['owner_intake_policy']['sha256']=adapter.file_sha(path)
+        self.fixture.write(self.current.config_path,self.current.config)
+        self.current.config_sha=adapter.file_sha(self.current.config_path)
+        self.current.state['config_sha256']=self.current.config_sha;self.current.save()
+
+    def test_owner_freshness_bounds_refresh_before_readiness(self):
+        for bounds,offset in ((dict(max_age_seconds=1),-10),
+                              (dict(checked_at_max_future_skew_seconds=0),2)):
+            with self.subTest(bounds=bounds):
+                self.seal_provider_requirements(max_age_seconds=300,checked_at_max_future_skew_seconds=5)
+                self.seal_provider_requirements(**bounds)
+                cached=dict(self.current._qualification_provider_proof,checked_at=time.time()+offset)
+                self.current._qualification_provider_proof=cached
+                fresh=dict(cached,checked_at=time.time())
+                with patch('symphony_launch.provider_proof',return_value=fresh) as refresh:
+                    result=self.current._qualification_readiness(self.issue.identifier,
+                        self.policy['workclass']['resources'],project_assessment=self.context)
+                refresh.assert_called_once_with(adapter.MODEL,self.fixture.policy['symphony']['provider_session_ceiling'])
+                self.assertEqual(result['status'],'ready-refill')
+
+    def test_refreshed_proof_outside_owner_bounds_holds_before_clone_or_pool(self):
+        from symphony_capacity import Pool
+        for bounds,offset in ((dict(max_age_seconds=1),-10),
+                              (dict(checked_at_max_future_skew_seconds=0),2)):
+            with self.subTest(bounds=bounds):
+                self.seal_provider_requirements(max_age_seconds=300,checked_at_max_future_skew_seconds=5)
+                self.seal_provider_requirements(**bounds)
+                invalid=dict(self.current._qualification_provider_proof,checked_at=time.time()+offset)
+                self.current._qualification_provider_proof=invalid
+                with patch('symphony_launch.provider_proof',return_value=invalid) as refresh,\
+                     patch.object(Pool,'admit') as admit,patch.object(adapter,'clone_current_workspace') as clone:
+                    self.begin()
+                    refresh.assert_called_once()
+                    admit.assert_not_called();clone.assert_not_called()
+                self.assertIn('project_assessment_provider_freshness_unqualified',
+                    self.current.state['tasks'][self.issue.identifier]['defer'])
+        self.assertEqual(self.launches,[])
+
+    def test_capacity_age_bound_still_limits_broader_owner_grant(self):
+        self.seal_provider_requirements(max_age_seconds=300)
+        capacity=adapter.read_record(self.current.runtime/'capacity-policy.json')
+        capacity['symphony']['provider_proof_ttl_seconds']=1
+        self.fixture.write(self.current.runtime/'capacity-policy.json',capacity)
+        self.fixture.write(self.source/'tools/delivery/capacity-policy.json',capacity)
+        self.current.config['policy_sha256']=adapter.file_sha(self.current.runtime/'capacity-policy.json')
+        self.seal_provider_requirements()
+        invalid=dict(self.current._qualification_provider_proof,checked_at=time.time()-10)
+        self.current._qualification_provider_proof=invalid
+        with patch('symphony_launch.provider_proof',return_value=invalid) as refresh:
+            with self.assertRaisesRegex(AdmissionError,'project_assessment_provider_freshness_unqualified'):
+                self.current._qualification_readiness(self.issue.identifier,
+                    self.policy['workclass']['resources'],project_assessment=self.context)
+            refresh.assert_called_once()
+
+    def test_refreshed_nonfinite_timestamp_cannot_enter_readiness(self):
+        self.current._qualification_provider_proof['checked_at']=0
+        for checked in (None,True,float('nan'),float('inf')):
+            with self.subTest(checked=checked),patch('symphony_launch.provider_proof',
+                    return_value=dict(self.current._qualification_provider_proof,checked_at=checked)):
+                with self.assertRaisesRegex(AdmissionError,'project_assessment_provider_freshness_unqualified'):
+                    self.current._qualification_readiness(self.issue.identifier,
+                        self.policy['workclass']['resources'],project_assessment=self.context)
+
     def begin(self):
         real_popen=subprocess.Popen
         def launch(argv,*args,**kwargs):

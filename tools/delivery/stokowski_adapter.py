@@ -999,9 +999,17 @@ class CurrentWork:
             if proof_path!=proof_path.resolve() or proof_path.is_symlink():
                 raise AdmissionError('qualification_provider_custody')
             proof = read_record(proof_path) if proof_path.exists() else None
+        requirements=None
+        max_age=capacity['symphony']['provider_proof_ttl_seconds']
+        max_future_skew=5
+        if project_assessment is not None:
+            from stokowski_prepare import owner_intake_policy
+            requirements=owner_intake_policy(self.config)['provider_requirements']
+            max_age=min(max_age,requirements['max_age_seconds'])
+            max_future_skew=min(max_future_skew,requirements['checked_at_max_future_skew_seconds'])
         checked=proof.get('checked_at') if isinstance(proof,dict) else None
         if (type(checked) not in (int,float) or not math.isfinite(checked)
-            or not time.time()-capacity['symphony']['provider_proof_ttl_seconds']<=checked<=time.time()+5):
+            or not time.time()-max_age<=checked<=time.time()+max_future_skew):
             module='tools/delivery/symphony_launch.py'
             if self.config['source_sha256'].get(module)!=file_sha(SOURCE/module):
                 raise AdmissionError('qualification_provider_source_pin')
@@ -1012,11 +1020,16 @@ class CurrentWork:
             if proof.get('requested_model')!=MODEL:
                 raise AdmissionError('provider_unavailable_or_stale')
         if project_assessment is not None:
-            from stokowski_prepare import owner_intake_policy
-            requirements=owner_intake_policy(self.config)['provider_requirements']
             if (not isinstance(proof,dict) or proof.get('requested_model')!=MODEL
                 or proof.get('route')!=requirements['route'] or type(proof.get('session_ceiling')) is not int):
                 raise AdmissionError('project_assessment_provider_model_unqualified')
+            # A refresh is an observation, not permission to bypass either
+            # protected owner bounds or the capacity horizon.
+            checked=proof.get('checked_at')
+            now=time.time()
+            if (type(checked) not in (int,float) or not math.isfinite(checked)
+                or not now-max_age<=checked<=now+max_future_skew):
+                raise AdmissionError('project_assessment_provider_freshness_unqualified')
             # Restrict an observed provider ceiling to the existing protected
             # owner horizon; availability is not a broader model entitlement.
             proof=dict(proof,session_ceiling=min(proof['session_ceiling'],requirements['session_ceiling']))
