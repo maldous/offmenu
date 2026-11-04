@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 import stokowski_adapter as adapter
 import stokowski_prepare as prepare
+import stokowski_source as task_sources
 from symphony_capacity import AdmissionError, digest, Pool
 from stokowski.models import Issue
 import test_stokowski_current_dispatch as fixtures
@@ -192,7 +193,159 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                     remote.clear();remote.update(original)
                 self.assertEqual(len(launches),5)
 
+    def check_role_source_selection_is_explicit_immutable_and_pre_effect(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);private=root/'.delivery'/'stokowski';private.mkdir(parents=True)
+            control=root/'control';product=root/'product'
+            target='test_stokowski_owner_policy_intake.OwnerPolicyIntakeTests.test_two_contracts_native_boundary_and_refusals'
+            relative='tests/delivery/test_stokowski_owner_policy_intake.py'
+            def git(repo,*args):
+                return subprocess.check_output(['git','-C',str(repo),*args],text=True,stderr=subprocess.PIPE).strip()
+            def commit(repo,message):
+                git(repo,'add','.')
+                git(repo,'-c','user.name=Synthetic','-c','user.email=fixture@example.invalid',
+                    '-c','commit.gpgsign=false','commit','-m',message)
+                return git(repo,'rev-parse','HEAD')
+            for repo in (control,product):
+                subprocess.run(['git','init','-b','develop',str(repo)],check=True,capture_output=True)
+                (repo/'README.md').write_text('Synthetic source only\n')
+                if repo==control:
+                    path=repo/relative;path.parent.mkdir(parents=True)
+                    path.write_text('class OwnerPolicyIntakeTests:\n    def test_two_contracts_native_boundary_and_refusals(self): pass\n')
+                    helper=repo/'tools/delivery/stokowski_source.py';helper.parent.mkdir(parents=True)
+                    helper.write_text('# Synthetic pinned module-location boundary\n')
+                    (repo/'tools/delivery/capacity-policy.json').write_text((prepare.SOURCE/'tools/delivery/capacity-policy.json').read_text())
+                commit(repo,'Synthetic initial source')
+            original=git(control,'rev-parse','HEAD');tree=git(control,'rev-parse','HEAD^{tree}')
+            # Grant an ancestor, not an alias for the currently installed control tip.
+            (control/'README.md').write_text('Later reviewed control\n');tip=commit(control,'Later control')
+            git(product,'remote','add','origin','git@github.com:maldous/offmenu.git')
+            evidence=private/'accepted.json';evidence.write_text('{}\n')
+            accepted=dict(repository='maldous/offmenu',branch='develop',head=git(product,'rev-parse','HEAD'),
+                tree=git(product,'rev-parse','HEAD^{tree}'),evidence=dict(path=str(evidence),sha256=adapter.file_sha(evidence)))
+            issue='UIF-801';issue_id='00000000-0000-4000-8000-000000000801'
+            contract=dict(issue_id=issue_id,project_id=adapter.PROJECT,validation_targets=[target])
+            grant=dict(repository='maldous/offmenu',role='control-repair',issue_id=issue_id,
+                project_id=adapter.PROJECT,head=original,tree=tree,branch='bugfix/control-801',validation_targets=[target])
+            policy=dict(owner='synthetic-owner',contracts={issue:contract},project_source=dict(repository='maldous/offmenu',branch='develop',
+                origin='git@github.com:maldous/offmenu.git',source_repository=str(product),
+                seed=dict(head=accepted['head'],tree=accepted['tree']),accepted_facts_path=str(evidence)),
+                task_source_roles=dict(version=1,control_repair={issue:grant}))
+            sealed=private/'sealed-policy.json';sealed.write_text(json.dumps(policy))
+            config=dict(owner='synthetic-owner',source_head=tip,runtime_root=str(private),
+                owner_intake_policy=dict(path=str(sealed),sha256=adapter.file_sha(sealed)),
+                source_sha256={'tools/delivery/stokowski_source.py':adapter.file_sha(helper)})
+            current=object.__new__(adapter.CurrentWork);current.config=config;current.root=private
+            current.runtime=private/'current';current.runtime.mkdir();current.owner_custody={'synthetic':True}
+            current.guard=lambda:None;current.read_only=False;current.stopping=False;current.entries={}
+            before=git(control,'status','--porcelain');head=git(control,'rev-parse','HEAD')
+            with patch.object(prepare,'SOURCE',control),patch.object(task_sources,'__file__',str(helper)), \
+                 patch.object(prepare,'owner_intake_policy',return_value=policy), \
+                 patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()):
+                # Real compiler selector + actual Git/AST proof, no writes/probe/clone.
+                self.assertIsNone(prepare.owner_policy_task_source(config,issue,adapter.PROJECT,
+                    preflight_only=True,current=current))
+                self.assertFalse((private/'role-sources').exists())
+                for change in ({'tree':'a'*40},{'issue_id':'00000000-0000-4000-8000-000000000802'},
+                               {'role':'product'},{'validation_targets':[target.replace('refusals','absent')]}):
+                    old=copy.deepcopy(grant);grant.update(change)
+                    with self.subTest(change=change),self.assertRaises((AdmissionError,subprocess.CalledProcessError)):
+                        prepare.owner_policy_task_source(config,issue,adapter.PROJECT,preflight_only=True,current=current)
+                    grant.clear();grant.update(old)
+                    self.assertFalse((private/'role-sources').exists())
+                current.entries={issue:dict(issue_id=issue_id)}
+                with self.assertRaisesRegex(AdmissionError,'existing_admission'):
+                    prepare.owner_policy_task_source(config,issue,adapter.PROJECT,preflight_only=True,current=current)
+                current.entries={}
+                # Real candidate/compiler must expose the source failure before any
+                # provider proof, acquisition clone, Pool/coding intent or catalog write.
+                contract.update(assignee_id=None,dependencies=[])
+                policy['coordinator_runtime']=str(current.runtime)
+                current.entries={};current.state={'tasks':{},'intake':{}}
+                native_issue=Issue(id=issue_id,identifier=issue,title='Synthetic control',state='Todo')
+                class Client:
+                    async def _graphql(self,*args):
+                        return dict(issue=dict(id=issue_id,identifier=issue,project={'id':adapter.PROJECT},
+                            state={'name':'Todo'},assignee=None,delegate=None,inverseRelations={'nodes':[]}))
+                grant['tree']='a'*40
+                with patch.object(prepare,'owner_policy_permit'), \
+                     patch.object(prepare,'owner_policy_provider_proof') as provider, \
+                     patch.object(task_sources,'clone_current_workspace') as clone:
+                    with self.assertRaisesRegex(AdmissionError,'control_custody'):
+                        asyncio.run(prepare.owner_policy_candidate(current,Client(),native_issue,{'project_id':adapter.PROJECT}))
+                    provider.assert_not_called();clone.assert_not_called()
+                grant['tree']=tree
+                self.assertEqual(current.state,{'tasks':{},'intake':{}})
+                self.assertFalse((private/'role-sources').exists())
+                # A matching sealed target name still needs a real method at that head.
+                contract['validation_targets']=grant['validation_targets']=[target.replace('refusals','absent')]
+                with self.assertRaisesRegex(AdmissionError,'target_missing'):
+                    prepare.owner_policy_task_source(config,issue,adapter.PROJECT,preflight_only=True,current=current)
+                contract['validation_targets']=grant['validation_targets']=[target]
+                selected=prepare.owner_policy_task_source(config,issue,adapter.PROJECT,materialize=True,current=current)
+                self.assertEqual((selected['head'],selected['tree'],selected['branch']),(original,tree,grant['branch']))
+                self.assertIsNone(selected['accepted'])
+                self.assertEqual(git(Path(selected['checkout']),'rev-parse','HEAD'),original)
+                self.assertEqual((git(control,'rev-parse','HEAD'),git(control,'status','--porcelain')),(head,before))
+                self.assertEqual(prepare.owner_policy_task_source(config,issue,adapter.PROJECT),selected)
+                # The real immutable compiler carries role head/branch/custody into
+                # manifest, task contract and admission; no catalog/provider effect.
+                installation=private/'installation.json'
+                installation.write_text(json.dumps(dict(source_revision=tip,installed_source_sha256={})))
+                policy['installation']=dict(path=str(installation),sha256=adapter.file_sha(installation))
+                policy['provider_requirements']=dict(route='codex-chatgpt')
+                config['catalog']=str(private/'catalog.json')
+                before=prepare._publication_bytes(dict(version=1,entries=[]))
+                Path(config['catalog']).write_bytes(before)
+                contract.update(purpose='Synthetic control role',scope=[relative],input_paths=[],
+                    acceptance=['Exact selected source'],prompt='Source-only synthetic correction',
+                    timeout_seconds=30,resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912))
+                artifacts=prepare.owner_policy_artifacts(config,issue,before)
+                compiled=json.loads(artifacts['files'][Path(artifacts['packet']['manifest']['path'])])
+                self.assertEqual((compiled['base_revision'],compiled['branch']),(original,grant['branch']))
+                self.assertEqual(artifacts['admission']['source'],selected['checkout'])
+                self.assertEqual(artifacts['admission']['inputs'][selected['ref']['path']],selected['ref']['sha256'])
+                self.assertEqual(artifacts['packet']['source']['base'],original)
+                self.assertEqual(Path(config['catalog']).read_bytes(),before)
+                # Existing source selection cannot be repointed, reclassified or repaired.
+                raw=(private/'role-sources'/(issue+'.json')).read_bytes()
+                grant['branch']='bugfix/changed'
+                with self.assertRaisesRegex(AdmissionError,'selection_drift'):
+                    prepare.owner_policy_task_source(config,issue,adapter.PROJECT,materialize=True,current=current)
+                grant['branch']='bugfix/control-801'
+                policy['task_source_roles']['control_repair']={}
+                with self.assertRaisesRegex(AdmissionError,'role_conflict'):
+                    prepare.owner_policy_task_source(config,issue,adapter.PROJECT)
+                policy['task_source_roles']['control_repair']={issue:grant}
+                self.assertEqual((private/'role-sources'/(issue+'.json')).read_bytes(),raw)
+                receipt=Path(selected['ref']['path']);original_receipt=receipt.read_bytes()
+                receipt.write_text('{}')
+                with self.assertRaisesRegex(AdmissionError,'acquisition_drift'):
+                    prepare.owner_policy_task_source(config,issue,adapter.PROJECT)
+                receipt.write_bytes(original_receipt)
+                # Product remains selected by the accepted-develop descriptor, never control.
+                product_issue='UIF-802';policy['contracts'][product_issue]=dict(contract,issue_id='00000000-0000-4000-8000-000000000802')
+                with patch.object(task_sources,'clone_current_workspace') as clone:
+                    with self.assertRaisesRegex(AdmissionError,'validation_source'):
+                        task_sources.preflight_project_source(config,product_issue,policy,accepted)
+                    clone.assert_not_called()
+                self.assertFalse((private/'project-sources'/(product_issue+'.json')).exists())
+                # A real target in the product commit qualifies normally with no role fallback.
+                path=product/relative;path.parent.mkdir(parents=True)
+                path.write_text('class OwnerPolicyIntakeTests:\n    def test_two_contracts_native_boundary_and_refusals(self): pass\n')
+                accepted['head']=commit(product,'Product target');accepted['tree']=git(product,'rev-parse','HEAD^{tree}')
+                task_sources.preflight_project_source(config,product_issue,policy,accepted)
+                acquired=task_sources.acquire_project_source(current,product_issue,policy,accepted)
+                self.assertEqual(acquired['base'],accepted['head']);self.assertNotEqual(acquired['base'],original)
+                self.assertEqual(task_sources.read_project_source(config,product_issue,policy),acquired)
+                # Adding a control role to an original product selection is a conflict.
+                policy['task_source_roles']['control_repair'][product_issue]=dict(grant,issue_id=policy['contracts'][product_issue]['issue_id'])
+                with self.assertRaisesRegex(AdmissionError,'role_conflict'):
+                    prepare.owner_policy_task_source(config,product_issue,adapter.PROJECT,preflight_only=True,current=current)
+
     def test_two_contracts_native_boundary_and_refusals(self):
+        self.check_role_source_selection_is_explicit_immutable_and_pre_effect()
         real_git_output=subprocess.check_output
         fixture = fixtures.CurrentDispatchTests('runTest')
         fixture.setUp()
@@ -287,7 +440,8 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         outcome.write_text('# Synthetic trusted verified accepted-source accessor boundary.\n')
         current.config['source_sha256']['tools/delivery/native_harness_linear.py']=adapter.file_sha(outcome)
         self.enterContext(patch.dict(sys.modules,stokowski_source=SimpleNamespace(
-            __file__=str(helper),read_project_source=read,acquire_project_source=acquire),
+            __file__=str(helper),read_project_source=read,acquire_project_source=acquire,
+            preflight_project_source=lambda *args: None),
             native_harness_linear=SimpleNamespace(__file__=str(outcome),accepted_project_source=verified_source)))
         def contract(issue, dependencies):
             return dict(issue_id=issue.id,project_id=adapter.PROJECT,purpose='Approved synthetic regression',
@@ -413,7 +567,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         self.assertEqual(second_manifest['base_revision'],next_head)
         self.assertNotEqual(second_manifest['base_revision'],unreviewed_tip)
         self.assertEqual(current.config['source_head'],'a'*40)
-        self.assertEqual(accepted_calls,[seed_head,next_head])
+        self.assertEqual(accepted_calls,[seed_head,seed_head,next_head,next_head])
         issued=prepare.owner_policy_contract(current.config,policy,second.identifier)
         self.assertEqual(issued['source_outcome'],policy['contracts'][first.identifier]['source_outcome'])
         # Closure of historical parent obligations is never granted by metadata.
@@ -453,6 +607,10 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
             capacity=json.loads((prepare.SOURCE/'tools/delivery/capacity-policy.json').read_bytes())
             self.assertEqual(capacity['symphony']['max_concurrent_agents'],64)
             self.assertEqual(capacity['symphony']['provider_session_ceiling'],64)
+            # This retained-legacy reservation regression explicitly selects
+            # its original accounting, independently of current observed mode.
+            capacity.pop('resource_accounting',None)
+            capacity['symphony'].update(cpu_budget_millis=8000,io_slots=8)
             resources=capacity['symphony']['default_resources']
             config=dict(owner='synthetic-owner',runtime_root=str(root/'runtime'),source_head='1'*40,
                 owner_intake_policy={'sha256':'a'*64})

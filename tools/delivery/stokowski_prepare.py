@@ -435,15 +435,22 @@ OWNER_CODE_ACCEPTANCE = [
 ]
 
 
-def owner_policy_task_source(config, identifier, project_id, *, materialize=False, current=None):
+def owner_policy_task_source(config, identifier, project_id, *, materialize=False, current=None, preflight_only=False):
     """129 owns acquisition and accepted-readback proof; this is its callsite.
 
     Control pins never become acceptance for a newer remote branch tip. Each
     instance retains its original accepted source selection across later merges.
     """
     from symphony_capacity import AdmissionError, valid_branch
+    if not isinstance(identifier,str) or not re.fullmatch(r'UIF-[1-9][0-9]*',identifier):
+        raise AdmissionError('task_source_issue')
     policy=owner_intake_policy(config)
-    if 'project_source' not in policy:
+    roles=policy.get('task_source_roles',{}).get('control_repair',{})
+    role_selected=identifier in roles
+    role_path=Path(config['runtime_root'])/'role-sources'/(identifier+'.json')
+    if not role_selected and role_path.exists():
+        raise AdmissionError('task_source_role_conflict')
+    if 'project_source' not in policy and not role_selected:
         # Old policy compatibility only, not the advancing-project-source mode.
         tree=subprocess.check_output(['git','-C',str(SOURCE),'rev-parse','HEAD^{tree}'],text=True).strip()
         return dict(repository='maldous/offmenu',head=config['source_head'],tree=tree,
@@ -454,10 +461,31 @@ def owner_policy_task_source(config, identifier, project_id, *, materialize=Fals
     import stokowski_source
     if Path(stokowski_source.__file__).resolve()!=SOURCE/module:
         raise AdmissionError('owner_policy_project_source_control_pin')
+    if role_selected:
+        grant=roles[identifier]
+        contract=policy['contracts'][identifier]
+        if grant['project_id']!=project_id or grant['issue_id']!=contract['issue_id']:
+            raise AdmissionError('task_source_role_binding')
+        if (current is not None and not role_path.exists() and any(
+            name==identifier or entry.get('issue_id')==grant['issue_id']
+            for name,entry in current.entries.items())):
+            raise AdmissionError('task_source_role_existing_admission')
+        try:
+            return stokowski_source.read_control_task_source(config,identifier,policy,SOURCE)
+        except AdmissionError as error:
+            if (not materialize and not preflight_only) or str(error)!='task_source_not_materialized':
+                raise
+            if preflight_only:
+                return None  # read_control_task_source already checked exact Git targets.
+            if (not isinstance(current,CurrentWork) or current.config!=config or current.read_only
+                or not current.owner_custody or current.stopping):
+                raise AdmissionError('owner_policy_project_source_owner')
+            owner_intake_policy(config,creating=True)
+            return stokowski_source.acquire_control_task_source(current,identifier,policy,SOURCE)
     try:
         acquired=stokowski_source.read_project_source(config,identifier,policy)
     except AdmissionError as error:
-        if not materialize or str(error)!='project_source_not_materialized':
+        if (not materialize and not preflight_only) or str(error)!='project_source_not_materialized':
             raise
         if (not isinstance(current,CurrentWork) or current.config!=config or current.read_only
             or not current.owner_custody or current.stopping):
@@ -469,6 +497,9 @@ def owner_policy_task_source(config, identifier, project_id, *, materialize=Fals
         if Path(native_harness_linear.__file__).resolve()!=SOURCE/module:
             raise AdmissionError('owner_policy_accepted_source_control_pin')
         accepted=native_harness_linear.accepted_project_source(current,project_id)
+        if preflight_only:
+            stokowski_source.preflight_project_source(config,identifier,policy,accepted)
+            return None
         acquired=stokowski_source.acquire_project_source(current,identifier,policy,accepted)
     if set(acquired)!={'source_checkout','base','branch','tree','evidence','acquisition_ref'}:
         raise AdmissionError('owner_policy_task_source_schema')
@@ -807,7 +838,7 @@ def owner_intake_policy(config, *, creating=False):
             result[k] = v
         return result
     policy = json.loads(raw, object_pairs_hook=unique)
-    require(set(policy) - {'workclass','project_source','new_work','legacy_metadata'} == {'schema','owner','source_head','source_branch','coordinator_runtime',
+    require(set(policy) - {'workclass','project_source','new_work','legacy_metadata','task_source_roles'} == {'schema','owner','source_head','source_branch','coordinator_runtime',
         'expires_at','resource_ceiling','provider_requirements','installation','contracts'}
         and policy['schema'] == 'offmenu-owner-policy-intake/1'
         and policy['owner'] == config['owner'] and policy['source_head'] == config['source_head']
@@ -816,6 +847,9 @@ def owner_intake_policy(config, *, creating=False):
         and (not creating or time.time() < policy['expires_at'])
         and isinstance(policy['contracts'], dict) and (0 if 'workclass' in policy else 1) <= len(policy['contracts']) <= 32)
     require('project_source' not in policy or isinstance(policy['project_source'],dict))
+    if 'task_source_roles' in policy:
+        from stokowski_source import validate_task_source_roles
+        validate_task_source_roles(policy['task_source_roles'],policy['contracts'])
     if 'legacy_metadata' in policy:
         from native_harness_runtime import validate_legacy_metadata_policy
         try:
@@ -1113,9 +1147,10 @@ async def owner_policy_candidate(current, client, issue, route):
         disposition=current.recover_qualification(issue.identifier)
         if disposition is not None:
             raise AdmissionError('owner_policy_recovery_'+disposition['kind'])
+        owner_policy_task_source(current.config,issue.identifier,route['project_id'],preflight_only=True,current=current)
+        owner_policy_task_source(current.config,issue.identifier,route['project_id'],materialize=True,current=current)
         if not current.state.get('intake',{}).get(issue.identifier,{}).get('qualification_intent'):
             current._qualification_readiness(issue.identifier,w['resources'])
-        owner_policy_task_source(current.config,issue.identifier,route['project_id'],materialize=True,current=current)
         selection=dict(identifier=issue.identifier,issue_id=issue.id,project_id=route['project_id'],
             assignee_id=w['assignee_id'],dependencies=dependencies,title=remote.get('title') or '',
             description=remote.get('description') or '')
@@ -1211,7 +1246,10 @@ async def owner_policy_candidate(current, client, issue, route):
             raise AdmissionError('owner_policy_source_outcome_binding')
     if 'project_source' in policy:
         owner_policy_validation_targets(current.config,issue.identifier)
-    owner_policy_task_source(current.config,issue.identifier,route['project_id'],materialize=True,current=current)
+    owner_policy_task_source(current.config,issue.identifier,route['project_id'],preflight_only=True,current=current)
+    task_source=owner_policy_task_source(current.config,issue.identifier,route['project_id'],materialize=True,current=current)
+    if 'project_source' in policy or 'task_source_roles' in policy:
+        owner_policy_validation_targets(current.config,issue.identifier,candidate_root=task_source['checkout'])
     before = current.catalog_bytes()
     data = owner_policy_artifacts(current.config,issue.identifier,before)
     for path, raw in data['files'].items():
