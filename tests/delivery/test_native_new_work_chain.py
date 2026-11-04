@@ -31,6 +31,15 @@ class NormalProducerChainTests(unittest.TestCase):
     setUp=glue.WarrantedRuntimeGlueTests.setUp
     pin=glue.WarrantedRuntimeGlueTests.pin
     def test_normal_worker_to_durable_selection_and_native_uuid(self):
+        self.check_chain()
+
+    def test_long_supported_request_keeps_original_worker_digest(self):
+        self.check_chain(prompt_padding='x'*5000)
+
+    def test_long_typed_summary_is_retained_without_changing_handoff_bounds(self):
+        self.check_chain(summary='s'*5000)
+
+    def check_chain(self, *, prompt_padding='', summary='Completed'):
         f=self.f;old=f.current;seed=f.f;identifier=seed.issue.identifier
         old.root.chmod(0o700);old.runtime.chmod(0o700)
         original=seed.task_runtime;workspace=original/'workspaces'/identifier
@@ -47,7 +56,7 @@ class NormalProducerChainTests(unittest.TestCase):
         manifest=read(original/'manifest.json');manifest['base_revision']=base
         manifest['tasks'][identifier]['allowed_paths']=[output];write(original/'manifest.json',manifest)
         request=read(original/'requests'/(identifier+'.json'))
-        request['prompt']=worker.coding_prompt(request['prompt']);write(original/'requests'/(identifier+'.json'),request)
+        request['prompt']=worker.coding_prompt(request['prompt']+prompt_padding);write(original/'requests'/(identifier+'.json'),request)
         admission=read(original/'current-admission.json');admission.update(source=str(workspace),
             manifest_sha256=f.native.file_sha(original/'manifest.json'),
             request_sha256=f.native.file_sha(original/'requests'/(identifier+'.json')))
@@ -65,7 +74,7 @@ class NormalProducerChainTests(unittest.TestCase):
         def complete(command,prompt,root,environment,out,*args):
             self.assertEqual(prompt,request['prompt'])
             target.write_text('bounded source correction\n')
-            (out/'final-message.txt').write_text(json.dumps(dict(schema='offmenu-agent-final/1',summary='Completed',new_work=candidate)))
+            (out/'final-message.txt').write_text(json.dumps(dict(schema='offmenu-agent-final/1',summary=summary,new_work=candidate)))
             (out/'stdout.jsonl').write_text(json.dumps(dict(type='thread.started',thread_id='synthetic-author'))+'\n'+json.dumps(dict(type='turn.completed'))+'\n')
             return dict(status='succeeded',exit_code=0,child_tree_gone=True)
         with patch.object(worker,'supervise',side_effect=complete) as model, \
@@ -167,6 +176,7 @@ class NormalProducerChainTests(unittest.TestCase):
         self.assertNotIn('native_new_work',current.state['tasks'][identifier])
         primary_projection['effect']['status']='verified'
         current=seal();runtime.native_journal_acceptance(current,seed.issue,str(original),handoff)
+        self.assertIsNotNone(runtime._new_work_inputs(current,identifier,selection))
         nodes=[];writes=[];visible=False
         def transport(request):
             payload=json.loads(request.content)

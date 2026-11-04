@@ -382,8 +382,8 @@ PUBLISHER_ARGV = ('/usr/bin/node', '/opt/offmenu-publisher/tools/delivery/github
 PUBLISHER_CONFIG = '/etc/offmenu-publisher/config.json'
 
 
-def pinned_private(current, ref):
-    """Read one original private artifact selected by the sealed owner grant."""
+def _pinned_private_record(current, ref):
+    """Original descriptor/file/hash/duplicate-key checks, before protocol limits."""
     import hashlib
     import os
     import stat
@@ -401,8 +401,26 @@ def pinned_private(current, ref):
                 'private_artifact_drift')
     finally:
         os.close(fd)
-    value = record(raw)
+    return record(raw)
+
+
+def pinned_private(current, ref):
+    """Read one original private artifact selected by the sealed owner grant."""
+    value = _pinned_private_record(current,ref)
     fingerprint(value)
+    return value
+
+
+def pinned_worker_final(current, ref):
+    """Worker's <=1MiB typed final; summary is retained data, not authority."""
+    value = _pinned_private_record(current,ref)
+    require(set(value)=={'schema','summary','new_work'}
+        and value['schema']=='offmenu-agent-final/1'
+        and type(value['summary']) is str and type(value['new_work']) is dict,
+        'new_work_final_shape')
+    # Proposal limits still apply to actionable data. The worker permits a
+    # larger summary, bounded by the pinned file size rather than handoff JSON.
+    fingerprint(value['new_work'])
     return value
 
 
@@ -527,6 +545,7 @@ def _new_work_inputs(current, identifier, primary, *, creating=False):
     import copy
     from types import SimpleNamespace
     from stokowski_adapter import read_record,file_sha,SOURCE
+    from symphony_capacity import digest as request_digest
     import stokowski_prepare
     binding=OwnerBinding(**primary['binding'])
     require(binding.phase=='integration','new_work_parent_phase')
@@ -559,7 +578,7 @@ def _new_work_inputs(current, identifier, primary, *, creating=False):
         and signal['lease']==author['lease'] and signal['binding_sha256']==author['binding_sha256']
         and signal['task_source_head']==author['source_head']
         and signal['manifest_sha256']==file_sha(original/'manifest.json')
-        and signal['request_sha256']==fingerprint(read_record(original/'requests'/(identifier+'.json'))),
+        and signal['request_sha256']==request_digest(read_record(original/'requests'/(identifier+'.json'))),
         'new_work_worker_binding')
     producer=signal['worker'];name='tools/delivery/stokowski_worker.py'
     require(producer==dict(kind='agent',source_path=name,source_sha256=current.config['source_sha256'].get(name))
@@ -568,7 +587,7 @@ def _new_work_inputs(current, identifier, primary, *, creating=False):
         'new_work_worker_pin')
     final=signal['final_message']
     require(final['path']==str(original/'attempts'/identifier/'final-message.txt'),'new_work_final_path')
-    envelope=pinned_private(current,final)
+    envelope=pinned_worker_final(current,final)
     require(set(envelope)=={'schema','summary','new_work'} and envelope['schema']=='offmenu-agent-final/1'
         and envelope['new_work']==signal['candidate'],'new_work_final_binding')
     stokowski_prepare.owner_intake_policy(current.config,creating=creating)
