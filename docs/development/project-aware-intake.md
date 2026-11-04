@@ -1,5 +1,12 @@
 # Project-aware current intake
 
+UIF's [general harness design](native-platform-harness.md#general-framework-and-qualified-project-bindings)
+serves subprojects. The implementation described below is the current
+OffMenu/UIF binding, not a general repository registration API. Both supported
+Linear routes currently consume OffMenu repository/source and protected-publisher
+contracts. Adding a project UUID or reusing this policy for CircularKey would
+not qualify its source, tools, rights, review, publication or coordinator.
+
 The existing protected owner can admit the two already supported exact project
 pairs in one current coordinator. Stokowski 1.1.0 supplies native
 `ServiceConfig.projects`, per-project polling and one shared concurrency pool.
@@ -220,3 +227,52 @@ the permit disappears outside it. Root filesystem custody, provider metadata and
 model completion are explicit fixture boundaries; original Pool request/result
 verification, producer and catalog operations remain real. It performs no actual provider,
 coding, service, tracker or production operation.
+
+## Role and profile contracts in the current source
+
+The control cut `5b8ca36e3a212d60db7b74bb8ccb37e3993bb01e` extends the finite
+Python compiler above with explicitly protected source roles and JavaScript
+profiles. These are source capabilities; actual adoption and repeated complete
+delivery remain separate acceptance evidence in UIF-130/UIF-159.
+
+The [maintainer toolchain](../maintainer.md) specifies the repository's Node 24
+and Python 3.12 CI baseline. Actual execution additionally pins the interpreter,
+Node/runtime custody and consumer source; another project's toolchain has to be
+qualified separately rather than inferred from this repository's CI versions.
+
+- `task_source_roles.control_repair` selects exact reviewed infrastructure
+  source by protected issue/project/role association. Ordinary product work
+  retains accepted-develop acquisition and its original reference. A missing
+  test in the product tree cannot be supplied by silently using control source.
+- Finite `javascript_validation` associations bind exactly `issue_id`,
+  `project_id`, `source`, `scope`, `input_paths`, `test_paths`, `output_paths`
+  and `tap_tests`. Source names the original repository/head/tree/branch;
+  the resulting candidate has its own derived branch/head/tree and output pins.
+- The reusable `web_intake` role fixes project/team, allowed files, test paths,
+  TAP count, resources, timeout, acceptance, source-only-synthetic rights and
+  worker source pin. Real qualification spec/authority/intent/result/output and
+  Pool custody precede contract derivation. Issue text and a proposed role name
+  cannot extend that policy. New warranted units inside the same approved role
+  do not require a new Root seal for each issue.
+- `owner_policy_web_intake(..., require_admission=True)` rechecks the original
+  catalog/admission and manifest/input hashes. Publisher preparation constructs
+  the six-field role proof from this reader; the worker cannot supply it.
+  Complete-tail preflight checks presently knowable validation/review/publication
+  capability before avoidable model/Pool/preparation effects, without demanding
+  future output, review or job facts.
+- `delivery-javascript-focused` uses fixed Node argv: `/bin/node --test
+  --test-isolation=none --test-concurrency=1 --test-reporter=tap` followed by
+  exact admitted test paths. All seven TAP summary fields must match: tests and
+  pass equal the authorized count; suites/fail/cancelled/skipped/todo are zero.
+  The Python unit and existing enrichment profiles keep their original readers.
+- Material OffMenu ingredient-metadata work additionally binds the reviewed
+  optional semantic descriptor and measured context through phase-scoped
+  contract alignment. Its six-file union, two tests and declared count 23 are
+  adapter authority for that contract, not universal framework defaults or
+  evidence that application tests actually passed.
+
+The source selectors, role compiler, native runtime, metadata/refill consumers
+and protected publisher must agree on repository/project/owner and original
+operation identity. The current source still hardcodes OffMenu in several of
+those shared paths. The [multi-project verification gap](delivery-architecture.md#multi-project-verification-gap)
+therefore remains explicit even when a two-route or repeated-unit fixture passes.
