@@ -4511,6 +4511,18 @@ class CurrentWork:
                     # The next refresh validates and adopts the published
                     # generation. This pass still holds the retired entry.
                     continue
+                # Only new owner-policy coding is preflighted here. Retained
+                # attempts and historical/staged origins keep their original readers.
+                retained=self.state['tasks'].get(issue.identifier,{})
+                if ('owner_intake_policy' in self.config and not any(k in retained for k in
+                    ('dispatch-intent.json','intent.json','receipt.json'))):
+                    from stokowski_prepare import owner_intake_policy, owner_policy_contract, owner_policy_delivery_preflight
+                    policy=owner_intake_policy(self.config)
+                    intake=self.state.get('intake',{}).get(issue.identifier,{})
+                    if (issue.identifier in policy['contracts'] or intake.get('owner_policy')==self.config['owner_intake_policy']):
+                        contract=owner_policy_contract(self.config,policy,issue.identifier)
+                        coding=policy.get('workclass',{}).get('coding') if issue.identifier not in policy['contracts'] else None
+                        owner_policy_delivery_preflight(self,policy,issue.identifier,contract,coding=coding)
                 _, selected_manifest, _ = self.context(issue.identifier)
                 if selected_manifest['project_id'] != route['project_id']:
                     raise AdmissionError('current_selected_project')

@@ -28,6 +28,38 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         for name in ('recover_qualification','qualification_disposition','_qualification_terminal_evidence'):
             setattr(current,name,MethodType(getattr(adapter.CurrentWork,name),current))
 
+    def bind_tail_capabilities(self, current, policy, fixture, source_repository):
+        """Explicit synthetic protected-module/publisher namespace boundaries."""
+        import shutil
+        import stokowski_operations as operations
+        import stokowski_worker as worker
+        import native_publisher_invocation as publisher
+        actual=Path(__file__).resolve().parents[2]
+        for module,name in ((operations,'stokowski_operations.py'),(worker,'stokowski_worker.py'),
+                            (publisher,'native_publisher_invocation.py')):
+            path=fixture.source/'tools/delivery'/name;path.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(actual/'tools/delivery'/name,path)
+            current.config['source_sha256']['tools/delivery/'+name]=adapter.file_sha(path)
+            self.enterContext(patch.object(module,'__file__',str(path)))
+        template=dict(schema='native-review-template-v2',role='native-review-read-only',
+            owner=current.config['owner'],reviewer_owner='synthetic-independent-owner',
+            project_id='derived',source_root='derived',resources='derived',acceptance='derived',
+            validation_receipt_name='validation-receipt.json',provider='codex-chatgpt',model=worker.MODEL,
+            effort='medium',timeout_seconds=30,require_stopped_child=True,
+            producer=dict(git_author=dict(name='Synthetic',email='fixture@example.invalid'),
+                source_repository=str(source_repository)),
+            **{k:copy.deepcopy(current.config[k]) for k in ('source_head','source_sha256','installation_sha256')})
+        path=current.runtime/'tail-review-template.json';fixture.write(path,template);path.chmod(0o600)
+        current.config['native_review_template']=dict(path=str(path),sha256=adapter.file_sha(path))
+        current.owner_custody['python_sha256']='a'*64
+        view=dict(version=1,owner=current.config['owner'],project_ids=[adapter.PROJECT],
+            controller_runtime=str(current.runtime),source_head=current.config['source_head'],
+            review_template_sha256=current.config['native_review_template']['sha256'],python_sha256='a'*64,
+            profiles={'delivery-unit-focused':dict(allowed_paths=sorted(prepare.OWNER_CODE_FILES))})
+        policy['delivery_tail']=view
+        current.config_sha=adapter.file_sha(current.config_path)
+        return template,view
+
     def test_discovery_record_cannot_promote_through_contract_accessor(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime=Path(directory)
@@ -212,7 +244,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 (repo/'README.md').write_text('Synthetic source only\n')
                 if repo==control:
                     path=repo/relative;path.parent.mkdir(parents=True)
-                    path.write_text('class OwnerPolicyIntakeTests:\n    def test_two_contracts_native_boundary_and_refusals(self): pass\n')
+                    path.write_text('import unittest\nclass OwnerPolicyIntakeTests(unittest.TestCase):\n    def test_two_contracts_native_boundary_and_refusals(self): pass\n')
                     helper=repo/'tools/delivery/stokowski_source.py';helper.parent.mkdir(parents=True)
                     helper.write_text('# Synthetic pinned module-location boundary\n')
                     (repo/'tools/delivery/capacity-policy.json').write_text((prepare.SOURCE/'tools/delivery/capacity-policy.json').read_text())
@@ -270,6 +302,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                             state={'name':'Todo'},assignee=None,delegate=None,inverseRelations={'nodes':[]}))
                 grant['tree']='a'*40
                 with patch.object(prepare,'owner_policy_permit'), \
+                     patch.object(prepare,'owner_policy_delivery_preflight'), \
                      patch.object(prepare,'owner_policy_provider_proof') as provider, \
                      patch.object(task_sources,'clone_current_workspace') as clone:
                     with self.assertRaisesRegex(AdmissionError,'control_custody'):
@@ -280,7 +313,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 self.assertFalse((private/'role-sources').exists())
                 # A matching sealed target name still needs a real method at that head.
                 contract['validation_targets']=grant['validation_targets']=[target.replace('refusals','absent')]
-                with self.assertRaisesRegex(AdmissionError,'target_missing'):
+                with self.assertRaisesRegex(AdmissionError,'target_missing|delivery_preflight_validation'):
                     prepare.owner_policy_task_source(config,issue,adapter.PROJECT,preflight_only=True,current=current)
                 contract['validation_targets']=grant['validation_targets']=[target]
                 selected=prepare.owner_policy_task_source(config,issue,adapter.PROJECT,materialize=True,current=current)
@@ -333,7 +366,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 self.assertFalse((private/'project-sources'/(product_issue+'.json')).exists())
                 # A real target in the product commit qualifies normally with no role fallback.
                 path=product/relative;path.parent.mkdir(parents=True)
-                path.write_text('class OwnerPolicyIntakeTests:\n    def test_two_contracts_native_boundary_and_refusals(self): pass\n')
+                path.write_text('import unittest\nclass OwnerPolicyIntakeTests(unittest.TestCase):\n    def test_two_contracts_native_boundary_and_refusals(self): pass\n')
                 accepted['head']=commit(product,'Product target');accepted['tree']=git(product,'rev-parse','HEAD^{tree}')
                 task_sources.preflight_project_source(config,product_issue,policy,accepted)
                 acquired=task_sources.acquire_project_source(current,product_issue,policy,accepted)
@@ -455,7 +488,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
             return real_git_output(['git','-C',str(project),*args],text=True).strip()
         for version in (1,2,3):
             p=project/test_path;p.parent.mkdir(parents=True,exist_ok=True)
-            p.write_text('class OwnerPolicyIntakeTests:\n    def test_two_contracts_native_boundary_and_refusals(self): pass\n# version '+str(version)+'\n')
+            p.write_text('import unittest\nclass OwnerPolicyIntakeTests(unittest.TestCase):\n    def test_two_contracts_native_boundary_and_refusals(self): pass\n# version '+str(version)+'\n')
             git('add','.');git('-c','user.name=Synthetic','-c','user.email=fixture@example.invalid',
                 '-c','commit.gpgsign=false','commit','-m','Synthetic accepted-source fixture')
             if version==1:seed_head=git('rev-parse','HEAD')
@@ -463,7 +496,11 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         unreviewed_tip=git('rev-parse','HEAD');accepted=[seed_head];sources={}
         original_git=fixture.git.side_effect
         def observations(argv,**kwargs):
-            if argv[:2]==['git','-C'] and str(argv[2]).startswith(str(fixture.root/'task-sources')):
+            normalized=argv
+            if argv[:2]==['git','-c'] and argv[2].startswith('safe.directory='):
+                normalized=['git',*argv[3:]]
+            if normalized[:2]==['git','-C'] and (str(normalized[2]).startswith(str(fixture.root/'task-sources'))
+                or str(normalized[2])==str(project)):
                 return real_git_output(argv,**kwargs)
             return original_git(argv,**kwargs)
         fixture.git.side_effect=observations
@@ -538,6 +575,13 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         current.config_sha=adapter.file_sha(current.config_path)
         custody={'synthetic-root-boundary':True}
         current.owner_custody=custody
+        template,native_capability=self.bind_tail_capabilities(current,policy,fixture,project)
+        fixture.write(policy_path,policy)
+        current.config['owner_intake_policy']=dict(path=str(policy_path),sha256=adapter.file_sha(policy_path))
+        fixture.write(current.config_path,current.config)
+        current.config_sha=adapter.file_sha(current.config_path)
+        current.state['config_sha256']=current.config_sha
+        current.save()
         self.enterContext(patch.object(adapter,'PROTECTED_OWNER',protected))
         # Only the root-owned filesystem boundary is synthetic. Source checks,
         # compiler, manifest/admission hashes, publication locks/journal, catalog
@@ -558,6 +602,51 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                     team=dict(id=team,states=dict(nodes=[dict(id=done,name='Done',type='completed')])),
                     assignee=dict(id=matthew),state=dict(name=states[selected.id]),inverseRelations=dict(nodes=deps)))
         client=Client()
+        # Actual finite/reusable compiler callsite: missing knowable tails hold
+        # before preparation, provider, Pool or any child. Future receipts absent.
+        import stokowski_worker as worker
+        baseline_state=copy.deepcopy(current.state)
+        def refuses_without_effect(badpolicy,component,*,review_unavailable=False,review_override=None):
+            from contextlib import ExitStack
+            with ExitStack() as check:
+                check.enter_context(patch.object(prepare,'owner_intake_policy',return_value=badpolicy))
+                check.enter_context(patch.object(prepare,'owner_policy_permit'))
+                provider=check.enter_context(patch.object(prepare,'owner_policy_provider_proof'))
+                readiness=check.enter_context(patch.object(current,'_qualification_readiness'))
+                producer=check.enter_context(patch.object(prepare,'owner_policy_artifacts'))
+                clone=check.enter_context(patch.object(task_sources,'clone_current_workspace'))
+                pool=check.enter_context(patch.object(Pool,'admit'))
+                process=check.enter_context(patch.object(subprocess,'Popen'))
+                if review_unavailable:check.enter_context(patch.object(worker,'pinned_record',side_effect=OSError('Synthetic unavailable review')))
+                if review_override is not None:check.enter_context(patch.object(worker,'pinned_record',return_value=review_override))
+                with self.assertRaises(prepare.DeliveryPreflightHold) as held:
+                    asyncio.run(prepare.owner_policy_candidate(current,client,first,current.route))
+                self.assertEqual(held.exception.component,component)
+                self.assertTrue(held.exception.required_actor);self.assertTrue(held.exception.required_input)
+                for effect in (provider,readiness,producer,clone,pool,process):effect.assert_not_called()
+                self.assertEqual(current.state,baseline_state)
+        bad=copy.deepcopy(policy);bad['contracts'][first.identifier]['scope']=['apps/web/shopping.js']
+        refuses_without_effect(bad,'validation')
+        # Reusable coding envelope is checked before its qualification model.
+        bad=copy.deepcopy(policy);bad['contracts']={};bad['workclass']['allowed_files']=['apps/web/shopping.js']
+        refuses_without_effect(bad,'validation')
+        refuses_without_effect(policy,'review',review_unavailable=True)
+        for change in ({'reviewer_owner':current.config['owner']},{'source_head':'c'*40},
+                       {'validation_receipt_name':'unproduced-receipt.json'}):
+            with self.subTest(review_change=change):
+                refuses_without_effect(policy,'review',review_override=dict(template,**change))
+        bad=copy.deepcopy(policy);bad.pop('delivery_tail')
+        refuses_without_effect(bad,'publication')
+        for change in ({'version':True},{'owner':'foreign'}, {'controller_runtime':'/unqualified'},
+            {'source_head':'c'*40},{'review_template_sha256':'c'*64},{'python_sha256':'c'*64},
+            {'project_ids':[]},{'project_ids':[{}]},
+            {'profiles':{'delivery-unit-focused':{'allowed_paths':['apps/*']}}},
+            {'profiles':{'delivery-unit-focused':{'allowed_paths':['tests/delivery/unrelated.py']}}}):
+            bad=copy.deepcopy(policy);bad['delivery_tail'].update(change)
+            with self.subTest(view_change=change):refuses_without_effect(bad,'publication')
+        supported=prepare.owner_policy_delivery_preflight(current,policy,first.identifier,policy['contracts'][first.identifier])
+        self.assertEqual((supported['status'],supported['profile']),('supported','delivery-unit-focused'))
+        self.assertFalse(set(supported)&{'outputs','lease','job','review_verdict','effect','operation_id'})
         # Metadata provider boundary only; production calls the existing pinned
         # symphony_launch.provider_proof, never a manually refreshed file.
         self.enterContext(patch.object(prepare,'owner_policy_provider_proof',side_effect=lambda *args:
@@ -621,6 +710,21 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         consume()
         entries=current.catalog_record()['entries']
         self.assertEqual([e['issue'] for e in entries][seed_count:],[first.identifier,second.identifier],current.state)
+        # A newly catalogued but unstarted unit must recheck capability before
+        # context can refresh provider metadata or dispatch coding.
+        bad=copy.deepcopy(policy);bad.pop('delivery_tail')
+        original_context=current.context
+        def coding_context(identifier,*args,**kwargs):
+            if identifier==second.identifier and not kwargs:
+                raise AssertionError('unsupported tail reached coding/provider context')
+            return original_context(identifier,*args,**kwargs)
+        with patch.object(prepare,'owner_intake_policy',return_value=bad), \
+             patch.object(current,'context',side_effect=coding_context), \
+             patch.object(prepare,'owner_policy_provider_proof') as provider, \
+             patch.object(Pool,'admit') as pool:
+            self.assertEqual(selected([second]),[])
+            self.assertIn('delivery_preflight_publication',current.state['tasks'][second.identifier]['defer'])
+            provider.assert_not_called();pool.assert_not_called()
         self.assertEqual(selected([second]),[second])
         runtime=Path(entries[-1]['runtime'])
         self.assertEqual(adapter.load_manifest(runtime/'manifest.json',expected_branch=None)['tasks'][second.identifier]['allowed_paths'],
