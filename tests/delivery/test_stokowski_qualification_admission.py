@@ -32,6 +32,25 @@ REAL_POPEN=subprocess.Popen
 
 
 class QualificationAdmissionTests(unittest.TestCase):
+    def test_qualified_writable_startup_preserves_old_stop_reader_keeps_original(self):
+        fixture=fixtures.CurrentDispatchTests('test_native_qualification_intent_once_readonly_proposal_no_approval')
+        fixture.setUp();self.addCleanup(fixture.doCleanups)
+        state=adapter.read_record(fixture.current.state_path)
+        state.update(stopped=True,fatal='old source failure',pid=99999,process_start='old-start')
+        checkpoint(fixture.current.state_path,state);original=fixture.current.state_path.read_bytes()
+        with patch.object(adapter.CurrentWork,'guard',side_effect=capacity.AdmissionError('unqualified source')):
+            with self.assertRaisesRegex(capacity.AdmissionError,'unqualified source'):
+                adapter.CurrentWork(fixture.runtime)
+        self.assertEqual(fixture.current.state_path.read_bytes(),original)
+        reader=adapter.CurrentWork(fixture.runtime,read_only=True,qualification_only=True)
+        self.assertTrue(reader.state['stopped']);self.assertEqual(reader.state['fatal'],'old source failure')
+        self.assertEqual(fixture.current.state_path.read_bytes(),original)
+        writer=adapter.CurrentWork(fixture.runtime)
+        self.assertFalse(writer.state['stopped']);self.assertNotIn('fatal',writer.state)
+        previous=writer.state['owner_stop_history'][-1]
+        self.assertEqual(previous['pid'],99999);self.assertEqual(previous['process_start'],'old-start')
+        self.assertTrue(previous['stopped']);self.assertEqual(previous['fatal'],'old source failure')
+
     def recovery_fixture(self, *, status='failed', envelope=True, prelaunch=False):
         self.reference='owner-policy:'+'a'*64+':'+self.issue.identifier
         selection=dict(identifier=self.issue.identifier,issue_id=self.issue.id,project_id=adapter.PROJECT,
@@ -238,6 +257,9 @@ class QualificationAdmissionTests(unittest.TestCase):
         self.record['reference']=self.reference
         self.record['owner_policy']=dict(path='/etc/offmenu/old.json',sha256='a'*64)
         self.current.config.update(owner=self.authority['owner'],owner_intake_policy=self.record['owner_policy'])
+        self.policy['symphony']['cpu_budget_millis']=8000
+        self.policy['host']['cpu_reserve']=2
+        checkpoint(self.runtime/'capacity-policy.json',self.policy)
         previous_umask=os.umask(0o077);self.addCleanup(os.umask,previous_umask)
         for path in self.root.rglob('*'):
             if path.is_dir():path.chmod(0o700)
@@ -287,11 +309,14 @@ class QualificationAdmissionTests(unittest.TestCase):
              patch.object(adapter.os,'getpid',return_value=pid),patch.object(adapter.os,'getppid',return_value=parent), \
              patch.object(confinement,'RUNTIME',self.root),patch.object(confinement,'installed_policy'), \
              patch.object(Path,'lstat',autospec=True,side_effect=fixture_owner), \
+             patch.object(adapter.os,'sched_getaffinity',return_value=set(range(31))), \
+             patch.object(adapter.os,'sched_setaffinity') as affinity, \
              patch('symphony_codex.isolated_codex_environment',side_effect=environment), \
              patch.object(worker,'supervise',side_effect=refused):
             # Save the real supervisor before mocking its call from the wrapper.
             result=adapter.qualification_child(self.runtime,self.reference)
         self.assertEqual(len(commands),1,result)
+        affinity.assert_called_once_with(0,list(range(2,10)))
         self.assertEqual(result['reason'],'confinement_attempt_paths')
         self.assertFalse(result['child_started']);self.assertTrue(result['child_tree_gone'])
         self.assertEqual(result['launch_classification'],'confinement-prelaunch-refusal')
@@ -497,6 +522,7 @@ class QualificationAdmissionTests(unittest.TestCase):
 
     def setUp(self):
         self.stack=ExitStack();self.addCleanup(self.stack.close)
+        original_affinity=os.sched_getaffinity(0);self.addCleanup(os.sched_setaffinity,0,original_affinity)
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
         self.root=Path(temporary.name).resolve()
         self.runtime=self.root/'current';self.runtime.mkdir()
