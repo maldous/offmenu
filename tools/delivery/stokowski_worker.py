@@ -174,6 +174,60 @@ def supervise(command, prompt, workspace, environment, directory, timeout, resou
     return result
 
 
+def coding_prompt(prompt):
+    return prompt + '\n\nOptional bounded follow-up evidence: only if this completed work establishes a distinct useful source-only synthetic task, write your final message as JSON with exactly schema="offmenu-agent-final/1", summary (string), and new_work. The new_work object has exactly title (<=255 characters), behavior (<=4096), warrant (concrete observed evidence, <=4096), scope (1..16 sorted unique relative source paths, no wildcards), rights="source-only-synthetic", and acceptance (1..8 unique criteria). This proposes data for existing owner policy and independent review; it grants no action or access. Otherwise use your ordinary final message. Do not invent a follow-up merely to fill this field.'
+
+
+def retain_new_work_signal(result, manifest, request, directory, provenance):
+    """Typed normal-agent data only; old prose never becomes an issue warrant."""
+    if (result.get('status')!='succeeded' or result.get('child_tree_gone') is not True
+        or result.get('scope_violations') or result.get('source_identity_changed')):
+        return
+    final=directory/'final-message.txt'
+    def unique(pairs):
+        value={}
+        for key,item in pairs:
+            if key in value:raise ValueError('duplicate_new_work_key')
+            value[key]=item
+        return value
+    try:
+        if final.is_symlink() or final!=final.resolve():raise ValueError('new_work_final_path')
+        if not final.is_file() or final.stat().st_size>1048576:return
+        raw=final.read_bytes()
+        try:value=json.loads(raw,object_pairs_hook=unique)
+        except (ValueError,UnicodeError,RecursionError):return
+        if not isinstance(value,dict) or value.get('schema')!='offmenu-agent-final/1':return
+        candidate=value.get('new_work')
+        if candidate is None:return
+        if (set(value)!={'schema','summary','new_work'} or not isinstance(value['summary'],str)
+            or not isinstance(candidate,dict) or set(candidate)!={'title','behavior','scope','rights','acceptance','warrant'}
+            or candidate['rights']!='source-only-synthetic'
+            or any(not isinstance(candidate[k],str) or not 0<len(candidate[k].strip())<=limit
+                for k,limit in (('title',255),('behavior',4096),('warrant',4096)))
+            or not isinstance(candidate['scope'],list) or not 1<=len(candidate['scope'])<=16
+            or any(not isinstance(p,str) or not 0<len(p)<=256 or str(Path(p))!=p or p=='.'
+                or p.startswith(('/','.git/')) or p=='.git' or '..' in Path(p).parts
+                or any(c in p for c in ('\\','*','?')) for p in candidate['scope'])
+            or candidate['scope']!=sorted(set(candidate['scope']))
+            or not isinstance(candidate['acceptance'],list) or not 1<=len(candidate['acceptance'])<=8
+            or any(not isinstance(item,str) or not 0<len(item.strip())<=1024 for item in candidate['acceptance'])
+            or len(set(candidate['acceptance']))!=len(candidate['acceptance'])
+            or not re.fullmatch('[0-9a-f]{64}',str(provenance.get('worker_sha256','')))):
+            raise ValueError('new_work_candidate_shape')
+        artifact=dict(schema='offmenu-worker-new-work/1',issue=result['issue'],project_id=manifest['project_id'],
+            lease=result['lease'],binding_sha256=result['binding_sha256'],task_source_head=result['source_head'],
+            request_sha256=digest(request),manifest_sha256=provenance['manifest_sha256'],
+            worker=dict(kind='agent',source_path='tools/delivery/stokowski_worker.py',source_sha256=provenance['worker_sha256']),
+            final_message=dict(path=str(final),sha256=hashlib.sha256(raw).hexdigest()),candidate=candidate)
+        path=directory/'new-work-signal.json'
+        if path!=path.resolve() or path.exists() and json.loads(path.read_bytes())!=artifact:
+            raise ValueError('new_work_signal_conflict')
+        if not path.exists():checkpoint(path,artifact)
+        result['new_work_signal']=dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    except (OSError,ValueError,KeyError,TypeError,RecursionError):
+        result['new_work_signal_hold']='typed-candidate-needs-owner-reconciliation'
+
+
 def execute(runtime, issue, request):
     runtime = runtime.resolve()
     manifest = load_manifest(runtime/'manifest.json',expected_branch=None)
@@ -275,6 +329,7 @@ def execute(runtime, issue, request):
         if result['status'] == 'succeeded' and (
                 identity_changed or violations or not result.get('turn_completed')):
             result['status'] = 'failed'
+        retain_new_work_signal(result,manifest,request,directory,provenance)
         # Only the returned, source/issue/lease-bound terminal result qualifies.
         # Unknown process outcomes and interrupted qualification retain legacy receipts.
         if result.get('child_tree_gone') is True and result['status'] != 'uncertain':

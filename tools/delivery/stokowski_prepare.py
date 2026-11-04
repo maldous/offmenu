@@ -970,7 +970,11 @@ def owner_policy_artifacts(config, name, before):
             issue_id=c['issue_id'], owner=config['owner'], purpose=c['purpose'], allowed_paths=c['scope'],
             acceptance=c['acceptance'], resources=c['resources'], attempt_limit=1)})
     manifest_ref = blob(directory/'manifest.json', manifest)
-    request_ref = blob(directory/'request.json', dict(prompt=c['prompt'],timeout_seconds=c['timeout_seconds']))
+    prompt = c['prompt']
+    if 'new_work' in policy:
+        from stokowski_worker import coding_prompt
+        prompt = coding_prompt(prompt)
+    request_ref = blob(directory/'request.json', dict(prompt=prompt,timeout_seconds=c['timeout_seconds']))
     requirements_ref = blob(directory/'provider-requirements.json', policy['provider_requirements'])
     blob(directory/'task-contract.json',dict(schema='offmenu-owner-policy-task/1',issue=name,
         issue_id=c['issue_id'],project_id=c['project_id'],control_source_head=config['source_head'],
