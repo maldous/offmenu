@@ -3384,9 +3384,9 @@ class CurrentWork:
             module = self._native_harness_module()
             try:
                 module.prepare_new_work(self,identifier)
-            except Exception as error:
+            except (module.RuntimeHold, module.LinearEffectHold, AdmissionError) as error:
                 task.setdefault('native_new_work',{}).update(
-                    status='held',reason=str(error) if isinstance(error,AdmissionError) else type(error).__name__)
+                    status='held',reason=str(error))
                 self.save()
             child = task.get('native_new_work',{})
             if child.get('selection') and child.get('status') != 'verified':

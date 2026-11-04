@@ -10,7 +10,7 @@ from typing import Callable
 
 from native_harness_contract import fingerprint, validate_handoff, validate_release_candidate
 from linear_delivery import plan_delivery
-from native_harness_linear import plan_native_linear
+from native_harness_linear import LinearEffectHold, plan_native_linear
 from release_qualification import validate_qualification
 from offmenu.delivery.engine import Engine, digest, verify_outputs
 from offmenu.delivery.status import project_native_handoff
