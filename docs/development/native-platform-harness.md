@@ -4,6 +4,44 @@ This maintained guide implements the source decision in ADR 0009 and
 `config/delivery-release-policy.json`. Source adoption and runtime readiness are
 separate. UIF-120 owns the outcome; UIF-121–130 divide the reviewed implementation.
 
+## General framework and qualified project bindings
+
+UIF is the general delivery harness for subprojects, including OffMenu and
+CircularKey. Its design covers source selection, admitted execution, validation,
+independent review, publication and recovery under each project's authority.
+The implementation in this repository currently qualifies specific OffMenu/UIF
+bindings. Two Linear project routes do not establish two repository adapters or
+general multi-project delivery. OffMenu checks cannot establish CircularKey
+support, toolchain compatibility or permission to operate that project.
+
+Each project's existing coordinator retains its requirements and subtasks;
+CircularKey's ultimate coordinator continues to own CircularKey work. Root/Gateway
+use the established owner routes for framework changes and exceptions. This
+design adds no planner, controller, queue or competing project coordinator.
+
+The source audit at control cut `5b8ca36e3a212d60db7b74bb8ccb37e3993bb01e`
+distinguishes these contracts and current bindings; it is not installed readback:
+
+| Contract carried by the framework | Current binding and evidence boundary |
+| --- | --- |
+| Project, issue and repository identity | `symphony_tasks.PROJECT_ROUTES` permits the OffMenu/UIF UUID/slug pairs and `UIF-` identifiers. `native_harness_contract._policy` requires `maldous/offmenu`, `develop` and `main`; those are implementation restrictions, not a general UIF repository contract. |
+| Task source and custody by role | `owner_policy_task_source` separates reviewed control-repair source from acquired accepted product source. `stokowski_source` and `accepted_project_source` still enforce OffMenu repository/origin and accepted-fact paths. A new repository needs its own reviewed binding and custody proof. |
+| Toolchain, fixed checks and outputs | Current consumers recognize fixed Python delivery and Node TAP profiles, exact test paths, source/output hashes and stopped-child evidence. A project must qualify the complete path before coding; a file extension or a successful OffMenu test grants no new profile. |
+| Rights and isolation | Protected policies select owner, project/team, source scope, inputs, resources, provider capability and rights. The reusable web role is source-only synthetic OffMenu work. Admission, workspace/Pool custody and independent review remain required for every unit. |
+| Publication and recovery | The protected publisher binds one OffMenu GitHub repository/installation and Foo actor/path layout. Original receipts, claims, unknown effects and old readers retain their identities; another project cannot inherit or relabel them. |
+
+See [project-aware intake](project-aware-intake.md) for current role/profile
+contracts and [architecture](delivery-architecture.md#multi-project-verification-gap)
+for the remaining multi-project proof. Product-specific semantic descriptors,
+paths and test counts belong to the OffMenu adapter's reviewed authority. Shared
+contract, source, lifecycle and publisher code that rejects other repositories
+is a separate generalization gap; renaming those constants would not qualify it.
+
+This clarification does not admit CircularKey, extend rights or alter runtime
+policy. It proceeds independently of the current OffMenu adoption cut. Further
+implementation needs a bounded unit with actual second-project inputs, exact
+owner and source/profile/publication contracts, followed by independent review.
+
 ## Source and release flow
 
 1. Select an eligible canonical Linear outcome and an accepted `develop` base.

@@ -18,7 +18,8 @@ and evidence links. This guide owns maintained architecture, not a duplicate que
 
 The current intent and acceptance live in the existing
 [UIF-120 parent](https://linear.app/maldous/issue/UIF-120/deliver-the-native-platform-harness-with-developmain-release-delivery).
-The harness continuously delivers both OffMenu and UIF work, including relevant
+The current acceptance target is continuous delivery of OffMenu and UIF work,
+including relevant
 legacy issues and genuinely warranted new work from agents, code/test findings,
 Stokowski, Windmill and authorized services. An initial queue drain is one cycle,
 not the lifetime of the service. New findings require provenance, deduplication,
@@ -56,6 +57,60 @@ there is no requirement to occupy every slot or manufacture tasks. The establish
 develop/main model remains: develop advances while an exact release candidate is
 frozen and exhaustively tested; only an accepted release is promoted and tagged on
 main. Existing production, CIX, source/data and credential boundaries still apply.
+
+## General framework and project ownership
+
+UIF is designed as a general harness for subprojects, including OffMenu and
+CircularKey. The [harness contract](native-platform-harness.md#general-framework-and-qualified-project-bindings)
+separates that design from the specific OffMenu bindings qualified in this
+repository. Source presence, two Linear routes and synthetic OffMenu checks do
+not establish general multi-repository operation or CircularKey support.
+Each project's existing coordinator remains accountable for its requirements
+and subtasks; CircularKey's ultimate coordinator is not replaced by this harness
+documentation or by another framework planner. Root/Gateway retain the existing
+framework change and exception routes.
+
+OffMenu product semantics legitimately remain adapter-specific: source-only
+rights, ingredient-metadata authority, application paths and expected tests.
+General framework gaps are the repository/project restrictions embedded in
+shared handoff policy, source acquisition, lifecycle metadata, refill admission
+and publisher consumers. The existing `offmenu` module/path names alone are not
+proof of a defect; the enforced identity and custody checks determine support.
+
+## Multi-project verification gap
+
+At the audited `5b8ca36e3a212d60db7b74bb8ccb37e3993bb01e` source cut,
+`native_harness_contract._policy`, `symphony_tasks.PROJECT_ROUTES`,
+`stokowski_source`, `native_harness_linear` and the native runtime/publisher
+still bind OffMenu repository, project/issue identities or Foo publication paths.
+The [current intake contract](project-aware-intake.md#role-and-profile-contracts-in-the-current-source)
+documents the qualified profiles. Neither a generic language runner nor a new
+project route proves the complete second-project path.
+
+The next bounded verification proposal should use two separately owned synthetic
+repositories/projects with explicit accepted sources, disjoint writable/input
+scopes, fixed toolchain/test authority and publication identities. Through actual
+source-selection/compiler and native consumer callsites, it should establish:
+
+- Correct project/role source selection, accepted head/tree/acquisition and
+  candidate/output binding for both projects; no control/product substitution.
+- Pre-effect rejection of crossed repository, project, source, test, rights or
+  publication bindings, with no provider/Pool/publisher mutation on refusal.
+- Isolation of paths, resources, review and publication evidence when one unit
+  is blocked; a subsequent warranted unit uses its own normal admission.
+- Same-operation recovery after a simulated lost reply without duplicate effects
+  or changes to either project's historical receipts/readers. Synthetic OS,
+  provider and remote API boundaries must be named; their success is not live BAU.
+
+This is a proposal, not an admitted implementation or test result. Actual second
+project source, toolchain, rights, coordinator and publication inputs must be
+selected before code changes. Reuse UIF-140 for source/custody, UIF-141/UIF-142
+for complete-path/profile compatibility, UIF-159 for repeated delivery/refill,
+UIF-161 for affected-consumer alignment, and UIF-120/UIF-130 for framework intent
+and coherent verification, subject to Root's exact scope reconciliation.
+UIF-139 remains the OffMenu portfolio parent, not a CircularKey work queue.
+The gap does not gate unrelated current OffMenu adoption, admit CircularKey or
+change CIX, production, access, data rights, credentials or spending permissions.
 
 ## State and evidence ownership
 
