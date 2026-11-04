@@ -883,6 +883,8 @@ class CurrentDispatchTests(unittest.TestCase):
 
     def controlled_qualification(self, uncertain=False):
         issue, client, authority, spec = self.intake_fixture()
+        # These retained fixtures model already-private service directories.
+        self.root.chmod(0o700);Path(spec['workspace']).chmod(0o700)
         import stokowski_worker as worker
         import symphony_launch
         host = dict(cpu_millis=64000, available_memory_bytes=128*1024**3, available_disk_bytes=1024**4)

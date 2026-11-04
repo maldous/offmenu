@@ -4,6 +4,7 @@ import ast
 from contextlib import ExitStack, nullcontext
 from contextlib import contextmanager
 import copy
+import errno
 import hashlib
 import json
 import os
@@ -31,6 +32,37 @@ REAL_POPEN=subprocess.Popen
 
 
 class QualificationAdmissionTests(unittest.TestCase):
+    def test_default_acl_closure_changes_only_new_qualification_directories(self):
+        # Real POSIX default ACL reproduces the host's 775 intermediates even
+        # with umask077; no synthetic permission/UID metadata for this check.
+        previous=os.umask(0o077);self.addCleanup(os.umask,previous)
+        subprocess.run(['/bin/setfacl','-m','d:u::rwx,d:g::rwx,d:o::rx',str(self.root)],
+            check=True,capture_output=True)
+        anchor_acl=os.getxattr(self.root,'system.posix_acl_default')
+        retained=self.root/'retained-history'/'contributions'/'UIF-941'
+        retained.mkdir(mode=0o700,parents=True)
+        unsafe=self.root/'retained-history'
+        self.assertEqual(unsafe.stat().st_mode & 0o777,0o775)
+        unsafe_acl=os.getxattr(unsafe,'system.posix_acl_default')
+        with self.assertRaisesRegex(capacity.AdmissionError,'qualification_directory_permissions'):
+            adapter.qualification_mkdirs(self.root,retained)
+        self.assertEqual(unsafe.stat().st_mode & 0o777,0o775)
+        self.assertEqual(os.getxattr(unsafe,'system.posix_acl_default'),unsafe_acl)
+        base=self.root/'qualification-fresh'
+        candidate_parent=base/'contributions'/'UIF-941'
+        adapter.qualification_mkdirs(self.root,candidate_parent)
+        os.umask(0o002)  # New intermediates stay700 even without inherited ACLs.
+        attempt=base/'workspace'/'qualification-runtime'/'attempts'/'qualification'
+        adapter.qualification_mkdirs(self.root,attempt,exclusive_leaf=True)
+        for path in (base,*base.rglob('*')):
+            self.assertEqual(path.stat().st_mode & 0o777,0o700)
+            with self.assertRaises(OSError) as caught:
+                os.getxattr(path,'system.posix_acl_default')
+            self.assertEqual(caught.exception.errno,errno.ENODATA)
+        self.assertEqual(os.getxattr(self.root,'system.posix_acl_default'),anchor_acl)
+        with self.assertRaisesRegex(capacity.AdmissionError,'qualification_retained_attempt'):
+            adapter.qualification_mkdirs(self.root,attempt,exclusive_leaf=True)
+
     def test_qualification_uses_existing_readonly_confinement_and_preserves_primary_refusal(self):
         # Use the producer's actual new spec; no privileged guard/policy edits.
         self.reference='owner-policy:'+'a'*64+':'+self.issue.identifier
@@ -299,7 +331,8 @@ class QualificationAdmissionTests(unittest.TestCase):
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)
         self.root=Path(temporary.name).resolve()
         self.runtime=self.root/'current';self.runtime.mkdir()
-        self.workspace=self.root/'qualification'/'workspace';self.workspace.mkdir(parents=True)
+        self.workspace=self.root/'qualification'/'workspace'
+        adapter.qualification_mkdirs(self.root,self.workspace)
         subprocess.run(['git','init','-b','feature/qualification-fixture',str(self.workspace)],
                        check=True,capture_output=True)
         (self.workspace/'README.md').write_text('Synthetic source only\n')
@@ -445,7 +478,7 @@ class QualificationAdmissionTests(unittest.TestCase):
             spawn.assert_called_once();provider.assert_called_once()
 
     def test_legacy_child_keeps_unknown_lease_and_never_replays_model(self):
-        directory=self.workspace/'qualification-runtime';directory.mkdir()
+        directory=self.workspace/'qualification-runtime';directory.mkdir(mode=0o700)
         self.record['qualification_intent']=dict(spec=self.authority['qualification'],directory=str(directory))
         self.current.save()
         def supervise(*args):

@@ -13,7 +13,7 @@ import shutil
 import subprocess
 
 from symphony_workspace import checkpoint
-from stokowski_adapter import SOURCE, PROJECT, MODEL, file_sha, CurrentWork, qualification_directory
+from stokowski_adapter import SOURCE, PROJECT, MODEL, file_sha, CurrentWork, qualification_directory, qualification_mkdirs
 from symphony_tasks import project_route, PROJECT_ROUTES
 
 
@@ -1149,6 +1149,7 @@ async def owner_policy_candidate(current, client, issue, route):
         if not record.get('qualification_intent'):
             from stokowski_adapter import clone_current_workspace
             task_source=owner_policy_task_source(current.config,issue.identifier,route['project_id'])
+            qualification_mkdirs(current.root,workspace.parent)
             clone_current_workspace(Path(task_source['checkout']),workspace,spec['head'],spec['branch'])
         spec_path=current.private(authority['qualification']['path'])
         if spec_path.exists():

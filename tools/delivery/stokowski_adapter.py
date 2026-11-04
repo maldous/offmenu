@@ -992,12 +992,12 @@ class CurrentWork:
             write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
         lease = 'qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
         self._qualification_readiness(authority['issue'],spec['resources'],output=spec['output'],lease=lease)
+        qualification_mkdirs(self.root,directory.parent)
         pool = Pool(capacity['symphony']['pool_path'],capacity)
         proof = self._qualification_provider_proof
         admitted = pool.admit(lease,binding,proof,host_snapshot(workspace))
         if admitted.get('reused'):
             raise AdmissionError('qualification_retained_lease')
-        directory.parent.mkdir(mode=0o700, exist_ok=True)
         directory.mkdir(mode=0o700, parents=False, exist_ok=False)
         checkpoint(directory/'intent.json',dict(lease=lease,binding=binding,provider=proof))
         record['qualification_intent'] = dict(spec=qualification,directory=str(directory),at=time.time(),
@@ -4867,6 +4867,55 @@ async def reconcile_metadata(runtime):
         await client.close()
 
 
+def qualification_mkdirs(root, path, *, exclusive_leaf=False):
+    """Close only newly created qualification directories against default ACLs.
+
+    Descriptor-relative traversal never repairs retained history or changes the
+    runtime anchor. Existing unsafe components require owner reconciliation.
+    """
+    root,path=Path(root),Path(path)
+    if root != root.resolve() or path != path.resolve() or not path.is_relative_to(root):
+        raise AdmissionError('qualification_directory_custody')
+    parts=path.relative_to(root).parts
+    fd=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    try:
+        anchor=os.fstat(fd)
+        if anchor.st_uid != os.getuid() or anchor.st_mode & 0o022:
+            raise AdmissionError('qualification_directory_custody')
+        for index,name in enumerate(parts):
+            created=False
+            try:
+                os.mkdir(name,mode=0o700,dir_fd=fd);created=True
+            except FileExistsError:
+                if exclusive_leaf and index==len(parts)-1:
+                    raise AdmissionError('qualification_retained_attempt')
+            child=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+            try:
+                info=os.fstat(child)
+                if info.st_uid != os.getuid():
+                    raise AdmissionError('qualification_directory_owner')
+                if created:
+                    os.fchmod(child,0o700)
+                    try:
+                        os.removexattr(child,'system.posix_acl_default')
+                    except OSError as error:
+                        if error.errno != errno.ENODATA:raise
+                    os.fsync(child);os.fsync(fd)
+                if os.fstat(child).st_mode & 0o022:
+                    raise AdmissionError('qualification_directory_permissions')
+                try:
+                    os.getxattr(child,'system.posix_acl_default')
+                except OSError as error:
+                    if error.errno != errno.ENODATA:raise
+                else:
+                    raise AdmissionError('qualification_directory_default_acl')
+            except BaseException:
+                os.close(child);raise
+            os.close(fd);fd=child
+    finally:
+        os.close(fd)
+
+
 def qualification_directory(workspace):
     """Keep owner intent/result paths stable while using the approved candidate."""
     workspace = Path(workspace)
@@ -5019,7 +5068,7 @@ def qualification_child(runtime, reference):
         checkpoint(directory/'intent.json', dict(lease=lease, binding=binding, provider=proof))
     try:
         attempt = directory/'attempts'/'qualification'
-        attempt.mkdir(mode=0o700, parents=True, exist_ok=False)
+        qualification_mkdirs(current.root,attempt,exclusive_leaf=True)
         final_message = attempt/'final-message.txt'
         command = codex_command(workspace, final_message, read_only=True)
         with isolated_codex_environment(child_environment(os.environ), attempt) as environment:
