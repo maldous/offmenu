@@ -185,8 +185,11 @@ the existing policy and activation owners.
 `CurrentWork.save` under the existing owner/graph lock. They first scan the target
 project/team's native issues, including archived records, with bounded complete
 pagination. The stable `offmenu-new-work:<semantic digest>` marker covers the
-parent, project, team, title, behavior, scope, rights and acceptance. Exact
-semantic/native identity readback reuses an existing issue without mutation;
+parent, project, team, title, behavior, scope, rights and acceptance. Acceptance
+criteria are sorted for semantic identity, matching the grant's set membership
+rules; changing their order cannot bypass an earlier unknown action. Original
+proposal and action bytes remain in custody. Exact semantic/native identity
+readback reuses an existing issue without mutation;
 marker conflicts, duplicate matches or an unmarked identical title require
 owner reconciliation. Source/signal provenance is retained separately so a new
 observation of the same outcome cannot bypass an earlier uncertain creation.
@@ -196,6 +199,9 @@ between arbitrary differently worded issues.
 Only after complete absence readback does the adapter persist the exact action
 and pending intent, then make one native `issueCreate` call. Native UUID and
 content readback establish verification; transport success alone does not.
+If the first receipt save fails after a validated returned UUID, failure
+handling retains that UUID and expected content hash in the unknown record
+before readback. A second storage failure propagates instead of verifying.
 Lost replies, cancellation and process loss retain the original pending/unknown
 effect. Reentry reads native state and never repeats creation, even when the
 producer supplies a changed signal for the same semantic outcome. A later
