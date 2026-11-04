@@ -2758,16 +2758,18 @@ class CurrentWork:
 
     def _native_contribution(self, issue, runtime, manifest, selected, spec):
         """The exact committed native bytes have their own candidate branch."""
-        if (spec['profile'] not in ('enrichment-resilience-focused','delivery-unit-focused') or spec['version'] != 1
+        if (spec['profile'] not in ('enrichment-resilience-focused','delivery-unit-focused','delivery-javascript-focused') or spec['version'] != 1
             or spec['base'] != manifest['base_revision']):
             raise AdmissionError('native_contribution_profile')
         receipt = self._completed_native_evidence(issue,runtime,manifest)
-        if spec['profile'] == 'delivery-unit-focused':
+        if spec['profile'] in ('delivery-unit-focused','delivery-javascript-focused'):
             _,_,selection = self.postcoding_contract(issue)
             self.postcoding_template(issue)
             if (spec['validation_targets'] != selection['validation_targets']
                 or spec['validation_scope'] != selection['validation_scope']
-                or spec['native_receipt_sha256'] != file_sha(runtime/'attempts'/issue/'receipt.json')):
+                or spec['native_receipt_sha256'] != file_sha(runtime/'attempts'/issue/'receipt.json')
+                or (spec['profile'] == 'delivery-javascript-focused'
+                    and spec['javascript_profile'] != selection.get('javascript_profile'))):
                 raise AdmissionError('native_contribution_delegation_drift')
         if type(selected['candidate_root']) is not str:
             raise AdmissionError('native_contribution_root')
@@ -2779,7 +2781,7 @@ class CurrentWork:
             return subprocess.check_output(['git','-C',str(root),*args],text=True).strip()
         if (git('rev-parse','--show-toplevel') != str(root) or git('rev-parse','HEAD') != spec['head']
             or git('branch','--show-current') != spec['branch']
-            or (spec['profile'] == 'delivery-unit-focused' and git('rev-parse','HEAD^{tree}') != spec['tree'])
+            or (spec['profile'] in ('delivery-unit-focused','delivery-javascript-focused') and git('rev-parse','HEAD^{tree}') != spec['tree'])
             or git('status','--porcelain','--untracked-files=all')
             or git('rev-list','--parents','-n','1',spec['head']).split() != [spec['head'],manifest['base_revision']]
             or set(git('diff','--no-renames','--name-only',spec['base'],spec['head']).splitlines()) != set(spec['outputs'])
@@ -3057,20 +3059,30 @@ class CurrentWork:
         # Both accessors requalify the original Root authority. Finite entries
         # retain their explicit sealed test association; workclass entries retain
         # their original finished qualification. Neither is relabeled as the other.
-        targets = prepare.owner_policy_validation_targets(self.config,issue)
+        import stokowski_operations as operations
+        js = None
+        if 'javascript_validation' in policy:
+            source = prepare.owner_policy_task_source(self.config,issue,contract['project_id'])
+            try:
+                js = operations.javascript_profile(policy,issue,contract,source,candidate_root=source['checkout'])
+            except operations.OperationError as error:
+                raise AdmissionError('postcoding_javascript_association') from error
+        targets = js['test_paths'] if js else prepare.owner_policy_validation_targets(self.config,issue)
         finite = issue in policy['contracts']
         coding = prepare.owner_policy_coding_class(self.config,policy,issue)
         allowed = set(coding['allowed_files']) if coding else prepare.OWNER_CODE_FILES
         scope = contract['scope']
         inputs = contract['input_paths']
-        validation_scope = sorted(set(scope + inputs + [
-            'tests/delivery/'+target.split('.')[0]+'.py' for target in targets]))
-        if (not 1 <= len(scope) <= 4 or not set(scope + inputs) <= allowed
-            or not set(validation_scope) <= allowed or len(validation_scope) > 6
-            or (finite and contract.get('validation_targets') != targets)):
+        validation_scope = sorted(set(scope + inputs + (js['test_paths'] if js else [
+            'tests/delivery/'+target.split('.')[0]+'.py' for target in targets])))
+        if (not 1 <= len(scope) <= 4 or (not js and not set(scope + inputs) <= allowed)
+            or (not js and not set(validation_scope) <= allowed) or len(validation_scope) > 6
+            or (finite and not js and contract.get('validation_targets') != targets)):
             raise AdmissionError('postcoding_source_only_contract_required')
         selection = dict(validation_targets=targets,validation_scope=validation_scope,
             authority_origin='root-finite-contract' if finite else 'qualified-workclass')
+        if js:
+            selection['javascript_profile'] = js
         runtime,manifest,_ = self.context(issue,review=True,observation=True)
         task = manifest['tasks'][issue]
         if ('stage' in task or contract['issue_id'] != task['issue_id']
@@ -3078,6 +3090,9 @@ class CurrentWork:
             or task['allowed_paths'] != contract['scope'] or task['acceptance'] != contract['acceptance']
             or task['resources'] != contract['resources']):
             raise AdmissionError('postcoding_original_task_outside_contract')
+        if js and (manifest['base_revision'] != js['source']['head']
+                   or manifest['branch'] != js['source']['branch']):
+            raise AdmissionError('postcoding_javascript_task_source')
         return policy,contract,selection
 
     def postcoding_template(self, issue):
@@ -3114,6 +3129,8 @@ class CurrentWork:
             policy_sha256=self.config['policy_sha256'],
             runner_sha256=file_sha(SOURCE/'tools/delivery/windmill_runner.py'),
             executor_sha256=file_sha(operations.__file__))
+        if 'javascript_profile' in selection:
+            producer.update(profile=operations.JAVASCRIPT_PROFILE,javascript_profile=selection['javascript_profile'])
         return stage.prepare_completed_native(runtime,issue,
             candidate_root=self.private(str(runtime/'contributions'/issue/'candidate')),template=producer)
 

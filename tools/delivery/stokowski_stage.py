@@ -332,9 +332,13 @@ def prepare_completed_native(runtime, issue, *, candidate_root, template):
     manifest,receipt=completed_native(runtime,issue)
     fields={'profile','policy_sha256','runner_sha256','executor_sha256','git_author',
             'validation_targets','validation_scope','source_repository'}
-    if set(template)!=fields or template['profile']!=UNIT_PROFILE:
+    javascript = template.get('profile') == 'delivery-javascript-focused'
+    if javascript:
+        fields = fields | {'javascript_profile'}
+    if set(template)!=fields or template['profile'] not in (UNIT_PROFILE,'delivery-javascript-focused'):
         raise OperationError('Root-selected focused validation template required')
-    unit_targets(template['validation_targets'],template['validation_scope'])
+    if not javascript:
+        unit_targets(template['validation_targets'],template['validation_scope'])
     author=template['git_author']
     if (set(author)!={'name','email'} or any(not isinstance(v,str) or not v.strip()
         or len(v)>256 or any(c in v for c in '\n\r<>') for v in author.values()) or '@' not in author['email']):
@@ -352,7 +356,7 @@ def prepare_completed_native(runtime, issue, *, candidate_root, template):
         head=manifest['base_revision'],base=manifest['base_revision'],branch=branch,
         tree=git(repository,'rev-parse',manifest['base_revision']+'^{tree}'),native_receipt_sha256=sha,
         outputs=receipt['output_sha256'],acceptance_sha256=digest(dict(task=task,
-            native_receipt_sha256=sha,profile=UNIT_PROFILE)),
+            native_receipt_sha256=sha,profile=template['profile'])),
         **{k:template[k] for k in fields-{'git_author','source_repository'}})
     validated(spec)
     directory=runtime/'contributions'/issue
@@ -434,7 +438,7 @@ def bind(runtime,spec,derivation_reason=None,*,candidate_root=None):
     validated(spec)
     if spec['version'] != 1:
         raise OperationError('Reviewed extraction requires bind_extraction')
-    enrichment = spec['profile'] in (ENRICHMENT_PROFILE,UNIT_PROFILE)
+    enrichment = spec['profile'] in (ENRICHMENT_PROFILE,UNIT_PROFILE,'delivery-javascript-focused')
     if candidate_root is not None and not enrichment:
         raise OperationError('Explicit native candidate root requires enrichment profile')
     candidate = SOURCE
