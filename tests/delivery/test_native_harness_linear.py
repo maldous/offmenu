@@ -758,14 +758,24 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
 
     def transport(self, request):
         content = json.loads(request.content); self.calls.append(content)
+        if content['query'].startswith('query NativeWorkInitialState'):
+            return httpx.Response(200,json={'data':{'team':getattr(self,'state_team',
+                dict(id=self.team,states=dict(nodes=[self.initial_state])))}})
         if content['query'].startswith('mutation'):
             disk = json.loads(self.current.state_path.read_text())
             assert disk[STORE][self.bound.operation_id]['status'] == 'pending'
             self.writes.append(content)
+            if getattr(self,'web_create_mode',None)=='unknown-no-effect':
+                raise httpx.ReadTimeout('synthetic unknown creation without readback',request=request)
             created = 'a30e157c-49d6-4e25-b53c-'+('%012d' % len(self.writes))
             self.nodes.append(dict(id=created, identifier='UIF-'+str(900+len(self.writes)),
                 title=self.proposal['title'], description=self.linear.new_work_body(self.proposal),
                 project={'id': self.project}, team={'id': self.team}, parent={'id': self.issue.id}))
+            if 'initial_state' in self.action:
+                assert content['variables']['input']['stateId']==self.initial_state['id']
+                self.nodes[-1]['state']=dict(self.initial_state)
+                if getattr(self,'web_create_mode',None)=='wrong-state':
+                    self.nodes[-1]['state'].update(name='Backlog',type='backlog')
             return httpx.Response(200, json={'data': {'issueCreate': {'success': True, 'issue': {'id': created}}}})
         parent = self.native_parent or dict(id=self.issue.id, project={'id': self.project}, team={'id': self.team})
         return httpx.Response(200, json={'data': {'issue': parent,
@@ -887,6 +897,85 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(key=key), self.assertRaises(LinearEffectHold):
                 self.select_parent(0)
         self.assertEqual(self.calls, [])
+
+    def web_grant(self):
+        import copy
+        self.reusable()
+        legacy=copy.deepcopy(self.policy['new_work']['grants'][0])
+        producer=dict(kind='agent',source_path='tools/delivery/stokowski_worker.py',
+            source_sha256=self.current.config['source_sha256']['tools/delivery/stokowski_worker.py'])
+        # Same producer is deliberate: the old grant must remain usable beside
+        # the disjoint bounded web grant without widening its Python scope.
+        legacy['producer']=producer
+        self.initial_state=dict(id='00000000-0000-4000-8000-000000000777',name='Todo',type='unstarted')
+        self.grant=dict(legacy,scope=['apps/web/src/role.js','tests/web/role.test.mjs'])
+        role=dict(project_id=self.project,team_id=self.team,producer=producer,
+            allowed_files=self.grant['scope'],test_paths=['tests/web/role.test.mjs'],tap_tests=1,
+            resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912),
+            timeout_seconds=30,rights=self.grant['rights'],acceptance=self.grant['acceptance'])
+        self.policy['web_intake']=dict(version=1,roles={'synthetic-web':role})
+        self.policy['new_work']['grants']=[legacy,dict(self.grant,web_role='synthetic-web',initial_state=self.initial_state)]
+
+    async def test_v2_web_disjoint_grant_creates_todo_then_preserves_human_progress(self):
+        self.web_grant();self.select_parent(0)
+        self.assertEqual(self.action['initial_state'],self.initial_state)
+        self.assertEqual((await self.step())['status'],'verified')
+        evidence=self.current.state[STORE][self.bound.operation_id]['evidence']
+        self.assertTrue(evidence['initial_state_verified']);self.assertEqual(evidence['native_state'],self.initial_state)
+        self.nodes[0]['state']=dict(self.initial_state,name='In Progress',type='started')
+        self.assertEqual((await self.step())['status'],'verified')
+        self.assertEqual(self.nodes[0]['state']['type'],'started');self.assertEqual(len(self.writes),1)
+        self.assertNotIn('stateId',self.proposal)
+        self.grant=self.policy['new_work']['grants'][0]
+        self.select_parent(1);self.assertNotIn('initial_state',self.action)
+
+    async def test_v2_web_state_and_role_authority_refuse_before_create(self):
+        import copy
+        self.web_grant();original=copy.deepcopy(self.policy)
+        for key,value in (('scope',['apps/web/src/foreign.js']),('team_id',SECOND),
+                          ('rights','export'),('producer',dict(self.grant['producer'],source_sha256='e'*64))):
+            self.policy=copy.deepcopy(original);self.policy['new_work']['grants'][1][key]=value
+            with self.subTest(key=key),self.assertRaises(LinearEffectHold):self.select_parent(0)
+        self.policy=copy.deepcopy(original)
+        self.policy['new_work']['grants'][1]['initial_state']['type']='started'
+        with self.assertRaisesRegex(LinearEffectHold,'new_work_initial_state'):self.select_parent(0)
+        self.policy=copy.deepcopy(original);self.select_parent(0)
+        for team in (dict(id=SECOND,states=dict(nodes=[self.initial_state])),
+                     dict(id=self.team,states=dict(nodes=[dict(self.initial_state,type='backlog')])),
+                     dict(id=self.team,states=dict(nodes=[]))):
+            self.state_team=team
+            with self.assertRaisesRegex(LinearEffectHold,'new_work_initial_state_native'):await self.step()
+        self.assertEqual(self.writes,[])
+
+    async def test_v2_web_duplicate_or_overlapping_grants_refuse(self):
+        import copy
+        self.web_grant();original=copy.deepcopy(self.policy)
+        self.policy['new_work']['grants'].append(copy.deepcopy(self.policy['new_work']['grants'][1]))
+        with self.assertRaisesRegex(LinearEffectHold,'new_work_grant_scope'):self.select_parent(0)
+        self.policy=copy.deepcopy(original)
+        self.policy['new_work']['grants'][0]['scope']=self.grant['scope']
+        with self.assertRaisesRegex(LinearEffectHold,'new_work_grant_scope'):self.select_parent(0)
+        self.assertEqual(self.calls,[])
+
+    async def test_v2_web_unknown_absence_and_wrong_created_state_never_recreate(self):
+        self.web_grant();self.select_parent(0);self.web_create_mode='unknown-no-effect'
+        self.assertEqual((await self.step())['status'],'unknown')
+        self.assertEqual((await self.step())['status'],'unknown');self.assertEqual(len(self.writes),1)
+        self.select_parent(1);self.web_create_mode='wrong-state'
+        with self.assertRaisesRegex(LinearEffectHold,'new_work_created_state'):await self.step()
+        with self.assertRaisesRegex(LinearEffectHold,'new_work_created_state'):await self.step()
+        self.assertEqual(len(self.writes),2)
+
+    async def test_v2_web_state_option_cannot_be_added_to_v1_or_plain_grant(self):
+        import copy
+        self.web_grant();original=copy.deepcopy(self.policy)
+        del self.policy['new_work']['grants'][1]['web_role']
+        with self.assertRaisesRegex(LinearEffectHold,'new_work_grant_shape'):self.select_parent(0)
+        self.policy=copy.deepcopy(original);self.policy['new_work']['version']=1
+        for grant in self.policy['new_work']['grants']:
+            del grant['parent_role'];grant['parent_id']=self.parents[0][0].id
+        with self.assertRaisesRegex(LinearEffectHold,'new_work_web_role'):self.select_parent(0)
+        self.assertEqual(self.calls,[])
 
 
 class NativeTextDigestTests(unittest.TestCase):

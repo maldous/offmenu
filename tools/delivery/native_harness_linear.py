@@ -120,11 +120,17 @@ def validate_new_work_policy(value):
             and type(value['version']) is int and value['version'] in (1, 2)
             and type(value['grants']) is list and 1 <= len(value['grants']) <= 32,
             'new_work_not_delegated')
-    identities = set()
+    identities = {}
     selector = 'parent_id' if value['version'] == 1 else 'parent_role'
     for grant in value['grants']:
+        extra = {'web_role', 'initial_state'} if type(grant) is dict and 'web_role' in grant else set()
         require(type(grant) is dict and set(grant) == {selector, 'project_id', 'team_id',
-                    'producer', 'scope', 'rights', 'acceptance'}, 'new_work_grant_shape')
+                    'producer', 'scope', 'rights', 'acceptance'} | extra, 'new_work_grant_shape')
+        if extra:
+            require(value['version'] == 2 and type(grant['web_role']) is str
+                    and re.fullmatch('[a-z][a-z0-9-]{0,63}', grant['web_role'])
+                    and type(grant['scope']) is list and len(grant['scope']) <= 6, 'new_work_web_role')
+            _work_initial_state(grant['initial_state'])
         for key in (('parent_id', 'project_id', 'team_id') if value['version'] == 1
                     else ('project_id', 'team_id')):
             uuid(grant[key])
@@ -137,9 +143,33 @@ def validate_new_work_policy(value):
         _work_paths([producer['source_path']]); _sha(producer['source_sha256'])
         require(grant['rights'] == 'source-only-synthetic', 'new_work_rights_or_acceptance')
         identity = fingerprint({k: grant[k] for k in (selector, 'project_id', 'team_id', 'producer')})
-        require(identity not in identities, 'new_work_grant_scope')
-        identities.add(identity)
+        for previous in identities.get(identity, []):
+            require(('web_role' in grant or 'web_role' in previous)
+                    and not set(grant['scope']) & set(previous['scope']), 'new_work_grant_scope')
+        identities.setdefault(identity, []).append(grant)
     return copy.deepcopy(value)
+
+
+def _work_initial_state(value):
+    require(type(value) is dict and set(value) == {'id', 'name', 'type'}
+            and value['name'] == 'Todo' and value['type'] == 'unstarted', 'new_work_initial_state')
+    uuid(value['id'])
+
+
+def _work_web_grant(policy, grant, proposal):
+    """Reusable grant consumes the same protected role as ordinary admission."""
+    import stokowski_web_intake as web
+    try:
+        web.validate_policy(policy.get('web_intake'))
+        role = policy['web_intake']['roles'][grant['web_role']]
+        selected = web.constrain_followup(policy['web_intake'], proposal['project_id'],
+            proposal['team_id'], proposal, proposal['producer'])
+    except (ValueError, KeyError, TypeError):
+        raise LinearEffectHold('new_work_web_role') from None
+    require(selected['role'] == grant['web_role']
+            and grant['scope'] == role['allowed_files'] and len(grant['scope']) <= 6
+            and all(grant[k] == role[k] for k in ('project_id', 'team_id', 'producer', 'rights', 'acceptance')),
+            'new_work_web_role')
 
 
 def _admitted_native_parent(current, binding, handoff):
@@ -224,13 +254,19 @@ def _new_work_action(current, binding, packet):
                     grant['parent_role'] == role and grant['project_id'] == binding.project_id)
         if selected and all(grant[k] == proposal[k] for k in ('project_id', 'team_id', 'producer')):
             matches.append(grant)
+    if len(matches) > 1:
+        matches = [grant for grant in matches if set(proposal['scope']) <= set(grant['scope'])]
     require(len(matches) == 1, 'new_work_grant_scope')
     grant = matches[0]
+    if 'web_role' in grant:
+        _work_web_grant(policy, grant, proposal)
     require(grant['rights'] == proposal['rights'] == 'source-only-synthetic'
             and set(proposal['scope']) <= set(grant['scope'])
             and set(grant['acceptance']) <= set(proposal['acceptance']), 'new_work_rights_or_acceptance')
     body = {'version': 1, 'kind': 'linear-ensure-issue', 'issue_id': binding.issue_id,
             'project_id': binding.project_id, 'proposal': proposal}
+    if 'web_role' in grant:
+        body['initial_state'] = grant['initial_state']
     return {**body, 'action_id': fingerprint(body)}
 
 
@@ -269,8 +305,9 @@ class NativeLinearAdapter:
             require(type(bound[key]) is str and re.fullmatch('[0-9a-f]{64}', bound[key]),
                     'linear_owner_binding')
         require(type(action) is dict and action.get('kind') in PAYLOADS, 'linear_action_kind')
+        extra = ({'initial_state'} if action['kind'] == 'linear-ensure-issue' and 'initial_state' in action else set())
         require(set(action) == {'version', 'kind', 'action_id', 'issue_id', 'project_id'}
-                | PAYLOADS[action['kind']] and type(action['version']) is int
+                | PAYLOADS[action['kind']] | extra and type(action['version']) is int
                 and action['version'] == 1, 'linear_action_fields')
         require(action['action_id'] == fingerprint({k: v for k, v in action.items() if k != 'action_id'})
                 == bound['operation_id'], 'linear_action_identity')
@@ -402,8 +439,10 @@ class NativeLinearAdapter:
                  'issue(id:$parentId) { id project{id} team{id} } '
                  'issues(filter:{project:{id:{eq:$projectId}},team:{id:{eq:$teamId}}}, '
                  'includeArchived:true,first:50,after:$after) { nodes { id identifier title description '
-                 'project{id} team{id} parent{id} } pageInfo{hasNextPage endCursor} } }')
-        cursor, cursors, matches, bodies = None, set(), [], []
+                 'project{id} team{id} parent{id} '
+                 + ('state{id name type} ' if 'initial_state' in action else '')
+                 + '} pageInfo{hasNextPage endCursor} } }')
+        cursor, cursors, matches, bodies, states = None, set(), [], [], []
         for _ in range(MAX_PAGES):
             data = await self.client._graphql(query, {'parentId': bound['issue_id'],
                 'projectId': proposal['project_id'], 'teamId': proposal['team_id'], 'after': cursor})
@@ -438,12 +477,22 @@ class NativeLinearAdapter:
                         'new_work_native_identity')
                 matches.append(node['id'])
                 bodies.append(native_text_digest(description))
+                if 'initial_state' in action:
+                    state = node.get('state')
+                    require(type(state) is dict and set(state) == {'id', 'name', 'type'}
+                            and type(state['name']) is str and 0 < len(state['name']) <= 128
+                            and state['type'] in ('triage','backlog','unstarted','started','completed','canceled'),
+                            'new_work_created_state')
+                    uuid(state['id']); states.append(state)
             info = connection.get('pageInfo')
             require(type(info) is dict and type(info.get('hasNextPage')) is bool, 'linear_pagination_shape')
             if not info['hasNextPage']:
                 require(len(matches) <= 1, 'new_work_ambiguous_existing_issue')
-                return {'native_ids': matches, 'connection_complete': True, 'blocker_state_type': None,
-                        'native_body_sha256': bodies[0] if bodies else None}
+                evidence = {'native_ids': matches, 'connection_complete': True, 'blocker_state_type': None,
+                            'native_body_sha256': bodies[0] if bodies else None}
+                if 'initial_state' in action:
+                    evidence['native_state'] = states[0] if states else None
+                return evidence
             cursor = info.get('endCursor')
             require(type(cursor) is str and 0 < len(cursor) <= 2048 and cursor not in cursors,
                     'linear_pagination_cursor')
@@ -485,6 +534,15 @@ class NativeLinearAdapter:
                     expected_body = native_text_digest(new_work_body(previous['action']['proposal']))
                 require(expected_body is None or evidence['native_body_sha256'] == expected_body,
                         'new_work_created_content')
+                if 'initial_state' in action:
+                    # Once proven, later human/worker state progress is observed
+                    # as-is. Missing initial proof is a hold, never permission to
+                    # recreate or update the issue to a preferred state.
+                    require(created.get('initial_state_verified') is True
+                            and created.get('initial_state') == action['initial_state']
+                            or evidence['native_state'] == action['initial_state'], 'new_work_created_state')
+                    evidence['initial_state_verified'] = True
+                    evidence['initial_state'] = action['initial_state']
             self._save(current, bound, action, 'verified', evidence)
             return self._result(bound, 'verified')
         if previous is not None:
@@ -496,6 +554,9 @@ class NativeLinearAdapter:
                     evidence['created_id'] = prior_evidence.get('created_id') or prior_ids[0]
                     evidence['native_body_sha256'] = (prior_evidence.get('native_body_sha256')
                         or native_text_digest(new_work_body(previous['action']['proposal'])))
+                if 'initial_state' in action and prior_evidence.get('initial_state_verified') is True:
+                    evidence['initial_state_verified'] = True
+                    evidence['initial_state'] = prior_evidence['initial_state']
             self._save(current, bound, action, status, evidence)
             return self._result(bound, status)
         return self._result(bound, 'ready')
@@ -515,6 +576,20 @@ class NativeLinearAdapter:
         if action['kind'] == 'linear-ensure-issue':
             native_body = new_work_body(action['proposal'])
             native_body_digest = native_text_digest(native_body)
+            if 'initial_state' in action:
+                expected = action['initial_state']
+                _work_initial_state(expected)
+                data = await self.client._graphql(
+                    'query NativeWorkInitialState($teamId: String!) { team(id:$teamId) { id states { nodes { id name type } } } }',
+                    {'teamId': action['proposal']['team_id']})
+                team = data.get('team') if type(data) is dict else None
+                require(type(team) is dict and team.get('id') == action['proposal']['team_id']
+                        and type(team.get('states')) is dict and type(team['states'].get('nodes')) is list
+                        and len(team['states']['nodes']) <= 128
+                        and [s for s in team['states']['nodes'] if type(s) is dict and s.get('id') == expected['id']] == [expected],
+                        'new_work_initial_state_native')
+                self._validate(current, binding, action)
+                require(self._record(current, bound, action) is None, 'linear_concurrent_intent')
         self._save(current, bound, action, 'pending')
         # A save failure prevents the call. Cancellation/process loss afterwards
         # retains pending intent, and all reentry is read-only reconciliation.
@@ -527,6 +602,8 @@ class NativeLinearAdapter:
             payload = {'teamId': proposal['team_id'], 'projectId': proposal['project_id'],
                        'parentId': proposal['parent_id'], 'title': proposal['title'],
                        'description': native_body}
+            if 'initial_state' in action:
+                payload['stateId'] = action['initial_state']['id']
         else:
             payload = {'issueId': bound['issue_id'], 'body': milestone_body(action)}
         field, input_type = (('issueCreate', 'IssueCreateInput!') if action['kind'] == 'linear-ensure-issue'

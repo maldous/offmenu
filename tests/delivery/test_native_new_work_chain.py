@@ -47,8 +47,35 @@ class NormalProducerChainTests(unittest.TestCase):
         self.assertEqual(facts['warrant_chars'],4096)
         print('combined-supported-size-facts '+json.dumps(facts,sort_keys=True))
 
+    def test_web_followup_is_todo_and_enters_real_role_qualification_admission(self):
+        facts=self.check_chain(web_followup=True);observed=facts['observed_child']
+        self.doCleanups()  # Restore the first protected namespace before opening another.
+        # Carry the actual native candidate object into the existing protected
+        # namespace fixture. Only HTTP/model/kernel custody are synthetic; its
+        # candidates, Git acquisition, Pool, qualification, catalog, admission
+        # and require_admission=True getter remain the original callers.
+        import test_stokowski_owner_policy_intake as intake
+        from stokowski.models import Issue
+        import stokowski_prepare as prepare
+        case=intake.OwnerPolicyIntakeTests('runTest');self.addCleanup(case.doCleanups)
+        constructor=Issue
+        def selected_issue(**kwargs):
+            return observed if kwargs.get('identifier')=='UIF-801' else constructor(**kwargs)
+        actual_getter=prepare.owner_policy_web_intake;admitted=[]
+        def getter(config,identifier,*args,**kwargs):
+            value=actual_getter(config,identifier,*args,**kwargs)
+            if identifier==observed.identifier and kwargs.get('require_admission'):
+                self.assertEqual(value['contract']['issue_id'],observed.id)
+                self.assertEqual(value['role_sha256'],facts['role_sha256'])
+                self.assertIsNotNone(value['admission']);admitted.append(value)
+            return value
+        with patch.object(intake,'Issue',side_effect=selected_issue), \
+             patch.object(prepare,'owner_policy_web_intake',side_effect=getter):
+            case.check_web_role_candidates_real_qualification_admission_and_next_child()
+        self.assertTrue(admitted)
+
     def check_chain(self, *, prompt_padding='', summary='Completed',
-                    warrant='A distinct reproducible synthetic source gap was observed.'):
+                    warrant='A distinct reproducible synthetic source gap was observed.',web_followup=False):
         f=self.f;old=f.current;seed=f.f;identifier=seed.issue.identifier
         old.root.chmod(0o700);old.runtime.chmod(0o700)
         original=seed.task_runtime;workspace=original/'workspaces'/identifier
@@ -80,6 +107,9 @@ class NormalProducerChainTests(unittest.TestCase):
         candidate=dict(title='Fix the demonstrated bounded source gap',behavior='Preserve valid retained history.',
             scope=['tools/delivery/stokowski_worker.py'],rights='source-only-synthetic',
             acceptance=['Independent focused validation and review.'],warrant=warrant)
+        if web_followup:
+            candidate.update(scope=['apps/web/src/role.js','tests/web/role.test.mjs'],
+                acceptance=['Exact synthetic role acceptance'])
         def complete(command,prompt,root,environment,out,*args):
             self.assertEqual(prompt,request['prompt'])
             target.write_text('bounded source correction\n')
@@ -97,6 +127,12 @@ class NormalProducerChainTests(unittest.TestCase):
         config=copy.deepcopy(old.config);state=copy.deepcopy(old.state)
         source=seed.fixture.source
         shutil.copyfile(Path(worker.__file__).parent/'stokowski_mcp.py',source/'tools/delivery/stokowski_mcp.py')
+        if web_followup:
+            import stokowski_web_intake as web
+            path=source/'tools/delivery/stokowski_web_intake.py'
+            shutil.copyfile(web.__file__,path)
+            config['source_sha256']['tools/delivery/stokowski_web_intake.py']=f.native.file_sha(path)
+            self.enterContext(patch.object(web,'__file__',str(path)))
         git(source,'add','.');git(source,'-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','Native journal fixture dependency')
         config['source_head']=git(source,'rev-parse','HEAD')
         config['source_sha256']['tools/delivery/stokowski_mcp.py']=f.native.file_sha(source/'tools/delivery/stokowski_mcp.py')
@@ -109,6 +145,7 @@ class NormalProducerChainTests(unittest.TestCase):
         # Grant is sealed before proposal/child selection and is separate from it.
         producer=dict(kind='agent',source_path='tools/delivery/stokowski_worker.py',source_sha256=config['source_sha256']['tools/delivery/stokowski_worker.py'])
         resources=manifest['tasks'][identifier]['resources'];team=fixtures.TEAM
+        if web_followup:team='00000000-0000-4000-8000-000000000902'
         policy=dict(schema='offmenu-owner-policy-intake/1',owner=config['owner'],source_head=config['source_head'],source_branch='feature/test-current',
             coordinator_runtime=str(old.runtime),expires_at=time.time()+300,resource_ceiling=resources,installation={},
             contracts={identifier:dict(issue_id=seed.issue.id,project_id=manifest['project_id'],purpose='Synthetic source evidence',scope=[output],input_paths=[],
@@ -116,6 +153,24 @@ class NormalProducerChainTests(unittest.TestCase):
             provider_requirements=dict(requested_model='gpt-6.1-sol',requested_effort='medium',route='codex-chatgpt',session_ceiling=1,max_age_seconds=300,checked_at_max_future_skew_seconds=5),
             new_work=dict(version=2,grants=[dict(parent_role='native-coding-v1',project_id=manifest['project_id'],team_id=team,producer=producer,
                 scope=candidate['scope'],rights=candidate['rights'],acceptance=candidate['acceptance'])]))
+        initial_state=dict(id='00000000-0000-4000-8000-000000000777',name='Todo',type='unstarted')
+        if web_followup:
+            import stokowski_prepare as prepare
+            role=dict(project_id=manifest['project_id'],team_id=team,producer=producer,
+                allowed_files=candidate['scope'],test_paths=['tests/web/role.test.mjs'],tap_tests=1,
+                resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912),
+                timeout_seconds=30,rights=candidate['rights'],acceptance=candidate['acceptance'])
+            policy['resource_ceiling']=role['resources']
+            policy['web_intake']=dict(version=1,roles={'synthetic-web':role})
+            policy['workclass']=dict(assignee_id=seed.issue.id,project_ids=[manifest['project_id']],
+                allowed_files=sorted(prepare.OWNER_CODE_FILES),max_files=4,resources=resources,
+                timeout_seconds=30,acceptance=prepare.OWNER_CODE_ACCEPTANCE,selection_label='synthetic-web')
+            policy['project_source']={}
+            web_grant=policy['new_work']['grants'][0]
+            legacy=copy.deepcopy(web_grant);legacy.update(scope=['tools/delivery/stokowski_worker.py'],
+                acceptance=['Independent focused validation and review.'])
+            web_grant.update(web_role='synthetic-web',initial_state=initial_state)
+            policy['new_work']['grants'].insert(0,legacy)
         path=f.protected/'owner-policy.json';write(path,policy)
         config['owner_intake_policy']=dict(path=str(path),sha256=f.native.file_sha(path))
         # Until full parent data exists keep the fixture's primary legacy selection.
@@ -162,6 +217,9 @@ class NormalProducerChainTests(unittest.TestCase):
             holder=patch.dict(sys.modules,{name:module});holder.start();self.addCleanup(holder.stop);module_spec.loader.exec_module(module)
         runtime=sys.modules['native_harness_runtime'];linear=sys.modules['native_harness_linear']
         packet=copy.deepcopy(seed.packet);handoff=packet['handoff']
+        if web_followup:
+            for record in packet['linear']['projects']+packet['linear']['outcomes']:
+                if record.get('project_id',record.get('id'))==manifest['project_id']:record['team_id']=team
         native_ref=dict(path=str(directory/'receipt.json'),sha256=f.native.file_sha(directory/'receipt.json'))
         validation_ref=dict(path=str(original/'validation-receipt.json'),sha256=f.native.file_sha(original/'validation-receipt.json'))
         handoff.update(origin=dict(kind='native-coding-v1',evidence=native_ref),evidence=[native_ref,validation_ref],
@@ -189,9 +247,11 @@ class NormalProducerChainTests(unittest.TestCase):
         nodes=[];writes=[];visible=False
         def transport(request):
             payload=json.loads(request.content)
-            if 'projectSlug' in payload['variables']:
-                eligible=[dict(node,state={'name':'Backlog'},labels={'nodes':[]},inverseRelations={'nodes':[]})
-                    for node in nodes if 'Backlog' in payload['variables']['states']]
+            if payload['query'].startswith('query NativeWorkInitialState'):
+                data=dict(team=dict(id=team,states=dict(nodes=[initial_state])))
+            elif 'projectSlug' in payload['variables']:
+                eligible=[dict(node,state=node.get('state',{'name':'Backlog'}),labels={'nodes':[]},inverseRelations={'nodes':[]})
+                    for node in nodes if node.get('state',{'name':'Backlog'})['name'] in payload['variables']['states']]
                 data=dict(issues=dict(nodes=eligible,pageInfo=dict(hasNextPage=False,endCursor=None)))
             elif payload['query'].startswith('mutation'):
                 saved=read(current.state_path);child=saved['tasks'][identifier]['native_new_work']
@@ -200,6 +260,9 @@ class NormalProducerChainTests(unittest.TestCase):
                 proposal=action['action']['proposal']
                 nodes.append(dict(id='a30e157c-49d6-4e25-b53c-4dfe2f1fafed',identifier='UIF-999',title=proposal['title'],
                     description=linear.new_work_body(proposal),project={'id':bound.project_id},team={'id':team},parent={'id':bound.issue_id}))
+                if web_followup:
+                    self.assertEqual(payload['variables']['input']['stateId'],initial_state['id'])
+                    nodes[-1]['state']=dict(initial_state)
                 # Effect happened but transport reply was lost. Reopen must
                 # observe this UUID without a replacement creation/selection.
                 raise httpx.ReadTimeout('offline lost reply',request=request)
@@ -227,6 +290,16 @@ class NormalProducerChainTests(unittest.TestCase):
         self.assertIsNone(current._native_harness_refill)
         reopened=f.native.CurrentWork(current.runtime)
         self.assertEqual(reopened.state['tasks'][identifier]['native_new_work'],child)
+        if web_followup:
+            observed=asyncio.run(NATIVE_CANDIDATE_READER(client,current.route['project_slug'],['Todo']))
+            self.assertEqual([issue.id for issue in observed],[nodes[0]['id']])
+            self.assertEqual(observed[0].state,'Todo')
+            self.assertTrue(operation['evidence']['initial_state_verified'])
+            self.assertEqual(len(writes),1)
+            # The child remains in its observed eligible state for admission.
+            asyncio.run(current.continue_native_harness(linear_client=client))
+            self.assertEqual(len(writes),1);self.assertEqual(nodes[0]['state']['type'],'unstarted')
+            return dict(observed_child=observed[0],role_sha256=runtime.fingerprint(role))
         self.assertEqual(asyncio.run(NATIVE_CANDIDATE_READER(client,current.route['project_slug'],['Todo'])),[])
         observed=asyncio.run(NATIVE_CANDIDATE_READER(client,current.route['project_slug'],['Backlog']))
         self.assertEqual([issue.id for issue in observed],[nodes[0]['id']])
