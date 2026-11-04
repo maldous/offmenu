@@ -27,6 +27,90 @@ ENRICHMENT_COMMAND = ('/bin/node', '--test', '--test-concurrency=1', '--test-rep
 PROFILES[ENRICHMENT_PROFILE] = list(ENRICHMENT_COMMAND)
 UNIT_PROFILE = 'delivery-unit-focused'
 PROFILES[UNIT_PROFILE] = []  # The fixed Python consumer below owns argv.
+JAVASCRIPT_PROFILE = 'delivery-javascript-focused'
+PROFILES[JAVASCRIPT_PROFILE] = []  # Only javascript_command constructs argv.
+
+
+def validate_javascript_profile(value):
+    fields = {'issue_id','project_id','source','scope','input_paths','test_paths','output_paths','tap_tests'}
+    if not isinstance(value,dict) or set(value) != fields:
+        raise OperationError('Invalid sealed JavaScript profile')
+    for key in ('issue_id','project_id'):
+        try:
+            valid = isinstance(value[key],str) and str(UUID(value[key])) == value[key]
+        except ValueError:
+            valid = False
+        if not valid:
+            raise OperationError('Invalid JavaScript identity')
+    source = value['source']
+    if (not isinstance(source,dict) or set(source) != {'repository','head','tree','branch'}
+        or source['repository'] != 'maldous/offmenu' or not valid_branch(source['branch'])
+        or any(not isinstance(source[k],str) or not re.fullmatch('[0-9a-f]{40}',source[k]) for k in ('head','tree'))):
+        raise OperationError('Invalid JavaScript source')
+    for key,limit,minimum in (('scope',4,1),('input_paths',6,0),('test_paths',4,1),('output_paths',4,1)):
+        paths = value[key]
+        if (not isinstance(paths,list) or not minimum <= len(paths) <= limit
+            or any(not isinstance(p,str) for p in paths) or paths != sorted(set(paths))):
+            raise OperationError('Invalid JavaScript paths')
+        for name in paths:
+            path = PurePosixPath(name)
+            if (str(path) != name or path.is_absolute() or '\\' in name
+                or any(p in ('','.','..') or p.startswith('.') for p in name.split('/'))
+                or path.parts[0] not in ('src','apps','tests') or path.suffix not in ('.js','.mjs')):
+                raise OperationError('Invalid JavaScript source path')
+    if (any(not re.fullmatch(r'tests/(?:web|edge|compat)/[A-Za-z0-9_-]+\.test\.(?:mjs|js)',p) for p in value['test_paths'])
+        or not set(value['output_paths']) <= set(value['scope'])
+        or not set(value['test_paths']) <= set(value['scope'] + value['input_paths'])
+        or len(set(value['scope'] + value['input_paths'])) > 6
+        or type(value['tap_tests']) is not int or not 1 <= value['tap_tests'] <= 10000):
+        raise OperationError('Invalid JavaScript test/output contract')
+    return value
+
+
+def javascript_profile(policy, identifier, contract, source, *, candidate_root=None):
+    """Read a protected association; issue prose never supplies this authority."""
+    associations = policy.get('javascript_validation')
+    if associations is None:
+        return None
+    if (not isinstance(associations,dict) or set(associations) != {'version','contracts'}
+        or type(associations['version']) is not int or associations['version'] != 1
+        or not isinstance(associations['contracts'],dict) or len(associations['contracts']) > 32):
+        raise OperationError('Invalid JavaScript associations')
+    for issue,value in associations['contracts'].items():
+        if not isinstance(issue,str) or not re.fullmatch(r'UIF-[1-9][0-9]*',issue):
+            raise OperationError('Invalid JavaScript issue')
+        validate_javascript_profile(value)
+    value = associations['contracts'].get(identifier)
+    if value is None:
+        return None
+    if (any(value[k] != contract[k] for k in ('issue_id','project_id','scope','input_paths'))
+        or value['source'] != {k:source[k] for k in ('repository','head','tree','branch')}
+        or contract.get('validation_targets',[]) != []):
+        raise OperationError('JavaScript association differs from admitted source/contract')
+    if candidate_root is not None:
+        import subprocess
+        root = Path(candidate_root)
+        def git(*args):
+            try:
+                return subprocess.check_output(['git','-c','core.hooksPath=/dev/null','-C',str(root),*args],
+                    env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','GIT_CONFIG_NOSYSTEM':'1','GIT_CONFIG_GLOBAL':'/dev/null'},
+                    stderr=subprocess.PIPE,timeout=10)
+            except (OSError,subprocess.SubprocessError) as error:
+                raise OperationError('JavaScript selected source unavailable') from error
+        if git('rev-parse',source['head']+'^{tree}').decode().strip() != source['tree']:
+            raise OperationError('JavaScript selected source tree differs')
+        for name in value['test_paths']:
+            path = root/name
+            if root != root.resolve() or path != path.resolve() or not path.is_file() or path.stat().st_size > 1048576:
+                raise OperationError('JavaScript test source unavailable')
+            if git('ls-tree',source['head'],'--',name).split()[:2] not in ([b'100644',b'blob'],[b'100755',b'blob']):
+                raise OperationError('JavaScript selected source test blob missing')
+    return json.loads(json.dumps(value))
+
+
+def javascript_command(profile):
+    validate_javascript_profile(profile)
+    return ('/bin/node','--test','--test-isolation=none','--test-concurrency=1','--test-reporter=tap',*profile['test_paths'])
 
 
 def unit_targets(targets, scope):
@@ -124,13 +208,24 @@ def validated(spec):
         return validated_v3(spec)
     if isinstance(spec, dict) and type(spec.get('version')) is int and spec['version'] == 2:
         return validated_v2(spec)
-    extra = {'branch','validation_targets','validation_scope','tree','native_receipt_sha256'} if isinstance(spec,dict) and spec.get('profile') == UNIT_PROFILE else {'branch'}
+    focused = isinstance(spec,dict) and spec.get('profile') in (UNIT_PROFILE,JAVASCRIPT_PROFILE)
+    extra = {'branch','validation_targets','validation_scope','tree','native_receipt_sha256'} if focused else {'branch'}
+    if isinstance(spec,dict) and spec.get('profile') == JAVASCRIPT_PROFILE:
+        extra = extra | {'javascript_profile'}
     if not isinstance(spec,dict) or set(spec) not in (fields,fields|extra) or type(spec['version']) is not int or spec['version'] != 1:
         raise OperationError('Invalid operation fields')
-    if spec.get('profile') == UNIT_PROFILE:
+    if focused:
         if not extra <= set(spec):
             raise OperationError('Missing focused validation selection')
-        unit_targets(spec['validation_targets'],spec['validation_scope'])
+        if spec['profile'] == JAVASCRIPT_PROFILE:
+            js = validate_javascript_profile(spec['javascript_profile'])
+            if (spec['issue_id'] != js['issue_id'] or spec['base'] != js['source']['head']
+                or spec['validation_targets'] != js['test_paths']
+                or spec['validation_scope'] != sorted(set(js['scope'] + js['input_paths']))
+                or set(spec['outputs']) != set(js['output_paths'])):
+                raise OperationError('JavaScript operation association mismatch')
+        else:
+            unit_targets(spec['validation_targets'],spec['validation_scope'])
         if (not re.fullmatch('[0-9a-f]{40}',spec['tree']) or not re.fullmatch('[0-9a-f]{64}',spec['native_receipt_sha256'])
             or spec['branch'] != 'bugfix/native-'+spec['issue'].lower()+'-'+spec['native_receipt_sha256'][:16]):
             raise OperationError('Invalid immutable native candidate identity')
@@ -638,6 +733,29 @@ with tempfile.TemporaryDirectory(prefix='offmenu-native-unit-',dir='/tmp') as di
  assert result.returncode==0, 'focused unit validation failed'
 """.replace('SPEC_JSON',repr(json.dumps(spec,sort_keys=True)),1)
 
+def javascript_validation_code(spec):
+    """Reuse private immutable unit transport, replacing only its fixed test consumer."""
+    validated(spec)
+    code = unit_validation_code(spec)
+    start = code.index("  for target in spec['validation_targets']:")
+    end = code.index('\n verify()\n try:', start)
+    checks = """  assert git(root,'rev-parse',spec['base']+'^{tree}').decode().strip()==spec['javascript_profile']['source']['tree'], 'JavaScript base tree'
+  for name in spec['validation_targets']:
+   path=root/name
+   assert path==path.resolve() and path.is_file() and path.stat().st_size<=1048576, 'JavaScript test source'
+   assert git(root,'ls-tree',spec['head'],'--',name).split()[:2] in ([b'100644',b'blob'],[b'100755',b'blob']), 'JavaScript test mode'
+"""
+    code = code[:start] + checks.rstrip('\n') + code[end:]
+    start = code.index("  env['PYTHONPATH']=")
+    end = code.index('\n finally:', start)
+    run = """  result=subprocess.run(NODE_COMMAND,cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=150)
+  matches=re.findall(r'^# (tests|suites|pass|fail|cancelled|skipped|todo) ([0-9]+)\\s*$',result.stdout,re.M)
+  expected=spec['javascript_profile']['tap_tests']
+  assert len(matches)==7 and {name:int(value) for name,value in matches}=={'tests':expected,'suites':0,'pass':expected,'fail':0,'cancelled':0,'skipped':0,'todo':0}, 'JavaScript TAP acceptance'
+""".replace('NODE_COMMAND',repr(javascript_command(spec['javascript_profile'])),1)
+    return code[:start] + run.rstrip('\n') + code[end:]
+
+
 def bridge_arguments(spec, action='run'):
     key = operation_key(spec)
     logical_id = 'offmenu-'+key[:48]
@@ -649,9 +767,10 @@ def bridge_arguments(spec, action='run'):
         return reviewed_arguments(spec)
     if spec['version'] == 2:
         return extraction_arguments(spec)
-    if spec['profile'] == UNIT_PROFILE:
+    if spec['profile'] in (UNIT_PROFILE,JAVASCRIPT_PROFILE):
         return dict(action='run',job_id=logical_id,
-            command='/offmenu/.venv-delivery/bin/python -c '+shlex.quote(unit_validation_code(spec)),
+            command='/offmenu/.venv-delivery/bin/python -c '+shlex.quote(
+                javascript_validation_code(spec) if spec['profile'] == JAVASCRIPT_PROFILE else unit_validation_code(spec)),
             mode='read',timeout_seconds=180,resources=dict(workers=1,overhead_processes=8,
                 cpu_millis=1000,memory_bytes=2147483648,io_slots=1,output_bytes=0,
                 read_roots=['/offmenu'],write_roots=[]))
@@ -942,7 +1061,7 @@ class Journal:
                     self.diagnose(key,state,'observed-unknown',error)
                 else:
                     self.save(key,state,'observed-'+state['status'])
-                    if (spec['version'] == 3 or spec['profile'] == UNIT_PROFILE) and state['status'] == 'succeeded':
+                    if (spec['version'] == 3 or spec['profile'] in (UNIT_PROFILE,JAVASCRIPT_PROFILE)) and state['status'] == 'succeeded':
                         try:
                             self.retain_reviewed_receipt(receipt)
                         except (OSError,OperationError) as error:

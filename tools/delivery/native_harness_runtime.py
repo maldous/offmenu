@@ -206,7 +206,7 @@ def native_journal_acceptance(current, issue, native_runtime, handoff, *, review
     require(ref['path'] == str(runtime/'validation-receipt.json'), 'native_journal_receipt_path')
     receipt=pinned_private(current,ref)
     outputs={v['path']:v['sha256'] for v in handoff['outputs']};source=handoff['source']
-    require(spec['version'] == 1 and spec['profile'] in ('enrichment-resilience-focused','delivery-unit-focused')
+    require(spec['version'] == 1 and spec['profile'] in ('enrichment-resilience-focused','delivery-unit-focused','delivery-javascript-focused')
         and handoff['issue_id'] == issue.id == spec['issue_id'] and handoff['project_id'] == manifest['project_id']
         and handoff['owner'] == spec['owner'] == current.config['owner']
         and all(source[k] == spec[k] for k in ('head','base','branch')) and outputs == spec['outputs']
