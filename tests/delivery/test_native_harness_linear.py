@@ -308,3 +308,253 @@ class NativeLinearTests(unittest.IsolatedAsyncioTestCase):
         self.nodes = [{'id': name, 'body': milestone_body(self.milestone)} for name in ('one', 'two')]
         self.assertEqual((await self.step(self.milestone))['status'], 'unknown')
         self.assertEqual(self.writes, [])
+
+
+class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
+    """Real LinearClient and CurrentWork.save; only the sealed policy is synthetic."""
+    async def asyncSetUp(self):
+        import copy
+        import hashlib
+        import native_harness_linear as linear
+        self.linear = linear
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.path = self.root / 'current-owner.json'
+        self.current = CurrentFixture(self.path)
+        fixture = planner_fixtures.LinearDeliveryTests()
+        fixture.setUp()
+        self.packet = dict(policy=fixture.policy, handoff=copy.deepcopy(fixture.handoff),
+                           candidate=None, linear=copy.deepcopy(fixture.request), release=None)
+        self.source_pins = {'tools/delivery/native_harness_linear.py': '8'*64}
+        producer = dict(kind='code-test', source_path='tools/delivery/native_harness_linear.py', source_sha256='8'*64)
+        self.signal = self.pin('signal.json', {'check': 'synthetic-case', 'failure': 'bounded reproducible signal'})
+        self.proposal = dict(schema='offmenu-new-work-proposal/1', parent_id=ISSUE, project_id=PROJECT,
+            team_id=planner_fixtures.TEAM, title='Handle the demonstrated bounded failure',
+            behavior='Preserve successful records when the bounded input is rejected.',
+            scope=['tools/delivery/native_harness_linear.py'], rights='source-only-synthetic',
+            acceptance=['Independent focused validation and source review.'],
+            source=self.packet['handoff']['source'], producer=producer, signal=self.signal,
+            warrant='A distinct reproducible defect is evidenced by the retained synthetic check.')
+        self.policy = {'new_work': {'version': 1, 'grants': [
+            {k: self.proposal[k] for k in ('parent_id', 'project_id', 'team_id', 'producer', 'scope', 'rights', 'acceptance')}]}}
+        policy = patch('native_harness_linear._source_policy', side_effect=lambda current: self.policy)
+        policy.start(); self.addCleanup(policy.stop)
+        self.nodes = []; self.writes = []; self.calls = []; self.mode = 'normal'
+        self.created_id = 'a30e157c-49d6-4e25-b53c-4dfe2f1fafed'
+        self.client = LinearClient(endpoint='https://linear.invalid/graphql', api_key='synthetic-test-only')
+        await self.client._client.aclose()
+        self.client._client = httpx.AsyncClient(transport=httpx.MockTransport(self.transport))
+        self.addAsyncCleanup(self.client.close)
+        self.rebind()
+
+    def pin(self, name, value):
+        import hashlib
+        path = self.root/name
+        raw = json.dumps(value, sort_keys=True).encode()
+        path.write_bytes(raw)
+        return {'path': str(path), 'sha256': hashlib.sha256(raw).hexdigest()}
+
+    def private_pin(self, reference):
+        import hashlib
+        path = Path(reference['path'])
+        if not path.is_relative_to(self.root) or path.is_symlink():
+            raise LinearEffectHold('fixture_private_pin')
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != reference['sha256']:
+            raise LinearEffectHold('fixture_private_pin')
+        return json.loads(raw)
+
+    def rebind(self):
+        from dataclasses import asdict
+        ref = self.pin('proposal-'+fingerprint(self.proposal)+'.json', self.proposal)
+        self.packet['handoff']['evidence'] = [self.signal, ref]
+        self.packet['linear']['new_work'] = ref
+        self.packet['linear']['changes'][0]['handoff'] = self.packet['handoff']
+        preliminary = Binding(ISSUE, PROJECT, 'root-owner', fingerprint(self.packet), '0'*64, 'linear', 'b'*64)
+        self.packet['handoff']['owner'] = 'root-owner'
+        self.current.config['source_sha256'] = self.source_pins
+        self.current._private_pin = self.private_pin
+        self.current.routes = [{'project_id': PROJECT}]
+        self.packet['handoff']['origin']['evidence'] = self.signal
+        actions = self.linear.plan_native_linear(self.current, preliminary, self.packet)['actions']
+        self.action = next(a for a in actions if a['kind'] == 'linear-ensure-issue')
+        self.bound = replace(preliminary, packet_sha256=fingerprint(self.packet), operation_id=self.action['action_id'])
+        packet_ref = self.pin('packet-'+fingerprint(self.packet)+'.json', self.packet)
+        self.selected = {'binding': asdict(self.bound), 'packet': packet_ref}
+        self.current._native_harness_selection = lambda identifier: self.selected
+        self.current._private_pin = self.private_pin
+        self.adapter = NativeLinearAdapter(self.client)
+
+    def reopen(self):
+        self.current = CurrentFixture(self.path)
+        self.current.config['source_sha256'] = self.source_pins
+        self.current.routes = [{'project_id': PROJECT}]
+        self.current._native_harness_selection = lambda identifier: self.selected
+        self.current._private_pin = self.private_pin
+        self.adapter = NativeLinearAdapter(self.client)
+
+    def node(self, identifier=None):
+        return dict(id=identifier or self.created_id, identifier='UIF-999', title=self.proposal['title'],
+                    description=self.linear.new_work_body(self.proposal), project={'id': PROJECT},
+                    team={'id': planner_fixtures.TEAM}, parent={'id': ISSUE})
+
+    def transport(self, request):
+        content = json.loads(request.content); self.calls.append(content)
+        query, variables = content['query'], content['variables']
+        if query.startswith('mutation'):
+            disk = json.loads(self.path.read_text())
+            assert disk[STORE][self.bound.operation_id]['status'] == 'pending'
+            assert 'issueCreate' in query
+            payload = variables['input']
+            assert set(payload) == {'teamId', 'projectId', 'parentId', 'title', 'description'}
+            assert payload['description'] == self.linear.new_work_body(self.proposal)
+            self.writes.append(content)
+            if self.mode == 'denied':
+                return httpx.Response(403, json={'errors': [{'message': 'synthetic denial'}]})
+            if self.mode == 'unknown-no-effect':
+                raise httpx.ReadTimeout('synthetic timeout', request=request)
+            self.nodes.append(self.node())
+            if self.mode == 'cancel-after-effect':
+                raise asyncio.CancelledError()
+            if self.mode == 'lost-reply':
+                raise httpx.ReadTimeout('synthetic lost reply', request=request)
+            return httpx.Response(200, json={'data': {'issueCreate': {'success': True, 'issue': {'id': self.created_id}}}})
+        if 'projectSlug' in variables:
+            # The real provider candidate reader observes only eligible native
+            # state later; the creation adapter never dispatches this issue.
+            nodes = [{**node, 'state': {'name': 'Backlog'}, 'labels': {'nodes': []},
+                      'inverseRelations': {'nodes': []}} for node in self.nodes
+                     if 'Backlog' in variables['states']]
+            return httpx.Response(200, json={'data': {'issues': {'nodes': nodes,
+                'pageInfo': {'hasNextPage': False, 'endCursor': None}}}})
+        assert 'NativeWorkRead' in query and 'includeArchived:true' in query
+        if self.mode == 'read-error':
+            return httpx.Response(200, json={'errors': [{'message': 'synthetic unavailable'}]})
+        if self.mode == 'stop-after-read':
+            self.current.stopping = True
+        after = variables['after']
+        nodes = [] if self.mode == 'paged' and after is None else self.nodes
+        info = {'hasNextPage': self.mode == 'paged' and after is None, 'endCursor': 'page-two'}
+        return httpx.Response(200, json={'data': {
+            'issue': {'id': ISSUE, 'project': {'id': PROJECT}, 'team': {'id': planner_fixtures.TEAM}},
+            'issues': {'nodes': nodes, 'pageInfo': info}}})
+
+    async def step(self):
+        return await self.adapter.step(self.current, self.bound, self.action)
+
+    async def test_first_creation_is_durable_and_only_native_readback_verifies(self):
+        result = await self.step()
+        self.assertEqual(result['status'], 'verified')
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.current.state[STORE][self.bound.operation_id]['evidence']['native_ids'], [self.created_id])
+        self.reopen(); self.assertEqual((await self.step())['status'], 'verified')
+        self.assertEqual(len(self.writes), 1)
+        # Creation starts no coding and adds no local catalog entry or queue.
+        self.assertEqual(self.current.entries, {'UIF-123': {'issue_id': ISSUE}})
+        self.assertNotIn('intake', self.current.state)
+
+    async def test_semantic_native_duplicate_on_later_page_is_reused(self):
+        self.nodes = [self.node()]; self.mode = 'paged'
+        self.assertEqual((await self.step())['status'], 'verified')
+        self.assertEqual(self.writes, [])
+        self.assertEqual(len(self.calls), 2)
+
+    async def test_later_ordinary_native_poll_still_applies_state_selection(self):
+        self.assertEqual((await self.step())['status'], 'verified')
+        self.assertEqual(await self.client.fetch_candidate_issues('synthetic-project', ['Todo']), [])
+        candidates = await self.client.fetch_candidate_issues('synthetic-project', ['Backlog'])
+        self.assertEqual([issue.id for issue in candidates], [self.created_id])
+        self.assertEqual(self.current.entries, {'UIF-123': {'issue_id': ISSUE}})
+        self.assertEqual(len(self.writes), 1)
+
+    async def test_lost_reply_is_resolved_by_original_native_identity(self):
+        self.mode = 'lost-reply'
+        self.assertEqual((await self.step())['status'], 'verified')
+        self.reopen(); self.mode = 'normal'
+        self.assertEqual((await self.step())['status'], 'verified')
+        self.assertEqual(len(self.writes), 1)
+
+    async def test_verified_identity_and_full_content_cannot_silently_rebind(self):
+        self.assertEqual((await self.step())['status'], 'verified')
+        old = self.nodes[0]
+        self.nodes = [{**old, 'id': '34ef9e1d-f5e8-42e8-abd7-e6459d4c668c'}]
+        with self.assertRaisesRegex(LinearEffectHold, 'created_identity'):
+            await self.step()
+        content = json.loads(old['description'].split('\n\n', 1)[1])
+        content['provenance']['warrant'] = 'Changed provenance after verification.'
+        self.nodes = [{**old, 'description': old['description'].split('\n\n', 1)[0] + '\n\n' + json.dumps(content)}]
+        with self.assertRaisesRegex(LinearEffectHold, 'created_content'):
+            await self.step()
+        self.assertEqual(len(self.writes), 1)
+
+    async def test_lost_reply_and_cancelled_effect_reconcile_without_second_create(self):
+        self.mode = 'cancel-after-effect'
+        with self.assertRaises(asyncio.CancelledError):
+            await self.step()
+        self.assertEqual(json.loads(self.path.read_text())[STORE][self.bound.operation_id]['status'], 'pending')
+        self.reopen(); self.mode = 'normal'
+        self.assertEqual((await self.step())['status'], 'verified')
+        self.assertEqual(len(self.writes), 1)
+
+    async def test_unknown_no_effect_and_changed_signal_never_replays(self):
+        self.mode = 'unknown-no-effect'
+        self.assertEqual((await self.step())['status'], 'unknown')
+        self.reopen(); self.mode = 'normal'
+        self.assertEqual((await self.step())['status'], 'unknown')
+        # A new producer observation cannot bypass the same semantic hold.
+        self.proposal['warrant'] += ' Newly observed evidence; original effect still unknown.'
+        self.rebind()
+        self.assertEqual((await self.step())['status'], 'unknown')
+        self.assertEqual(len(self.writes), 1)
+        self.nodes = [self.node()]
+        self.assertEqual((await self.step())['status'], 'verified')
+        self.assertEqual(len(self.writes), 1)
+
+    async def test_denial_and_removed_verified_issue_do_not_create_again(self):
+        self.mode = 'denied'
+        self.assertEqual((await self.step())['status'], 'denied')
+        self.reopen(); self.mode = 'normal'
+        self.assertEqual((await self.step())['status'], 'denied')
+        self.nodes = [self.node()]
+        self.assertEqual((await self.step())['status'], 'verified')
+        self.nodes.clear(); self.reopen()
+        self.assertEqual((await self.step())['status'], 'unknown')
+        self.assertEqual(len(self.writes), 1)
+
+    async def test_ambiguous_title_and_conflicting_or_duplicate_marker_hold(self):
+        for nodes in ([{**self.node(), 'description': 'An existing outcome requiring owner reconciliation.'}],
+                      [{**self.node(), 'title': 'Changed content'}],
+                      [self.node(), self.node('34ef9e1d-f5e8-42e8-abd7-e6459d4c668c')]):
+            with self.subTest(nodes=nodes):
+                self.nodes = nodes
+                with self.assertRaises(LinearEffectHold):
+                    await self.step()
+        self.assertEqual(self.writes, [])
+
+    async def test_rights_source_scope_and_acceptance_cannot_self_authorize(self):
+        for key, value in (('rights', 'production'), ('scope', ['apps/web/src/index.js']),
+                           ('acceptance', ['Agent says accepted.'])):
+            original = self.proposal[key]; self.proposal[key] = value
+            with self.subTest(key=key), self.assertRaises(LinearEffectHold):
+                self.rebind()
+            self.proposal[key] = original
+        self.assertEqual(self.calls, [])
+
+    async def test_signal_and_selected_packet_hashes_are_rechecked_before_transport(self):
+        Path(self.signal['path']).write_text('{}')
+        with self.assertRaises(LinearEffectHold):
+            await self.step()
+        self.assertEqual(self.calls, [])
+
+    async def test_read_failure_stop_or_fsync_failure_never_creates(self):
+        self.mode = 'read-error'
+        self.assertEqual((await self.step())['status'], 'unknown')
+        self.mode = 'stop-after-read'
+        with self.assertRaises(LinearEffectHold):
+            await self.step()
+        self.current.stopping = False; self.mode = 'normal'
+        with patch.object(self.current, 'save', side_effect=OSError('synthetic fsync failure')):
+            with self.assertRaises(OSError):
+                await self.step()
+        self.assertEqual(self.writes, [])

@@ -2,8 +2,8 @@
 
 The admitted caller supplies a sealed OwnerBinding and an existing LinearClient.
 No credentials, queue, transport retries or apply CLI. Legacy metadata methods
-never change workflow state; the opt-in source-only tail below requires its
-own sealed class authority and original acceptance proofs.
+never change workflow state. Opt-in warranted issue creation and the source-only
+tail require their own sealed class authority and original acceptance proofs.
 """
 from dataclasses import asdict, is_dataclass
 import copy
@@ -25,7 +25,8 @@ BINDING_FIELDS = {'issue_id', 'project_id', 'owner', 'packet_sha256',
                   'operation_id', 'phase', 'unit_sha256'}
 PAYLOADS = {'linear-link-pr': {'url'},
             'linear-ensure-dependency': {'blocked_by_id'},
-            'linear-record-source-milestone': {'milestone_id', 'milestone'}}
+            'linear-record-source-milestone': {'milestone_id', 'milestone'},
+            'linear-ensure-issue': {'proposal'}}
 CONNECTIONS = {
     'linear-link-pr': ('attachments', 'id url'),
     'linear-ensure-dependency': ('inverseRelations',
@@ -60,6 +61,136 @@ def milestone_body(action):
             'native-source-milestone:' + action['milestone_id'] + '\n\n'
             + json.dumps(action['milestone'], sort_keys=True, separators=(',', ':'),
                          ensure_ascii=True, allow_nan=False))
+
+
+def _work_semantics(proposal):
+    # Repeated producer signals for the same outcome reuse the native issue.
+    # Original provenance stays in that issue; every signal keeps its own action.
+    return {key: proposal[key] for key in ('parent_id', 'project_id', 'team_id',
+            'title', 'behavior', 'scope', 'rights', 'acceptance')}
+
+
+def new_work_body(proposal):
+    semantic = _work_semantics(proposal)
+    return ('offmenu-new-work:' + fingerprint(semantic) + '\n\n' +
+            json.dumps({'semantic': semantic, 'provenance': {
+                key: proposal[key] for key in ('source', 'producer', 'signal', 'warrant')}},
+                sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False))
+
+
+def _work_paths(value):
+    from pathlib import PurePosixPath
+    require(type(value) is list and 1 <= len(value) <= 16
+            and all(type(v) is str and 0 < len(v) <= 256 for v in value)
+            and value == sorted(set(value)), 'new_work_scope')
+    require(all(str(PurePosixPath(v)) == v and v != '.' and not v.startswith(('/', '.git/'))
+                and v != '.git' and '..' not in PurePosixPath(v).parts
+                and not any(c in v for c in ('\\', '*', '?'))
+                and not any(ord(c) < 32 for c in v) for v in value), 'new_work_scope')
+
+
+def _work_acceptance(value):
+    require(type(value) is list and 1 <= len(value) <= 8
+            and all(type(v) is str and 0 < len(v.strip()) <= 1024 for v in value)
+            and len(set(value)) == len(value), 'new_work_acceptance')
+
+
+def validate_new_work_policy(value):
+    """Pure optional owner-policy field validator; grants never come from a packet."""
+    require(type(value) is dict and set(value) == {'version', 'grants'}
+            and type(value['version']) is int and value['version'] == 1
+            and type(value['grants']) is list and 1 <= len(value['grants']) <= 32,
+            'new_work_not_delegated')
+    identities = set()
+    for grant in value['grants']:
+        require(type(grant) is dict and set(grant) == {'parent_id', 'project_id', 'team_id',
+                    'producer', 'scope', 'rights', 'acceptance'}, 'new_work_grant_shape')
+        for key in ('parent_id', 'project_id', 'team_id'):
+            uuid(grant[key])
+        _work_paths(grant['scope']); _work_acceptance(grant['acceptance'])
+        producer = grant['producer']
+        require(type(producer) is dict and set(producer) == {'kind', 'source_path', 'source_sha256'}
+                and producer['kind'] in ('agent', 'code-test', 'windmill', 'service'), 'new_work_producer')
+        _work_paths([producer['source_path']]); _sha(producer['source_sha256'])
+        require(grant['rights'] == 'source-only-synthetic', 'new_work_rights_or_acceptance')
+        identity = fingerprint({k: grant[k] for k in ('parent_id', 'project_id', 'team_id', 'producer')})
+        require(identity not in identities, 'new_work_grant_scope')
+        identities.add(identity)
+    return copy.deepcopy(value)
+
+
+def _new_work_action(current, binding, packet):
+    """One producer evidence ref in the existing packet, never a private inbox.
+
+    The caller retains the existing owner/graph lock and handoff acceptance.
+    The Root-sealed reusable grant is separate from untrusted producer content.
+    """
+    reference = packet['linear'].get('new_work')
+    if reference is None:
+        return None
+    policy = _source_policy(current)
+    delegation = validate_new_work_policy(policy.get('new_work'))
+    handoff = packet['handoff']
+    require(handoff['issue_id'] == binding.issue_id
+            and handoff['project_id'] == binding.project_id and handoff['owner'] == binding.owner,
+            'new_work_parent_binding')
+    require(type(reference) is dict and set(reference) == {'path', 'sha256'}
+            and reference in handoff['evidence'], 'new_work_proposal_evidence')
+    proposal = current._private_pin(reference)
+    require(type(proposal) is dict and set(proposal) == {
+        'schema', 'parent_id', 'project_id', 'team_id', 'title', 'behavior', 'scope',
+        'rights', 'acceptance', 'source', 'producer', 'signal', 'warrant'}
+        and proposal['schema'] == 'offmenu-new-work-proposal/1', 'new_work_proposal_shape')
+    fingerprint(proposal)
+    for key in ('parent_id', 'project_id', 'team_id'):
+        uuid(proposal[key])
+    require(proposal['project_id'] in {route['project_id'] for route in current.routes},
+            'new_work_project_not_admitted')
+    require(proposal['parent_id'] == binding.issue_id and proposal['source'] == handoff['source'],
+            'new_work_producer_source')
+    for key, limit in (('title', 255), ('behavior', 4096), ('warrant', 4096)):
+        require(type(proposal[key]) is str and 0 < len(proposal[key].strip()) <= limit,
+                'new_work_text_bounds')
+    _work_paths(proposal['scope']); _work_acceptance(proposal['acceptance'])
+    signal = proposal['signal']
+    require(type(signal) is dict and set(signal) == {'path', 'sha256'}
+            and signal != reference and signal == handoff['origin']['evidence']
+            and signal in handoff['evidence'], 'new_work_signal_evidence')
+    current._private_pin(signal)  # Actual retained signal bytes, not a claimed hash.
+    producer = proposal['producer']
+    require(type(producer) is dict and set(producer) == {'kind', 'source_path', 'source_sha256'}
+            and producer['kind'] in ('agent', 'code-test', 'windmill', 'service'), 'new_work_producer')
+    require(type(producer['source_path']) is str
+            and current.config['source_sha256'].get(producer['source_path']) == producer['source_sha256'],
+            'new_work_producer_pin')
+    _sha(producer['source_sha256'])
+    matches = []
+    for grant in delegation['grants']:
+        if all(grant[k] == proposal[k] for k in ('parent_id', 'project_id', 'team_id', 'producer')):
+            matches.append(grant)
+    require(len(matches) == 1, 'new_work_grant_scope')
+    grant = matches[0]
+    require(grant['rights'] == proposal['rights'] == 'source-only-synthetic'
+            and set(proposal['scope']) <= set(grant['scope'])
+            and set(grant['acceptance']) <= set(proposal['acceptance']), 'new_work_rights_or_acceptance')
+    body = {'version': 1, 'kind': 'linear-ensure-issue', 'issue_id': binding.issue_id,
+            'project_id': binding.project_id, 'proposal': proposal}
+    return {**body, 'action_id': fingerprint(body)}
+
+
+def plan_native_linear(current, binding, packet):
+    """Existing planner plus one optional warranted-work action; no execution.
+
+    Both normal graph planning and its Linear adapter selection use this entry.
+    Old packets retain the original planner and exact action identities.
+    """
+    from linear_delivery import plan_delivery
+    request = {k: v for k, v in packet['linear'].items() if k != 'new_work'}
+    result = plan_delivery(request, packet['policy'])
+    action = _new_work_action(current, binding, packet)
+    if action is not None:
+        result['actions'].append(action)
+    return result
 
 
 class NativeLinearAdapter:
@@ -100,6 +231,14 @@ class NativeLinearAdapter:
         elif action['kind'] == 'linear-ensure-dependency':
             uuid(action['blocked_by_id'])
             require(action['blocked_by_id'] != bound['issue_id'], 'linear_dependency_self')
+        elif action['kind'] == 'linear-ensure-issue':
+            names = [name for name, entry in current.entries.items() if entry['issue_id'] == bound['issue_id']]
+            require(len(names) == 1, 'new_work_parent_scope')
+            selected = current._native_harness_selection(names[0])
+            require(selected['binding'] == bound, 'new_work_selected_binding')
+            packet = current._private_pin(selected['packet'])
+            require(fingerprint(packet) == bound['packet_sha256']
+                    and _new_work_action(current, binding, packet) == action, 'new_work_action_binding')
         else:
             milestone = action['milestone']
             require(type(milestone) is dict and action['milestone_id'] == fingerprint(milestone),
@@ -138,6 +277,8 @@ class NativeLinearAdapter:
         return {'operation_id': bound['operation_id'], 'status': status, 'child_tree_gone': True}
 
     async def _readback(self, bound, action):
+        if action['kind'] == 'linear-ensure-issue':
+            return await self._work_readback(bound, action)
         field, selection = CONNECTIONS[action['kind']]
         query = (f'query NativeMetadataRead($issueId: String!, $after: String) {{ '
                  f'issue(id: $issueId) {{ id project {{ id }} '
@@ -188,24 +329,107 @@ class NativeLinearAdapter:
             cursors.add(cursor)
         raise LinearEffectHold('linear_readback_page_limit')
 
+    async def _work_readback(self, bound, action):
+        """Include archived issues: disappearance never authorizes recreation."""
+        proposal = action['proposal']; semantic = _work_semantics(proposal)
+        marker = 'offmenu-new-work:' + fingerprint(semantic)
+        query = ('query NativeWorkRead($parentId: String!, $projectId: ID!, $teamId: ID!, $after: String) { '
+                 'issue(id:$parentId) { id project{id} team{id} } '
+                 'issues(filter:{project:{id:{eq:$projectId}},team:{id:{eq:$teamId}}}, '
+                 'includeArchived:true,first:50,after:$after) { nodes { id identifier title description '
+                 'project{id} team{id} parent{id} } pageInfo{hasNextPage endCursor} } }')
+        cursor, cursors, matches, bodies = None, set(), [], []
+        for _ in range(MAX_PAGES):
+            data = await self.client._graphql(query, {'parentId': bound['issue_id'],
+                'projectId': proposal['project_id'], 'teamId': proposal['team_id'], 'after': cursor})
+            parent = data.get('issue') if type(data) is dict else None
+            require(type(parent) is dict and parent.get('id') == bound['issue_id']
+                    and parent.get('project', {}).get('id') == bound['project_id']
+                    and parent.get('team', {}).get('id') == proposal['team_id'], 'new_work_native_parent')
+            connection = data.get('issues')
+            require(type(connection) is dict and type(connection.get('nodes')) is list
+                    and len(connection['nodes']) <= PAGE_SIZE, 'new_work_readback_shape')
+            for node in connection['nodes']:
+                require(type(node) is dict and type(node.get('title')) is str
+                        and (node.get('description') is None or type(node['description']) is str),
+                        'new_work_readback_shape')
+                description = node.get('description') or ''
+                require(len(description) <= 262144, 'new_work_readback_shape')
+                if marker not in description and node['title'] != proposal['title']:
+                    continue
+                require(description.startswith(marker + '\n\n'), 'new_work_ambiguous_existing_issue')
+                try:
+                    content = json.loads(description[len(marker)+2:])
+                except (ValueError, TypeError):
+                    raise LinearEffectHold('new_work_semantic_conflict') from None
+                require(type(content) is dict and set(content) == {'semantic', 'provenance'}
+                        and content['semantic'] == semantic and type(content['provenance']) is dict
+                        and node['title'] == proposal['title']
+                        and node.get('project', {}).get('id') == proposal['project_id']
+                        and node.get('team', {}).get('id') == proposal['team_id']
+                        and node.get('parent', {}).get('id') == bound['issue_id'], 'new_work_semantic_conflict')
+                uuid(node.get('id'))
+                require(type(node.get('identifier')) is str and 0 < len(node['identifier']) <= 128,
+                        'new_work_native_identity')
+                matches.append(node['id'])
+                bodies.append(fingerprint(description))
+            info = connection.get('pageInfo')
+            require(type(info) is dict and type(info.get('hasNextPage')) is bool, 'linear_pagination_shape')
+            if not info['hasNextPage']:
+                require(len(matches) <= 1, 'new_work_ambiguous_existing_issue')
+                return {'native_ids': matches, 'connection_complete': True, 'blocker_state_type': None,
+                        'native_body_sha256': bodies[0] if bodies else None}
+            cursor = info.get('endCursor')
+            require(type(cursor) is str and 0 < len(cursor) <= 2048 and cursor not in cursors,
+                    'linear_pagination_cursor')
+            cursors.add(cursor)
+        raise LinearEffectHold('linear_readback_page_limit')
+
     async def observe(self, current, binding, action):
         """Fresh native reads only; retained absent/unknown effects never get a write."""
         bound, action = self._validate(current, binding, action)
         previous = self._record(current, bound, action)
+        if action['kind'] == 'linear-ensure-issue':
+            # Changed source/evidence creates a new action identity, never a
+            # fresh chance to repeat an uncertain creation of the same outcome.
+            siblings = [record for record in current.state.get(STORE, {}).values()
+                        if record['action'].get('kind') == 'linear-ensure-issue'
+                        and _work_semantics(record['action']['proposal']) == _work_semantics(action['proposal'])]
+            if previous is None and siblings:
+                previous = siblings[0]
         try:
             evidence = await self._readback(bound, action)
-        except Exception:
+        except Exception as error:
+            if action['kind'] == 'linear-ensure-issue' and isinstance(error, LinearEffectHold):
+                raise  # Specific actionable owner hold, never absence permission.
             status = (previous['status'] if previous and previous['status'] in ('denied', 'failed')
                       else 'unknown')
             if previous is not None:
-                self._save(current, bound, action, status)
+                self._save(current, bound, action, status,
+                           previous.get('evidence') if action['kind'] == 'linear-ensure-issue' else None)
             return self._result(bound, status)
         self._validate(current, binding, action)
         if evidence['native_ids']:
+            created = (previous or {}).get('evidence') or {}
+            if action['kind'] == 'linear-ensure-issue':
+                expected_ids = created.get('native_ids') or ([created['created_id']] if 'created_id' in created else [])
+                require(not expected_ids or evidence['native_ids'] == expected_ids, 'new_work_created_identity')
+                expected_body = created.get('native_body_sha256')
+                if expected_body is None and 'created_id' in created:
+                    expected_body = fingerprint(new_work_body(previous['action']['proposal']))
+                require(expected_body is None or evidence['native_body_sha256'] == expected_body,
+                        'new_work_created_content')
             self._save(current, bound, action, 'verified', evidence)
             return self._result(bound, 'verified')
         if previous is not None:
             status = previous['status'] if previous['status'] in ('denied', 'failed') else 'unknown'
+            if action['kind'] == 'linear-ensure-issue':
+                prior_evidence = previous.get('evidence') or {}
+                prior_ids = prior_evidence.get('native_ids') or []
+                if prior_evidence.get('created_id') or prior_ids:
+                    evidence['created_id'] = prior_evidence.get('created_id') or prior_ids[0]
+                    evidence['native_body_sha256'] = (prior_evidence.get('native_body_sha256')
+                        or fingerprint(new_work_body(previous['action']['proposal'])))
             self._save(current, bound, action, status, evidence)
             return self._result(bound, status)
         return self._result(bound, 'ready')
@@ -226,10 +450,17 @@ class NativeLinearAdapter:
             payload = {'issueId': bound['issue_id'], 'url': action['url'], 'title': 'OffMenu source PR'}
         elif action['kind'] == 'linear-ensure-dependency':
             payload = {'issueId': action['blocked_by_id'], 'relatedIssueId': bound['issue_id'], 'type': 'blocks'}
+        elif action['kind'] == 'linear-ensure-issue':
+            proposal = action['proposal']
+            payload = {'teamId': proposal['team_id'], 'projectId': proposal['project_id'],
+                       'parentId': proposal['parent_id'], 'title': proposal['title'],
+                       'description': new_work_body(proposal)}
         else:
             payload = {'issueId': bound['issue_id'], 'body': milestone_body(action)}
-        field, input_type = MUTATIONS[action['kind']]
-        query = f'mutation NativeMetadataWrite($input: {input_type}) {{ {field}(input: $input) {{ success }} }}'
+        field, input_type = (('issueCreate', 'IssueCreateInput!') if action['kind'] == 'linear-ensure-issue'
+                             else MUTATIONS[action['kind']])
+        selection = 'success issue { id }' if action['kind'] == 'linear-ensure-issue' else 'success'
+        query = f'mutation NativeMetadataWrite($input: {input_type}) {{ {field}(input: $input) {{ {selection} }} }}'
         try:
             result = await self.client._graphql(query, {'input': payload})
             success = result.get(field, {}).get('success') if type(result) is dict else None
@@ -237,6 +468,10 @@ class NativeLinearAdapter:
                 self._save(current, bound, action, 'failed')
             elif success is not True:
                 self._save(current, bound, action, 'unknown')
+            elif action['kind'] == 'linear-ensure-issue':
+                created_id = result[field].get('issue', {}).get('id')
+                uuid(created_id)
+                self._save(current, bound, action, 'pending', {'created_id': created_id})
         except httpx.HTTPStatusError as error:
             status = 'denied' if error.response.status_code in (401, 403) else 'unknown'
             self._save(current, bound, action, status)
