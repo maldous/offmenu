@@ -5,11 +5,89 @@ containing `package.json` and `pyproject.toml`. Check its branch, commit and loc
 changes before building. The primary checkout, an accepted review checkout and
 a running preview can intentionally have different commits.
 
+## Fast agent orientation
+
+Read [AGENTS.md](../AGENTS.md), the [product North Star](../README.md), the
+[code map](README.md#code-and-workflow-map) and the assigned issue before choosing
+commands. The North Star describes the connected product being built. Use
+[delivery architecture](development/delivery-architecture.md) for system roles,
+the [native harness contract](development/native-platform-harness.md) for source
+boundaries and the [delivery runbook](../tools/delivery/README.md) for a selected
+operation. The editable architecture graph is a target design, not a live status
+dashboard. Inactive modules under `integrations/candidates/` are not mounted
+consumers merely because they are in the accepted source tree.
+
+Record the actual checkout before work with these read-only commands:
+
+```sh
+pwd
+git status --short --branch
+git rev-parse --show-toplevel HEAD 'HEAD^{tree}'
+git branch --show-current
+```
+
+Obtain the accepted `develop` commit from a fresh remote/consolidation readback
+provided by the integration owner. Compare that with your checkout and the
+installed controller's separately pinned source. A stale remote-tracking ref is
+not fresh evidence, and the primary checkout need not be at either current pin.
+Record dirty paths and dependencies; use an explicitly assigned worktree without
+changing another owner's checkout, service, source mount or private state.
+
+On Foo, an existing qualified Python environment may be available at
+`/home/user/src/offmenu/.venv-delivery/bin/python`. Check its actual availability
+and use the assigned checkout's `src` explicitly; an isolated worktree may not
+contain its own `.venv-delivery/`. This command shows the existing CLI surface
+without starting delivery or installing dependencies:
+
+```sh
+PYTHONPATH=src /home/user/src/offmenu/.venv-delivery/bin/python -B -m offmenu.delivery --help
+```
+
+The CLI's `status` reads retained task receipts; `inspect` additionally observes
+current output/identity evidence for an **existing assigned task file**. Neither
+is admission or a repair command. `prepare`, `run`, `reconcile` and `cancel` have
+effects and belong to a separately authorized operation. Do not initialize a new
+task, run the demo database CLI against retained data, or start a second polling
+process as an orientation check. Bootstrap/install instructions below are for
+authorized environment setup, not a mandatory first action in every chat.
+
+### Current delivery ownership and evidence
+
+Read the current [UIF-120 intent](https://linear.app/maldous/issue/UIF-120/deliver-the-native-platform-harness-with-developmain-release-delivery)
+and [UIF-130 acceptance](https://linear.app/maldous/issue/UIF-130/verify-coherent-migration-recovery-and-operational-handover).
+The existing engine and providers own ordinary discovery, admission, execution,
+validation, review, supported recovery and refill. Repeated useful delivery is
+the acceptance target; installation or a qualification batch alone is not proof.
+The Foo-local ceiling is 64 workers, with the durable ceiling of eight separate;
+these are maxima, not occupancy targets or authority to resume historical work.
+
+| Existing context | Responsibility and boundary |
+| --- | --- |
+| Root native chat `01a19399-d6b3-7a60-add3-f512f721988d` | Sole shared integration, installation/configuration and Linear writer for this harness; current assignment and accepted receipts qualify any action. |
+| Gateway native chat `01a130cd-91c1-73da-9978-889018a100dd` | Existing allocation/follow-through and domain-owner route; do not create duplicate workers or replace normal platform execution. |
+| Assigned worker/domain owner | Exact owned files, source/input rights, bounded output and independent reviewer; a historical worker number or issue assignee alone does not resume execution. |
+| Current operating entrypoint and [mapped ledger](#work-tracking-and-historical-operational-ledger) | Same retained obligation authority, source-bound results/dispositions and checkpoints. Use the actual host mapping; do not copy histories or initialize a replacement store. |
+
+These contexts are navigation, not proof of current activity or messaging
+permission. Reconcile current ownership before a shared-file change. Keep exact
+attempt, lease, operation, backend job, source/review/output and uncertain-effect
+identities in their existing private receipt custody. A missing local authority
+path is a concrete mapping dependency; return the scoped source packet through
+the authorized route rather than inventing a tracker or acceptance.
+
+Use read-only observations first and the smallest meaningful check for the
+change. Current issue evidence decides what is installed, active, functional or
+still unverified; do not turn volatile PIDs, counts or old source SHAs into this
+guide's enduring truth. Held corpus/private inputs, denied actions, provider or
+credential changes, release/product deployment and CIX execution retain their
+actual boundaries. Routine authorized source/metadata work needs no new blanket
+approval; missing operation rights cannot be inferred from tool availability.
+
 ## Workspace and data locations
 
 | Location | Purpose |
 | --- | --- |
-| `/home/user/src/offmenu` | Primary repository checkout; `main` is the stable branch. |
+| `/home/user/src/offmenu` | Shared primary repository checkout; inspect its actual branch and owner before use. `main` is the reviewed release branch, not an instruction to switch this checkout. |
 | `/home/user/src/offmenu-worktrees/` | Feature, integration and pinned review checkouts. Use the checkout selected for your change. |
 | `/home/user/src/offmenu-data/` | Retained sources, private databases, generated data and operational evidence, outside the product checkout. |
 | `/home/user/src/offmenu-data/runtime/` | Current control, custody, review and result artifacts. Historical Documents paths are not a new output destination. |
@@ -158,16 +236,22 @@ changing a variable in a file does not mount an adapter or qualify activation.
 
 ## Work tracking and historical operational ledger
 
-Current discovery, delivery and maintenance use the versioned repository standard
-and private LangGraph task receipts. Linear may record selected work and acceptance;
-it is optional for local deterministic execution. GitHub pull requests remain the
-code-review route. Neither assignment nor issue closure proves execution.
+Governed OffMenu/UIF delivery uses existing Linear outcomes for current intent,
+dependencies, acceptance and issue lifecycle, alongside the versioned repository
+standard and private source/operation/LangGraph receipts. GitHub pull requests
+remain the code-review route. The small local deterministic demo can run without
+Linear; that does not make Linear optional for the governed harness or create an
+autonomous delivery admission. Neither assignment nor issue closure proves
+execution, and source acceptance is distinct from runtime or product acceptance.
 
-The following ledger contract belongs to the retained historical operational
-lanes and their existing callers. It is preserved for their eventual authorized
-handoff; it does not gate this workstream, start a scheduler, or resume workers.
-Those existing callers retain their original pickup/result/review/activation/pause
-records. A source migration does not rewrite those historical obligations.
+The current session's OffMenu operating entrypoint governs source-bound result,
+disposition, checkpoint and handover recording in the existing ledger. The mapped
+store below retains the original obligations and pickup/result/review/activation/
+pause records; it does not replace Linear outcomes or source/operation acceptance.
+A source migration does not rewrite those obligations, start a scheduler or
+resume historical workers. If the mapping is unavailable, retain the exact scoped
+source packet for the current owner to map; do not initialize another ledger or
+block independent already-authorized source work on a full historical audit.
 
 The same authority is
 `/home/user/src/offmenu-data/runtime/control/interim-obligation-index.json` plus

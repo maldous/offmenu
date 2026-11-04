@@ -50,7 +50,7 @@ admission, implementation output, review/publication/outcome and refill evidence
 Installation, a manual repair sequence or qualification-only output cannot prove
 that complete loop. Deployment status and remaining proof stay in UIF-120/UIF-130.
 
-The target capacity is 64 Foo-local workers with eight durable workers separate.
+The Foo-local capacity ceiling is 64 workers, with eight durable workers separate.
 Actual useful concurrency depends on eligible work and resource/provider admission;
 there is no requirement to occupy every slot or manufacture tasks. The established
 develop/main model remains: develop advances while an exact release candidate is
@@ -70,11 +70,16 @@ main. Existing production, CIX, source/data and credential boundaries still appl
 | Sole publisher | Authorized deployment intent/result and canonical version/traffic readback; separate served hashes and functional acceptance evidence. | [Publication boundary](../../tools/delivery/README.md), [protocol handover](execution-protocols.md). Source integration, deployment, served content and functional acceptance are separate phases. |
 | Evidence custodian | Private facts, checkpoint/log custody and restricted source/data/configuration holds; publish only permitted references and sanitized hashes/status. | [Repository standard](../standards/repository.md). No raw datasets, credentials, private profiles or runtime receipts enter Git. |
 
-The integration gateway runs in the authenticated connector owner's durable
+The retained connector integration-gateway path runs in its authenticated owner's durable
 execution context. It is not an independently authenticated local publisher or
 an installed continuous supervisor. Loss of that owner pauses publication while
 retaining intent. LangChain Core supplies LangGraph integration dependencies;
 this does not install another manager. LangSmith/private telemetry remains disabled.
+The native harness has its own qualified controller/protected-publisher boundary;
+do not apply that legacy connector limitation as a claim that the current native
+controller is absent. Use [UIF-130's current acceptance evidence](https://linear.app/maldous/issue/UIF-130/verify-coherent-migration-recovery-and-operational-handover)
+and the [adoption runbook](native-harness-adoption.md) for its installed, active
+and functional status; keep the two publication paths and their receipts distinct.
 
 ## Recovery and current execution limits
 

@@ -1,5 +1,39 @@
 # OffMenu developer and agent entrypoint
 
+## Orient before acting
+
+1. Read the [product North Star](README.md) for the intended household loop;
+   its foundations and planned connections are not a claim of shipped behavior.
+2. Read the current session's OffMenu operating entrypoint at
+   `/home/user/Documents/Codex/2026-10-13/task-3/OFFMENU-OPERATING-ENTRYPOINT.md`.
+   Use its existing authority, native owner context and result/checkpoint contract.
+   Follow its current mobile action-first chat naming and handover rules.
+   The [maintainer guide](docs/maintainer.md#work-tracking-and-historical-operational-ledger)
+   identifies the existing Foo ledger mapping. Missing paths require a mapping
+   or exact source packet returned to the current owner, not another ledger.
+3. Read current [UIF-120 intent](https://linear.app/maldous/issue/UIF-120/deliver-the-native-platform-harness-with-developmain-release-delivery)
+   and [UIF-130 acceptance](https://linear.app/maldous/issue/UIF-130/verify-coherent-migration-recovery-and-operational-handover),
+   then the assigned issue and exact owner/path scope. Use fresh accepted-source
+   evidence; a local `origin/develop` ref, old receipt or assignment is insufficient.
+4. Follow [fast orientation](docs/maintainer.md#fast-agent-orientation) to record
+   actual workdir, branch, HEAD/tree, dirty paths and runtime. Keep accepted
+   product source, installed controller source and your checkout distinct.
+   Preserve other writers' work and loaded runtime paths; never reset or switch
+   a shared checkout to make the versions look alike.
+5. Use the [code map](docs/README.md#code-and-workflow-map),
+   [delivery architecture](docs/development/delivery-architecture.md) and the
+   smallest relevant runbook/skill. The local
+   [UI skill](.agents/skills/offmenu-impeccable/SKILL.md) applies to authorized
+   frontend work, not backend operations or data admission. Architecture diagrams
+   describe a target; the current source and accepted receipts establish behavior.
+
+Ordinary eligible work belongs to the existing engine, providers and domain
+owners. Root/Gateway retain accountability and concrete exception handling;
+do not replace the platform with chat dispatch, a new controller or invented work.
+A discovery recommendation or missing-input qualification is not coding admission.
+Route useful JavaScript, metadata, review and hosting work through its actual
+owner/contract; absence of a generic Python defect does not make that work absent.
+
 Read `docs/standards/repository.md`, `repository-standard.json` and the relevant
 ADR before changing structure. Read `tools/delivery/README.md` for the repeatable
 workflow. Discover the actual source/manifests before proposing new rules.
@@ -49,7 +83,9 @@ and accepted output hashes -> publish reviewed source -> verify remote content.
 Record base/head, exact paths, checks, remaining failures and next step. A push
 is not application acceptance. Changes to standards require version and ADR.
 
-Bootstrap first; run `.venv-delivery/bin/python -m offmenu.delivery discover`,
+Use the already qualified environment when available; dependency installation
+is setup work, not a prerequisite to reading the repository. For the applicable
+source/layout checks, run `.venv-delivery/bin/python -m offmenu.delivery discover`,
 `.venv-delivery/bin/python -m offmenu.delivery check` and
 `.venv-delivery/bin/python scripts/check_final_layout.py`.
 Use the pinned delivery environment for the graph and its tests. Runtime test
