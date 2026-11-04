@@ -4443,5 +4443,256 @@ class ProtectedCatalogTransitionTests(unittest.TestCase):
             adapter.protected_catalog_bytes(self.config,self.seed_bytes)
 
 
+class ProjectAssessmentConsumerTests(unittest.TestCase):
+    """Actual B/C selectors, candidate/readiness/boundary/child/Pool/recovery.
+
+    Set OFFMENU_CQ_SOURCE_PAIR to the separately owned B checkout. Root custody,
+    tracker, model supervision and host availability are explicit offline seams.
+    """
+    def setUp(self):
+        pair=os.environ.get('OFFMENU_CQ_SOURCE_PAIR')
+        if not pair:self.skipTest('Requires explicit independently owned CQ source/prepare pair')
+        self.pair=Path(pair).resolve();real_output=subprocess.check_output
+        self.fixture=CurrentDispatchTests('runTest');self.fixture.setUp();self.addCleanup(self.fixture.doCleanups)
+        self.current=self.fixture.current;self.current.root.chmod(0o700)
+        self.source=self.fixture.source;original_git=self.fixture.git.side_effect
+        def git(argv,**kwargs):
+            if argv[0]=='git':
+                if str(self.source) not in argv and '-C' in argv:return real_output(argv,**kwargs)
+                if argv[:4]==['git','-c','safe.directory='+str(self.source),'-C']:argv=['git',*argv[3:]]
+            return original_git(argv,**kwargs)
+        self.fixture.git.side_effect=git
+        modules={}
+        for name in ('stokowski_source','stokowski_prepare'):
+            spec=importlib.util.spec_from_file_location(name,self.pair/'tools/delivery'/(name+'.py'))
+            module=importlib.util.module_from_spec(spec);self.enterContext(patch.dict(sys.modules,{name:module}))
+            spec.loader.exec_module(module);modules[name]=module
+        self.prepare=modules['stokowski_prepare'];self.task_source=modules['stokowski_source']
+        # Explicit C module identities; B's test helper prepends its own tools
+        # path, which must not silently select B's older stage/operation files.
+        for name in ('stokowski_operations','stokowski_stage'):
+            path=Path(__file__).resolve().parents[2]/'tools/delivery'/(name+'.py')
+            spec=importlib.util.spec_from_file_location(name,path);module=importlib.util.module_from_spec(spec)
+            self.enterContext(patch.dict(sys.modules,{name:module}));spec.loader.exec_module(module)
+        spec=importlib.util.spec_from_file_location('cq_assessment_pair_fixture',self.pair/'tests/delivery/test_stokowski_project_source.py')
+        helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
+        import native_harness_contract,stokowski_stage,stokowski_operations,symphony_launch,coding_child_launch
+        for module in (*modules.values(),native_harness_contract,stokowski_stage,stokowski_operations,symphony_launch,coding_child_launch):
+            path=self.source/'tools/delivery'/Path(module.__file__).name;shutil.copyfile(module.__file__,path)
+            self.current.config['source_sha256']['tools/delivery/'+path.name]=adapter.file_sha(path)
+            self.enterContext(patch.object(module,'__file__',str(path)))
+        _,self.policy,self.grant,self.git=helper.assessment_fixture(self.fixture.temp)
+        self.project=self.grant['project_id'];self.context_binding=self.policy['project_contexts'][self.project]['binding']
+        self.grant['owner']=self.current.config['owner']
+        path=Path(self.context_binding['authority']['path']);self.fixture.write(path,self.grant)
+        self.context_binding['authority']['sha256']=adapter.file_sha(path)
+        resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912)
+        self.policy.update(schema='offmenu-owner-policy-intake/1',owner=self.current.config['owner'],
+            source_head=self.current.config['source_head'],source_branch='feature/test-current',coordinator_runtime=str(self.current.runtime),
+            expires_at=time.time()+300,resource_ceiling=resources,installation={},contracts={},
+            provider_requirements=dict(requested_model=adapter.MODEL,requested_effort='medium',route='codex-chatgpt',
+                session_ceiling=8,max_age_seconds=300,checked_at_max_future_skew_seconds=5),
+            workclass=dict(project_ids=[self.project],resources=resources,timeout_seconds=60,
+                discovery=dict(states=['Todo'],assignee_ids=[],allow_unassigned=True)))
+        policy_path=self.fixture.temp/'owner-cq-policy.json';self.fixture.write(policy_path,self.policy)
+        self.current.config.update(owner_intake_policy=dict(path=str(policy_path),sha256=adapter.file_sha(policy_path)),
+            project_route=self.prepare.project_route(self.project,project_binding=self.context_binding))
+        self.fixture.write(self.current.config_path,self.current.config);self.current.config_sha=adapter.file_sha(self.current.config_path)
+        self.current.state['config_sha256']=self.current.config_sha;self.current.save()
+        self.current.owner_custody={'synthetic':'Root protected namespace'}
+        protected=self.fixture.temp/'cq-sealed';protected.mkdir()
+        (protected/'catalog.json').write_bytes(self.current.catalog.read_bytes())
+        self.fixture.write(protected/'binding.json',dict(runtime=str(self.current.runtime)))
+        self.enterContext(patch.object(adapter,'PROTECTED_OWNER',protected))
+        self.enterContext(patch.object(adapter,'current_config',side_effect=lambda runtime:(self.current.config,self.current.config_path,self.current.owner_custody)))
+        self.enterContext(patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()))
+        # The installed confinement policy/namespace are explicit kernel seams;
+        # source_allowed still checks its real read-only path pattern.
+        self.enterContext(patch.object(coding_child_launch,'RUNTIME',self.current.root))
+        self.enterContext(patch.object(coding_child_launch,'installed_policy',return_value={'synthetic':'qualified existing route'}))
+        self.enterContext(patch.object(coding_child_launch,'owned_path',side_effect=lambda value:value))
+        self.host=dict(cpu_millis=64000,available_memory_bytes=128*1024**3,available_disk_bytes=1024**4)
+        self.enterContext(patch('symphony_capacity.host_snapshot',return_value=self.host))
+        self.current._qualification_provider_proof=dict(route='codex-chatgpt',available=True,requested_model=adapter.MODEL,
+            checked_at=time.time(),session_ceiling=8)
+        from stokowski.models import Issue
+        self.issue=Issue(id=self.grant['issue']['id'],identifier=self.grant['issue']['identifier'],title='Read-only Sonar assessment',state='Todo')
+        remote=dict(id=self.issue.id,identifier=self.issue.identifier,title=self.issue.title,description='Untrusted readonly assessment request',
+            project=dict(id=self.project),assignee=None,delegate=None,labels=dict(nodes=[]),state=dict(name='Todo'),
+            team=dict(id=self.context_binding['team_id']),inverseRelations=dict(nodes=[]))
+        self.client=SimpleNamespace(_graphql=AsyncMock(return_value=dict(issue=remote)))
+        self.context=self.prepare.owner_policy_project_context(self.current.config,self.policy,self.project,identifier=self.issue.identifier)
+        self.launches=[];self.pid=999999990;self.child=SimpleNamespace(pid=self.pid,stderr=None,poll=lambda:None,wait=lambda:0)
+
+    def begin(self):
+        real_popen=subprocess.Popen
+        def launch(argv,*args,**kwargs):
+            if argv[0]=='git':return real_popen(argv,*args,**kwargs)
+            self.launches.append(argv);return self.child
+        with patch.object(adapter.subprocess,'Popen',side_effect=launch):
+            return asyncio.run(self.current.candidates(self.client,[self.issue]))
+
+    def output(self):
+        refs=[r for group in self.grant['inputs'].values() for r in group]
+        value=dict(schema='project-readonly-assessment/1',project_id=self.project,issue_id=self.issue.id,
+            source=dict(repository=self.context_binding['repository'],**self.context_binding['source']),
+            rights='source-readonly-assessment',review_owner=self.grant['review_owner'],
+            checks=[dict(check=check,observation='Synthetic source-bound analyzer observation.',evidence=refs)
+                    for check in self.grant['output_checks']])
+        return dict(schema='offmenu-qualification-proposal/1',proposal=json.dumps(value),missing_inputs=[])
+
+    def finish(self, *, uncertain=False, output=None):
+        import stokowski_worker as worker
+        from contextlib import nullcontext
+        parent=os.getpid();commands=[]
+        def supervise(command,prompt,workspace,environment,directory,*args):
+            commands.append(command)
+            self.fixture.write(directory/'attempts/qualification/final-message.txt',output or self.output())
+            (directory/'stdout.jsonl').write_text(json.dumps(dict(type='thread.started',thread_id='offline-assessment'))+'\n'+
+                json.dumps(dict(type='turn.completed'))+'\n')
+            return dict(status='uncertain' if uncertain else 'succeeded',child_tree_gone=not uncertain,exit_code=0)
+        with patch.object(worker,'supervise',side_effect=supervise),patch.object(os,'getpid',return_value=self.pid),\
+             patch.object(os,'getppid',return_value=parent),patch.object(os,'sched_setaffinity'),\
+             patch('symphony_codex.isolated_codex_environment',side_effect=lambda *args:nullcontext({})):
+            result=adapter.qualification_child(self.current.runtime,self.current.state['intake'][self.issue.identifier]['reference'])
+        self.assertEqual(commands[0][commands[0].index('--sandbox')+1],'read-only')
+        return result
+
+    def test_actual_candidate_executor_output_and_original_owner_recovery(self):
+        self.assertEqual(self.begin(),[]);self.assertEqual(len(self.launches),1)
+        record=self.current.state['intake'][self.issue.identifier]
+        compiled=self.current._private_pin(record['authority']['qualification'])
+        self.assertIn('project-readonly-assessment/1',compiled['prompt'])
+        self.assertIn('checks[].check',compiled['prompt'])
+        self.assertEqual(compiled['branch'],adapter.project_assessment_work_branch(self.issue.identifier))
+        result=self.finish();self.assertEqual(result['status'],'succeeded',result)
+        self.assertFalse(result['accepted_delivery']);self.assertTrue(result['assessment_return']['assessment_complete'])
+        from symphony_capacity import Pool
+        lease=next(r for r in Pool(self.fixture.policy['symphony']['pool_path'],self.fixture.policy).status() if r['id']==result['lease'])
+        self.assertEqual(lease['binding']['write_roots'],[])
+        self.assertEqual(lease['binding']['mode'],'native-review-read-only')
+        self.child.poll=lambda:0
+        disposition=self.current.recover_qualification(self.issue.identifier)
+        self.assertEqual(disposition['kind'],'valid-project-assessment')
+        self.assertEqual(disposition['next_actor'],self.grant['review_owner'])
+        self.assertEqual(self.begin(),[]);self.assertEqual(len(self.launches),1)
+        self.assertEqual(self.current.entries,{})
+        self.assertNotIn('native_new_work',self.current.state['tasks'][self.issue.identifier])
+        self.assertNotIn('native_harness_linear',self.current.state)
+
+    def test_context_crossing_and_missing_executor_have_no_launch_or_pool_effect(self):
+        import copy
+        from symphony_capacity import Pool
+        changed=copy.deepcopy(self.context);changed['binding']['repository']='maldous/offmenu'
+        with patch.object(Pool,'admit') as admit,patch.object(adapter.subprocess,'Popen') as launch:
+            with self.assertRaisesRegex(AdmissionError,'project_assessment_context_drift'):
+                self.current._qualification_readiness(self.issue.identifier,self.policy['workclass']['resources'],project_assessment=changed)
+            admit.assert_not_called();launch.assert_not_called()
+        with patch.object(self.current,'_qualification_boundary',lambda *args:None),\
+             patch.object(adapter,'clone_current_workspace') as clone:
+            self.assertEqual(self.begin(),[]);clone.assert_not_called()
+            self.assertIn('executor_missing',self.current.state['tasks'][self.issue.identifier]['defer'])
+        self.assertEqual(self.launches,[])
+        import coding_child_launch
+        with patch.object(coding_child_launch,'installed_policy',side_effect=ValueError('unqualified installed route')),\
+             patch.object(Pool,'admit') as admit,patch.object(adapter,'clone_current_workspace') as clone:
+            self.assertEqual(self.begin(),[]);admit.assert_not_called();clone.assert_not_called()
+            self.assertIn('project_assessment_isolation_unqualified',self.current.state['tasks'][self.issue.identifier]['defer'])
+        self.current._qualification_provider_proof['requested_model']='different-unqualified-model'
+        with patch.object(Pool,'admit') as admit,patch.object(adapter,'clone_current_workspace') as clone:
+            self.assertEqual(self.begin(),[]);admit.assert_not_called();clone.assert_not_called()
+            self.assertIn('project_assessment_provider_model_unqualified',self.current.state['tasks'][self.issue.identifier]['defer'])
+
+    def test_unknown_retains_original_lease_and_never_replays(self):
+        self.begin();result=self.finish(uncertain=True)
+        self.assertEqual(result['status'],'uncertain');self.assertEqual(self.begin(),[])
+        self.assertEqual(len(self.launches),1)
+        from symphony_capacity import Pool
+        lease=next(r for r in Pool(self.fixture.policy['symphony']['pool_path'],self.fixture.policy).status() if r['id']==result['lease'])
+        self.assertEqual(lease['status'],'running');self.assertEqual(self.current.entries,{})
+
+    def test_wrong_output_is_stopped_failure_returned_to_owner_without_promotion(self):
+        self.begin();output=self.output();value=json.loads(output['proposal']);value['rights']='product-write'
+        output['proposal']=json.dumps(value);result=self.finish(output=output)
+        self.assertEqual(result['status'],'failed');self.assertNotIn('assessment_return',result)
+        self.child.poll=lambda:0
+        disposition=self.current.recover_qualification(self.issue.identifier)
+        self.assertEqual(disposition['kind'],'project-assessment-failed')
+        self.assertEqual(disposition['next_actor'],self.grant['review_owner'])
+        self.assertEqual(self.begin(),[]);self.assertEqual(len(self.launches),1)
+        self.assertEqual(self.current.entries,{})
+
+    def test_next_owner_sealed_unit_uses_new_source_and_preserves_original_assessment(self):
+        import copy
+        self.begin();self.finish();self.child.poll=lambda:0
+        first=self.issue.identifier;record=self.current.state['intake'][first]
+        spec=self.current._private_pin(record['authority']['qualification'])
+        original_result=adapter.qualification_directory(Path(spec['workspace']))/'result.json'
+        original_bytes=original_result.read_bytes()
+        self.assertEqual(self.current.recover_qualification(first)['kind'],'valid-project-assessment')
+        policy=copy.deepcopy(self.policy);grant=copy.deepcopy(self.grant)
+        repository=Path(self.context['source_repository']);path=repository/'docs/runtime-matrix.md'
+        path.write_text(path.read_text()+'\nSynthetic next accepted source observation.\n')
+        self.git('add','.');self.git('commit','-qm','Synthetic next owner-selected source')
+        grant['source'].update(head=self.git('rev-parse','HEAD'),tree=self.git('rev-parse','HEAD^{tree}'))
+        grant['issue']=dict(identifier='UIF-1000',id='00000000-0000-4000-8000-000000001000',assignee_id=None)
+        for ref in grant['inputs']['source']:
+            if ref['path']=='docs/runtime-matrix.md':ref['sha256']=adapter.file_sha(path)
+        authority=self.fixture.temp/'next-assessment-authority.json';self.fixture.write(authority,grant)
+        binding=policy['project_contexts'][self.project]['binding'];binding['source']=copy.deepcopy(grant['source'])
+        binding['authority']=dict(path=str(authority),sha256=adapter.file_sha(authority))
+        sealed=self.fixture.temp/'next-owner-policy.json';self.fixture.write(sealed,policy)
+        # This is an explicit synthetic NEW protected-owner seal, not an
+        # inferred autonomous authority update inside a reusable project role.
+        self.current.config['owner_intake_policy']=dict(path=str(sealed),sha256=adapter.file_sha(sealed))
+        self.fixture.write(self.current.config_path,self.current.config);self.current.config_sha=adapter.file_sha(self.current.config_path)
+        self.current.state['config_sha256']=self.current.config_sha;self.current.save()
+        self.grant,self.policy,self.context_binding=grant,policy,binding
+        from stokowski.models import Issue
+        self.issue=Issue(id=grant['issue']['id'],identifier=grant['issue']['identifier'],title='Next readonly assessment',state='Todo')
+        remote=self.client._graphql.return_value['issue'];remote.update(id=self.issue.id,identifier=self.issue.identifier)
+        self.child=SimpleNamespace(pid=self.pid,stderr=None,poll=lambda:None,wait=lambda:0)
+        self.begin();result=self.finish();self.assertEqual(result['status'],'succeeded',result)
+        self.child.poll=lambda:0
+        self.assertEqual(self.current.recover_qualification(self.issue.identifier)['kind'],'valid-project-assessment')
+        self.assertEqual(self.current.recover_qualification(first)['kind'],'valid-project-assessment')
+        self.assertEqual(original_result.read_bytes(),original_bytes)
+        self.assertEqual(len(self.launches),2);self.assertEqual(self.current.entries,{})
+
+    def test_private_assessment_clone_keeps_main_source_owner_refs_unchanged(self):
+        import copy
+        self.git('branch','-m','main')
+        context=copy.deepcopy(self.context)
+        context['binding']['source']['branch']='main';context['authority']['source']['branch']='main'
+        before=self.git('show-ref'),self.git('status','--porcelain')
+        destination=self.current.root/'synthetic-main-source'/'candidate'
+        branch=adapter.project_assessment_work_branch(self.issue.identifier)
+        adapter.clone_current_workspace(Path(context['source_repository']),destination,
+            context['binding']['source']['head'],branch,project_assessment=context)
+        real=subprocess.check_output
+        actual=real(['git','-C',str(destination),'branch','--show-current'],text=True).strip()
+        self.assertEqual(actual,branch)
+        self.assertEqual((self.git('show-ref'),self.git('status','--porcelain')),before)
+        self.assertEqual(self.git('branch','--show-current'),'main')
+
+    def test_main_owner_source_runs_actual_b_c_executor_with_private_job_branch(self):
+        self.git('branch','-m','main')
+        self.context_binding['source']['branch']='main';self.grant['source']['branch']='main'
+        authority=Path(self.context_binding['authority']['path']);self.fixture.write(authority,self.grant)
+        self.context_binding['authority']['sha256']=adapter.file_sha(authority)
+        policy_path=Path(self.current.config['owner_intake_policy']['path']);self.fixture.write(policy_path,self.policy)
+        self.current.config['owner_intake_policy']['sha256']=adapter.file_sha(policy_path)
+        self.fixture.write(self.current.config_path,self.current.config);self.current.config_sha=adapter.file_sha(self.current.config_path)
+        self.current.state['config_sha256']=self.current.config_sha;self.current.save()
+        self.context=self.prepare.owner_policy_project_context(self.current.config,self.policy,self.project,identifier=self.issue.identifier)
+        before=self.git('show-ref'),self.git('status','--porcelain')
+        self.begin();result=self.finish();self.assertEqual(result['status'],'succeeded',result)
+        record=self.current.state['intake'][self.issue.identifier]
+        spec=self.current._private_pin(record['authority']['qualification'])
+        self.assertEqual(spec['branch'],adapter.project_assessment_work_branch(self.issue.identifier))
+        self.assertEqual(json.loads(result['proposal']['proposal'])['source']['branch'],'main')
+        self.assertEqual((self.git('show-ref'),self.git('status','--porcelain')),before)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -931,5 +931,50 @@ class JavaScriptProfileTests(unittest.TestCase):
             with self.assertRaises(adapter.AdmissionError):f.current.validation_binding('UIF-102',f.entry)
 
 
+class ProjectAssessmentOutputTests(unittest.TestCase):
+    def setUp(self):
+        import copy
+        self.copy=copy.deepcopy
+        self.source=dict(head='c'*40,tree='d'*40,branch='feature/synthetic-assessment')
+        self.project='98c8070a-2fb0-438c-9358-634064bf3cca'
+        self.binding=dict(version=1,kind='project-source-binding-v1',project_id=self.project,project_slug='656f1967b41c',
+            team_id='53f584e7-70a1-4b1e-b982-b815210e47d4',repository='maldous/CircularQuay',issue_prefix='UIF',role='assessment',
+            source=self.source,authority=dict(path='/synthetic/protected-authority.json',sha256='a'*64))
+        inputs=dict(source=[dict(path='sdk/python/pyproject.toml',sha256='b'*64)],
+            retained=[dict(path='/synthetic/primary-analyzer-doc.txt',sha256='e'*64)])
+        self.context=dict(binding=self.binding,source_repository='/synthetic/CircularQuay',authority=dict(
+            rights='source-readonly-assessment',issue=dict(id='00000000-0000-4000-8000-000000000999'),
+            review_owner='existing-cq-owner',inputs=inputs,output_checks=['Analyzer version evidence','Preserve runtime matrix']))
+        refs=inputs['source']+inputs['retained']
+        self.assessment=dict(schema='project-readonly-assessment/1',project_id=self.project,
+            issue_id=self.context['authority']['issue']['id'],source=dict(repository='maldous/CircularQuay',**self.source),
+            rights='source-readonly-assessment',review_owner='existing-cq-owner',checks=[dict(check=check,
+                observation='Bounded synthetic source observation.',evidence=refs) for check in self.context['authority']['output_checks']])
+
+    def value(self,assessment=None,missing=None):
+        return dict(schema='offmenu-qualification-proposal/1',proposal=json.dumps(assessment or self.assessment),missing_inputs=missing or [])
+
+    def test_complete_readonly_assessment_has_empty_writables_and_no_future_effect_facts(self):
+        import stokowski_operations as operations
+        result=operations.project_assessment_output(self.value(),self.context)
+        self.assertTrue(result['assessment_complete']);self.assertEqual(result['writable_paths'],[])
+        self.assertEqual(result['review_owner'],'existing-cq-owner')
+        self.assertNotIn('operation_id',result);self.assertNotIn('review_verdict',result)
+        self.assertFalse(operations.project_assessment_output(self.value(missing=['Analyzer detail unavailable']),self.context)['assessment_complete'])
+
+    def test_crossbinding_extra_write_or_missing_fixed_check_is_rejected(self):
+        import stokowski_operations as operations
+        from symphony_capacity import AdmissionError
+        for key,value in (('project_id','ce60c1ab-a732-4a71-8471-14c9dc393886'),('rights','source-write'),
+                          ('review_owner','author-self'),('source',dict(self.assessment['source'],head='f'*40)),
+                          ('scope',['src/product.py'])):
+            bad=self.copy(self.assessment);bad[key]=value
+            with self.subTest(key=key),self.assertRaises((ValueError,AdmissionError)):operations.project_assessment_output(self.value(bad),self.context)
+        bad=self.copy(self.assessment);bad['checks'].pop()
+        with self.assertRaises((ValueError,AdmissionError)):operations.project_assessment_output(self.value(bad),self.context)
+        bad=self.copy(self.assessment);bad['checks'][0]['evidence']=[dict(path='/unapproved',sha256='f'*64)]
+        with self.assertRaises((ValueError,AdmissionError)):operations.project_assessment_output(self.value(bad),self.context)
+
+
 if __name__ == '__main__':
     unittest.main()

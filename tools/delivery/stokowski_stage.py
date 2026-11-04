@@ -25,6 +25,12 @@ def file_hash(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
+def project_assessment_result(value, context):
+    """Fixed read-only observation checker; it creates no Windmill operation."""
+    from stokowski_operations import project_assessment_output
+    return project_assessment_output(value,context)
+
+
 def git(root,*args):
     return subprocess.check_output(['git','-C',str(root),*args],text=True).strip()
 

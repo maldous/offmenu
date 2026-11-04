@@ -31,6 +31,51 @@ JAVASCRIPT_PROFILE = 'delivery-javascript-focused'
 PROFILES[JAVASCRIPT_PROFILE] = []  # Only javascript_command constructs argv.
 
 
+def project_assessment_output(value, context):
+    """Pure fixed-check CQ observations, never a coding/operation profile."""
+    from native_harness_contract import validate_project_binding, validate_project_source
+    from symphony_capacity import AdmissionError
+    def need(ok):
+        if not ok:raise AdmissionError('project_assessment_output')
+    selected=validate_project_binding(context['binding']);grant=context['authority']
+    need(selected['role']=='assessment' and grant['rights']=='source-readonly-assessment')
+    need(type(value) is dict and set(value)=={'schema','proposal','missing_inputs'}
+         and value['schema']=='offmenu-qualification-proposal/1'
+         and type(value['proposal']) is str and 0<len(value['proposal'].encode())<=262144
+         and type(value['missing_inputs']) is list and len(value['missing_inputs'])<=64
+         and all(type(v) is str and 0<len(v)<=4096 for v in value['missing_inputs']))
+    def unique(items):
+        result={}
+        for key,item in items:
+            need(key not in result);result[key]=item
+        return result
+    try:assessment=json.loads(value['proposal'],object_pairs_hook=unique,parse_constant=lambda _:need(False))
+    except (ValueError,TypeError,RecursionError):raise AdmissionError('project_assessment_output') from None
+    need(type(assessment) is dict and set(assessment)=={'schema','project_id','issue_id','source','rights','review_owner','checks'}
+         and assessment['schema']=='project-readonly-assessment/1'
+         and assessment['project_id']==selected['project_id'] and assessment['issue_id']==grant['issue']['id']
+         and assessment['rights']==grant['rights'] and assessment['review_owner']==grant['review_owner'])
+    validate_project_source(assessment['source'],selected,project_id=selected['project_id'],role='assessment')
+    checks=assessment['checks'];expected=grant['output_checks']
+    need(type(checks) is list and len(checks)==len(expected)
+         and all(type(row) is dict and set(row)=={'check','observation','evidence'} for row in checks)
+         and all(type(row['check']) is str for row in checks)
+         and sorted(row['check'] for row in checks)==sorted(expected))
+    authorized={(r['path'],r['sha256']) for refs in grant['inputs'].values() for r in refs};seen=set()
+    for row in checks:
+        need(type(row['observation']) is str and 0<len(row['observation'].strip())<=4096
+             and type(row['evidence']) is list and 1<=len(row['evidence'])<=72)
+        for ref in row['evidence']:
+            need(type(ref) is dict and set(ref)=={'path','sha256'}
+                 and type(ref['path']) is str and type(ref['sha256']) is str
+                 and (ref['path'],ref['sha256']) in authorized)
+            seen.add((ref['path'],ref['sha256']))
+    need(bool(value['missing_inputs']) or seen==authorized)
+    return dict(project_id=selected['project_id'],issue_id=grant['issue']['id'],review_owner=grant['review_owner'],
+        context_sha256=digest(context),output_checks_sha256=digest(expected),read_only=True,
+        assessment_complete=not value['missing_inputs'],writable_paths=[])
+
+
 def validate_javascript_profile(value):
     fields = {'issue_id','project_id','source','scope','input_paths','test_paths','output_paths','tap_tests'}
     if not isinstance(value,dict) or set(value) != fields:

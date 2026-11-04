@@ -256,7 +256,7 @@ class CurrentWork:
         if set(self.config) - {'qualified_successor', 'project_route', 'project_routes', 'completed_native_validations', 'completed_executor_revisions', 'normal_intake', 'native_review_policies', 'native_review_template', 'native_review_runtime_rework', 'catalog_versions', 'native_harness_boundaries', 'owner_intake_policy'} != {'version', 'owner', 'runtime_root', 'catalog',
                                'source_head', 'source_sha256', 'workflow_sha256', 'policy_sha256', 'installation_sha256'}:
             raise AdmissionError('current_config_fields')
-        validated_project_route(self.config.get('project_route', project_route(PROJECT)))
+        self._qualified_project_route(self.config.get('project_route', project_route(PROJECT)))
         self.root = Path(self.config['runtime_root'])
         if 'owner_intake_policy' in self.config:
             from stokowski_prepare import owner_intake_policy
@@ -345,7 +345,23 @@ class CurrentWork:
 
     @property
     def route(self):
-        return validated_project_route(self.config.get('project_route', project_route(PROJECT)))
+        return self._qualified_project_route(self.config.get('project_route', project_route(PROJECT)))
+
+    def _qualified_project_route(self, route):
+        from symphony_tasks import PROJECT_ROUTES
+        if not isinstance(route,dict):return validated_project_route(route)
+        if route.get('project_id') in PROJECT_ROUTES:
+            return validated_project_route(route)
+        import stokowski_prepare as prepare
+        selector=getattr(prepare,'owner_policy_project_context',None)
+        if not self.owner_custody or not callable(selector):
+            raise AdmissionError('project_assessment_selector_missing')
+        policy=prepare.owner_intake_policy(self.config)
+        context=selector(self.config,policy,route.get('project_id'))
+        if context is None:raise AdmissionError('project_assessment_context_missing')
+        if 'project_routes' not in self.config and self.config.get('normal_intake') is not None:
+            raise AdmissionError('project_assessment_legacy_intake_forbidden')
+        return validated_project_route(route,project_binding=context['binding'])
 
     def _project_routes_config(self):
         """Only the sealed owner can admit additional native polling routes."""
@@ -353,17 +369,20 @@ class CurrentWork:
         if 'project_routes' not in self.config:
             return
         if (not self.owner_custody or not isinstance(grants, list)
-            or not 1 <= len(grants) <= 2 or 'normal_intake' in self.config):
+            or not 1 <= len(grants) <= 3 or 'normal_intake' in self.config):
             raise AdmissionError('current_project_routes_grant')
         seen = set()
         for grant in grants:
             if not isinstance(grant, dict) or set(grant) != {'project_id', 'project_slug', 'normal_intake'}:
                 raise AdmissionError('current_project_routes_fields')
-            route = validated_project_route({k: grant[k] for k in ('project_id', 'project_slug')})
+            route = self._qualified_project_route({k: grant[k] for k in ('project_id', 'project_slug')})
             if route['project_id'] in seen:
                 raise AdmissionError('current_project_routes_duplicate')
             seen.add(route['project_id'])
             ref = grant['normal_intake']
+            from symphony_tasks import PROJECT_ROUTES
+            if route['project_id'] not in PROJECT_ROUTES and ref is not None:
+                raise AdmissionError('project_assessment_legacy_intake_forbidden')
             if ref is not None:
                 self._private_pin(ref)
         if self.route['project_id'] not in seen:
@@ -373,7 +392,7 @@ class CurrentWork:
     def routes(self):
         grants = self.config.get('project_routes')
         return ([self.route] if grants is None else
-                [validated_project_route({k: g[k] for k in ('project_id', 'project_slug')}) for g in grants])
+                [self._qualified_project_route({k: g[k] for k in ('project_id', 'project_slug')}) for g in grants])
 
     def admitted_route(self, project_id):
         for route in self.routes:
@@ -879,7 +898,70 @@ class CurrentWork:
         return dict(authority=previous,reference=record['reference'],handoff=record['handoff'],
                     disposition='source-requalified-before-publication')
 
-    def _qualification_readiness(self, issue, resources, *, output=None, lease=None):
+    def _project_assessment_guard(self, issue, context, *, record=None, spec=None, resources=None):
+        """Reopen protected B context; a passed dictionary alone grants nothing."""
+        import stokowski_prepare as prepare
+        import stokowski_stage as stage
+        import stokowski_operations as operations
+        for module in (prepare,stage,operations):
+            name='tools/delivery/'+Path(module.__file__).name
+            if Path(module.__file__).resolve()!=SOURCE/name or self.config['source_sha256'].get(name)!=file_sha(SOURCE/name):
+                raise AdmissionError('project_assessment_executor_source_pin')
+        selector=getattr(prepare,'owner_policy_project_context',None)
+        if not self.owner_custody or not callable(selector) or not isinstance(context,dict):
+            raise AdmissionError('project_assessment_executor_context')
+        policy=prepare.owner_intake_policy(self.config)
+        selected=selector(self.config,policy,context.get('binding',{}).get('project_id'),identifier=issue)
+        if selected is None or digest(selected)!=digest(context):
+            raise AdmissionError('project_assessment_context_drift')
+        if resources is not None and resources!=policy['workclass']['resources']:
+            raise AdmissionError('project_assessment_executor_resources')
+        import coding_child_launch as confinement
+        name='tools/delivery/coding_child_launch.py'
+        expected_workspace=self.root/('qualification-owner-policy-'+self.config['owner_intake_policy']['sha256'][:16]+'-'+issue.lower())/'contributions'/issue/'candidate'
+        if (Path(confinement.__file__).resolve()!=SOURCE/name
+            or self.config['source_sha256'].get(name)!=file_sha(SOURCE/name)):
+            raise AdmissionError('project_assessment_isolation_source_pin')
+        try:
+            confinement.installed_policy()
+            confinement.owned_path(str(self.runtime))
+            if not confinement.source_allowed('read-only',str(expected_workspace)):
+                raise ValueError('readonly route')
+        except (OSError,ValueError) as error:
+            raise AdmissionError('project_assessment_isolation_unqualified') from error
+        binding,grant=selected['binding'],selected['authority']
+        if (self.admitted_route(binding['project_id'])!=project_route(binding['project_id'],project_binding=binding)
+            or binding['role']!='assessment' or grant['rights']!='source-readonly-assessment'
+            or grant['owner']!=self.config['owner'] or grant['executor']!='native-readonly-qualification-v1'):
+            raise AdmissionError('project_assessment_executor_route')
+        repository=Path(selected['source_repository'])
+        if (repository==SOURCE or repository.is_relative_to(self.root) or self.root.is_relative_to(repository)
+            or SOURCE.is_relative_to(repository) or repository.is_relative_to(SOURCE)):
+            raise AdmissionError('project_assessment_source_isolation')
+        # This is a read-only Git/input check, never acquisition or a CONTROL
+        # same-path comparison. Actual source is always the owner-bound unit.
+        source=prepare.owner_policy_task_source(self.config,issue,binding['project_id'],preflight_only=True,current=self)
+        if source['head']!=binding['source']['head'] or source['tree']!=binding['source']['tree']:
+            raise AdmissionError('project_assessment_executor_source')
+        if record is not None:
+            selection=record['selection'];authority=record['authority']
+            if (selection.get('discovery_only') is not True or 'coding_class_sha256' in selection
+                or 'source_outcome' in selection or selection['project_id']!=binding['project_id']
+                or selection['issue_id']!=grant['issue']['id'] or selection['assignee_id']!=grant['issue']['assignee_id']
+                or authority['decision']!='qualification-only' or authority['handoff'] is not None
+                or authority['source_head']!=source['head'] or authority['issue_id']!=grant['issue']['id']
+                or authority['accepted_scope']!=[r['path'] for r in grant['inputs']['source']]
+                or authority['acceptance']!=grant['output_checks']):
+                raise AdmissionError('project_assessment_readonly_stage')
+        if spec is not None:
+            workspace=self.private(spec['workspace'])
+            if (workspace!=expected_workspace or spec['head']!=source['head']
+                or spec['branch']!=project_assessment_work_branch(issue) or workspace==repository
+                or workspace.is_relative_to(repository) or repository.is_relative_to(workspace)):
+                raise AdmissionError('project_assessment_workspace_isolation')
+        return selected
+
+    def _qualification_readiness(self, issue, resources, *, output=None, lease=None, project_assessment=None):
         """Provisional existing-policy gate before checkout or launch effects."""
         from contextlib import closing
         from symphony_capacity import host_snapshot
@@ -890,6 +972,8 @@ class CurrentWork:
         if (not re.fullmatch(r'UIF-[1-9][0-9]*',issue)
             or output not in (None,'qualification-output.json','qualification-output-'+issue+'.json')):
             raise AdmissionError('intake_qualification_spec')
+        if project_assessment is not None:
+            self._project_assessment_guard(issue,project_assessment,resources=resources)
         capacity = read_record(self.runtime/'capacity-policy.json')
         database = Path(capacity['symphony']['pool_path'])/'state.sqlite'
         try:
@@ -927,16 +1011,25 @@ class CurrentWork:
             proof=symphony_launch.provider_proof(MODEL,capacity['symphony']['provider_session_ceiling'])
             if proof.get('requested_model')!=MODEL:
                 raise AdmissionError('provider_unavailable_or_stale')
+        if project_assessment is not None:
+            from stokowski_prepare import owner_intake_policy
+            requirements=owner_intake_policy(self.config)['provider_requirements']
+            if (not isinstance(proof,dict) or proof.get('requested_model')!=MODEL
+                or proof.get('route')!=requirements['route'] or type(proof.get('session_ceiling')) is not int):
+                raise AdmissionError('project_assessment_provider_model_unqualified')
+            # Restrict an observed provider ceiling to the existing protected
+            # owner horizon; availability is not a broader model entitlement.
+            proof=dict(proof,session_ceiling=min(proof['session_ceiling'],requirements['session_ceiling']))
         self._qualification_provider_proof=proof
         provisional=ready_refill({'tasks':{issue:dict(resources=resources,
-            allowed_paths=[output or 'qualification-output-'+issue+'.json'])}},proof,rows,
+            allowed_paths=[] if project_assessment is not None else [output or 'qualification-output-'+issue+'.json'])}},proof,rows,
             host_snapshot(self.runtime),capacity,cancelled=self.read_only or self.stopping
             or (self.runtime/'cancel.json').exists())
         if provisional['status']!='ready-refill':
             raise AdmissionError('qualification_admission_deferred:'+provisional.get('reason',provisional['status']))
         return provisional
 
-    def _qualification_boundary(self, record, policy, authority):
+    def _qualification_boundary(self, record, policy, authority, *, project_assessment=None):
         # One finite worker process, observed only at native poll boundaries.
         # Persist launch intent before Popen; an unknown launch is never retried.
         module = 'tools/delivery/symphony_launch.py'
@@ -944,6 +1037,12 @@ class CurrentWork:
             raise AdmissionError('qualification_provider_source_pin')
         qualification = authority['qualification']
         spec = self._private_pin(qualification)
+        from symphony_tasks import PROJECT_ROUTES
+        if authority['project_id'] not in PROJECT_ROUTES and project_assessment is None:
+            raise AdmissionError('project_assessment_executor_context_required')
+        if project_assessment is not None:
+            self.guard()
+            self._project_assessment_guard(authority['issue'],project_assessment,record=record,spec=spec,resources=spec['resources'])
         if (set(spec) != {'workspace', 'branch', 'head', 'prompt', 'resources', 'output'}
             or spec['resources'] != policy['resources'] or spec['head'] != authority['source_head']
             or spec['output'] not in ('qualification-output.json', 'qualification-output-'+authority['issue']+'.json')
@@ -966,8 +1065,7 @@ class CurrentWork:
                     from contextlib import closing
                     capacity=read_record(self.runtime/'capacity-policy.json')
                     database=Path(capacity['symphony']['pool_path'])/'state.sqlite'
-                    binding=dict(branch=spec['branch'],head=spec['head'],owner=authority['owner'],
-                        write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
+                    binding=qualification_pool_binding(spec,authority,project_assessment=project_assessment)
                     lease='qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
                     intent_path=directory/'intent.json'
                     if (database!=database.resolve() or intent_path!=intent_path.resolve()
@@ -998,10 +1096,10 @@ class CurrentWork:
         if directory.exists() or directory.is_symlink():
             raise AdmissionError('qualification_retained_runtime')
         capacity = read_record(self.runtime/'capacity-policy.json')
-        binding = dict(branch=spec['branch'],head=spec['head'],owner=authority['owner'],
-            write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
+        binding = qualification_pool_binding(spec,authority,project_assessment=project_assessment)
         lease = 'qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
-        self._qualification_readiness(authority['issue'],spec['resources'],output=spec['output'],lease=lease)
+        self._qualification_readiness(authority['issue'],spec['resources'],output=spec['output'],lease=lease,
+            **({'project_assessment':project_assessment} if project_assessment is not None else {}))
         qualification_mkdirs(self.root,directory.parent)
         pool = Pool(capacity['symphony']['pool_path'],capacity)
         proof = self._qualification_provider_proof
@@ -1027,10 +1125,10 @@ class CurrentWork:
         self.save()  # Child validates this exact PID before consuming the reservation.
         raise AdmissionError('qualification_proposal_pending: owner handoff required before publication')
 
-    def qualification_disposition(self, issue, kind, next_action, *, evidence=None, **details):
+    def qualification_disposition(self, issue, kind, next_action, *, evidence=None, next_actor=None, **details):
         """Observation on the existing job; never authority from proposal text."""
         value=dict(schema='offmenu-qualification-disposition/1',kind=kind,
-            next_actor=self.config['owner'],next_action=next_action,evidence=evidence or {},**details)
+            next_actor=self.config['owner'] if next_actor is None else next_actor,next_action=next_action,evidence=evidence or {},**details)
         self.state.setdefault('tasks',{}).setdefault(issue,{})['qualification_disposition']=value
         self.save()
         return value
@@ -1049,6 +1147,10 @@ class CurrentWork:
         if hashlib.sha256(policy_raw).hexdigest()!=old_policy_ref['sha256']:
             raise AdmissionError('qualification_recovery_policy_pin')
         old_policy=json.loads(policy_raw)
+        project_assessment=None
+        if authority['project_id'] in old_policy.get('project_contexts',{}):
+            from stokowski_prepare import owner_policy_project_context
+            project_assessment=owner_policy_project_context(self.config,old_policy,authority['project_id'],identifier=issue)
         metadata_suffix='. Requested metadata: '+json.dumps(selection,sort_keys=True)
         prompt_header=spec['prompt'][:-len(metadata_suffix)] if spec['prompt'].endswith(metadata_suffix) else ''
         if (old_policy.get('schema')!='offmenu-owner-policy-intake/1'
@@ -1056,7 +1158,9 @@ class CurrentWork:
             or selection.get('identifier')!=issue or selection.get('issue_id')!=authority['issue_id']
             or selection.get('project_id')!=authority['project_id']
             or spec['resources']!=old_policy['workclass']['resources']
-            or 'Root-sealed CONTROL head: '+old_policy['source_head']+'.' not in prompt_header):
+            or (('Root-sealed CONTROL head: '+old_policy['source_head']+'.' not in prompt_header)
+                if project_assessment is None else
+                ('Selected context: '+json.dumps(project_assessment,sort_keys=True) not in prompt_header))):
             raise AdmissionError('qualification_recovery_policy_binding')
         discovery=old_policy['workclass'].get('discovery')
         if selection.get('discovery_only') is True and (not isinstance(discovery,dict)
@@ -1070,11 +1174,13 @@ class CurrentWork:
             or any(name!=spec['output'] and not (directory==workspace/'qualification-runtime'
                 and name.startswith('qualification-runtime/')) for name in changed_paths(workspace))):
             raise AdmissionError('qualification_recovery_source_drift')
+        if project_assessment is not None and (spec['head']!=project_assessment['binding']['source']['head']
+            or git(workspace,'rev-parse',spec['head']+'^{tree}')!=project_assessment['binding']['source']['tree']):
+            raise AdmissionError('project_assessment_recovery_source')
         values={name:read_record(p) for name,p in paths.items()}
         refs={name:dict(path=str(p),sha256=file_sha(p)) for name,p in paths.items()}
         original=record['qualification_intent'];reservation=original['reservation']
-        binding=dict(branch=spec['branch'],head=spec['head'],owner=authority['owner'],
-            write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
+        binding=qualification_pool_binding(spec,authority,project_assessment=project_assessment)
         lease='qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
         if (authority['issue']!=issue or authority['issue_id']!=record['issue_id']
             or authority['owner']!=self.config['owner'] or authority['decision']!='qualification-only'
@@ -1112,6 +1218,7 @@ class CurrentWork:
         if (result.get('status') not in ('succeeded','failed') or row is None
             or json.loads(row[0])!=binding or row[1]!=digest(binding) or row[2:]!=expected):
             raise AdmissionError('qualification_recovery_unknown_effect')
+        if project_assessment is not None:refs['_project_assessment_context']=project_assessment
         return record,spec,directory,result,dict(refs,spec=authority['qualification'],policy=old_policy_ref,
             producer_control_source_head=old_policy['source_head'],task_source_head=spec['head'],
             selection_sha256=digest(selection),lease=lease,pool_status=expected[0])
@@ -1133,6 +1240,7 @@ class CurrentWork:
                     result=record.get('qualification_result')))
         try:
             record,spec,directory,result,refs=self._qualification_terminal_evidence(issue)
+            project_assessment=refs.pop('_project_assessment_context',None)
             prelaunch=(result.get('status')=='failed' and result.get('child_started') is False
                 and result.get('error_type')=='ConfinementError'
                 and result.get('launch_classification')=='confinement-prelaunch-refusal')
@@ -1167,9 +1275,24 @@ class CurrentWork:
                 core=qualification_discovery_core(read_record(output),record['selection'],allow_envelope=False)
                 if file_sha(output)!=result.get('output_sha256') or result.get('proposal')!=core:
                     raise AdmissionError('qualification_recovery_valid_output_pin')
+                if project_assessment is not None:
+                    from stokowski_stage import project_assessment_result
+                    expected=project_assessment_result(core,project_assessment)
+                    output_ref=dict(path=str(output),sha256=file_sha(output))
+                    if result.get('assessment_return')!=dict(expected,output=output_ref):
+                        raise AdmissionError('project_assessment_recovery_output')
+                    return self.qualification_disposition(issue,'valid-project-assessment',
+                        'Return source observations to the selected CQ owner for review; no coding or publication admission.',
+                        next_actor=expected['review_owner'],review_owner=expected['review_owner'],
+                        assessment_complete=expected['assessment_complete'],evidence=dict(refs,output=output_ref,
+                            project_context_sha256=expected['context_sha256']))
                 return self.qualification_disposition(issue,'valid-discovery-history',
                     'Existing owner must qualify the review, metadata or domain continuation; discovery grants no coding.',
                     evidence=dict(refs,output=dict(path=str(output),sha256=file_sha(output))))
+            if project_assessment is not None:
+                return self.qualification_disposition(issue,'project-assessment-failed',
+                    'Existing CQ owner must inspect the original stopped result; no automatic retry or coding promotion.',
+                    next_actor=project_assessment['authority']['review_owner'],evidence=refs)
             if (result.get('reason')!='qualification_output_schema' or result.get('exit_code')!=0
                 or result.get('turn_completed') is not True or not result.get('session_id')):
                 raise AdmissionError('qualification_recovery_unsupported_failure')
@@ -1259,8 +1382,8 @@ class CurrentWork:
         intent_path = directory/'intent.json';marker_path = directory/'worker-start.json';result_path = directory/'result.json'
         if any(p != p.resolve() or not p.is_file() for p in (intent_path,marker_path,result_path)):
             raise AdmissionError('qualification_archive_artifact_custody')
-        binding = dict(branch=spec['branch'],head=spec['head'],owner=authority['owner'],
-            write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
+        binding = qualification_pool_binding(spec,authority,
+            project_assessment=qualification_record_context(self.config,record))
         lease = 'qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
         intent = read_record(intent_path);marker = read_record(marker_path)
         result_raw = result_path.read_bytes();result = json.loads(result_raw)
@@ -1332,8 +1455,8 @@ class CurrentWork:
         spec = self._private_pin(authority['qualification'])
         directory = qualification_directory(self.private(spec['workspace']))
         intent_path = directory/'intent.json'
-        binding = dict(branch=spec['branch'], head=spec['head'], owner=authority['owner'],
-            write_roots=[spec['output']], resources=spec['resources'], task_sha256=digest(spec))
+        binding = qualification_pool_binding(spec,authority,
+            project_assessment=qualification_record_context(self.config,record))
         lease = 'qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
         expected = dict(runtime=str(self.runtime), issue=issue, reference=record['reference'],
             directory=str(directory), pid=original.get('pid'), parent_pid=reservation.get('parent_pid'),
@@ -4616,13 +4739,33 @@ class CurrentWork:
         return selected
 
 
-def clone_current_workspace(source,path,head,branch):
+def project_assessment_work_branch(identifier):
+    """Private job branch; the selected repository's source branch is separate."""
+    from symphony_capacity import valid_branch
+    branch='feature/assessment-'+identifier.lower()
+    if not re.fullmatch(r'UIF-[1-9][0-9]*',identifier) or not valid_branch(branch):
+        raise AdmissionError('project_assessment_private_branch')
+    return branch
+
+
+def clone_current_workspace(source,path,head,branch,*,project_assessment=None):
     """Proven private bundle transport. Return created; retained data is never repaired.
 
     Callers qualify the source/actor/task separately. No provider probe, Pool,
     coding, global Git trust or protected-source mutation occurs here.
     """
     source,path = Path(source),Path(path)
+    source_branch=branch
+    if project_assessment is not None:
+        from native_harness_contract import validate_project_binding
+        binding=validate_project_binding(project_assessment['binding']);grant=project_assessment['authority']
+        if (binding['role']!='assessment' or source!=Path(project_assessment['source_repository'])
+            or head!=binding['source']['head'] or grant['rights']!='source-readonly-assessment'
+            or grant['source']!=binding['source'] or grant['project_id']!=binding['project_id']
+            or grant['executor']!='native-readonly-qualification-v1'
+            or branch!=project_assessment_work_branch(grant['issue']['identifier'])):
+            raise AdmissionError('project_assessment_clone_binding')
+        source_branch=binding['source']['branch']
     if (not source.is_absolute() or source != source.resolve()
         or not path.is_absolute() or path != path.resolve()):
         raise AdmissionError('Workspace source or destination alias')
@@ -4647,12 +4790,15 @@ def clone_current_workspace(source,path,head,branch):
         # No local-clone upload-pack/ownership fastpath, shared alternates,
         # global trust or changes to the protected source repository.
         subprocess.run(original+['bundle','create',str(bundle),
-            'refs/heads/'+selected_manifest['branch']],check=True,capture_output=True,
+            'refs/heads/'+source_branch],check=True,capture_output=True,
             env=environment,timeout=90)
         path = preparation/'workspace'
         subprocess.run(['git','clone','--no-hardlinks','--single-branch','--branch',
-            selected_manifest['branch'],str(bundle),str(path)],check=True,
+            source_branch,str(bundle),str(path)],check=True,
             capture_output=True,env=environment,timeout=90)
+        if project_assessment is not None and source_branch!=branch:
+            subprocess.run(['git','-C',str(path),'-c','core.hooksPath=/dev/null','checkout','-b',branch,head],
+                check=True,capture_output=True,env=environment,timeout=30)
     # A default ACL can override the service umask during git clone. Close
     # the new root before exposing it to the coding confinement binder.
     # Retained workspaces require explicit owner reconciliation instead.
@@ -5248,6 +5394,35 @@ async def reconcile_metadata(runtime):
         await client.close()
 
 
+def qualification_record_context(config, record):
+    """Original protected policy only; never reclassify a retained lease."""
+    from symphony_tasks import PROJECT_ROUTES
+    if record['authority']['project_id'] in PROJECT_ROUTES:return None
+    reference=record.get('owner_policy')
+    if reference is None:return None
+    raw=protected_owner_bytes(Path(reference['path']))
+    if hashlib.sha256(raw).hexdigest()!=reference['sha256']:
+        raise AdmissionError('project_assessment_original_policy_pin')
+    policy=json.loads(raw);authority=record['authority']
+    if authority['project_id'] not in policy.get('project_contexts',{}):return None
+    from stokowski_prepare import owner_policy_project_context
+    return owner_policy_project_context(config,policy,authority['project_id'],identifier=authority['issue'])
+
+
+def qualification_pool_binding(spec, authority, *, project_assessment=None):
+    """Use the existing Pool readonly resource shape; no review verdict implied.
+
+    The compatibility enum is native-review-read-only. Assessment is still the
+    qualification executor, with no domain review, writable source or operation.
+    """
+    binding=dict(branch=spec['branch'],head=spec['head'],owner=authority['owner'],
+        write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
+    if project_assessment is not None:
+        binding.update(write_roots=[],mode='native-review-read-only',source_sha256=digest(project_assessment),
+            read_roots=[spec['workspace']]+[r['path'] for r in project_assessment['authority']['inputs']['retained']])
+    return binding
+
+
 def qualification_discovery_core(value, selection, *, allow_envelope):
     """Versioned known identity extras only; proposal prose never grants rights."""
     core={'schema','proposal','missing_inputs'}
@@ -5408,12 +5583,27 @@ def qualification_child(runtime, reference):
     if (parent_record.get('authority') != authority
         or parent_record.get('qualification_intent', {}).get('spec') != authority['qualification']):
         raise AdmissionError('qualification_owner_intent')
+    project_assessment=None
+    if reference.startswith('owner-policy:'):
+        import stokowski_prepare as prepare
+        selector=getattr(prepare,'owner_policy_project_context',None)
+        if callable(selector):
+            project_assessment=selector(current.config,prepare.owner_intake_policy(current.config),
+                authority['project_id'],identifier=authority['issue'])
+        from symphony_tasks import PROJECT_ROUTES
+        if authority['project_id'] not in PROJECT_ROUTES and project_assessment is None:
+            raise AdmissionError('project_assessment_executor_context_required')
+        if project_assessment is not None:
+            current._project_assessment_guard(authority['issue'],project_assessment,
+                record=parent_record,spec=spec,resources=spec['resources'])
+    from symphony_tasks import PROJECT_ROUTES
+    if authority['project_id'] not in PROJECT_ROUTES and project_assessment is None:
+        raise AdmissionError('project_assessment_executor_context_required')
     before = changed_paths(workspace)
     if any(not name.startswith('qualification-runtime/') for name in before):
         raise AdmissionError('qualification_dirty_source')
     capacity = read_record(runtime/'capacity-policy.json')
-    binding = dict(branch=spec['branch'], head=spec['head'], owner=authority['owner'],
-        write_roots=[spec['output']], resources=spec['resources'], task_sha256=digest(spec))
+    binding = qualification_pool_binding(spec,authority,project_assessment=project_assessment)
     lease = 'qualification-' + digest(dict(runtime=str(runtime), reference=reference))[:48]
     pool = Pool(capacity['symphony']['pool_path'], capacity)
     parent_intent = parent_record['qualification_intent']
@@ -5498,6 +5688,12 @@ def qualification_child(runtime, reference):
             or not isinstance(output['proposal'], str) or not isinstance(output['missing_inputs'], list)
             or any(not isinstance(x, str) for x in output['missing_inputs'])):
             raise AdmissionError('qualification_output_schema')
+        assessment_return=None
+        if project_assessment is not None:
+            from stokowski_stage import project_assessment_result
+            if result.get('child_tree_gone') is not True or result.get('exit_code')!=0 or result.get('turn_completed') is not True:
+                raise AdmissionError('project_assessment_child_unstopped_or_incomplete')
+            assessment_return=project_assessment_result(output,project_assessment)
         if (git(workspace, 'rev-parse', 'HEAD') != spec['head']
             or git(workspace, 'branch', '--show-current') != spec['branch']
             or any(name != spec['output'] and not name.startswith('qualification-runtime/')
@@ -5506,6 +5702,9 @@ def qualification_child(runtime, reference):
         checkpoint(workspace/spec['output'],output)  # Trusted supervisor, never a source write by the model.
         result['output_sha256'] = file_sha(workspace/spec['output'])
         result['proposal'] = output
+        if assessment_return is not None:
+            result['assessment_return']=dict(assessment_return,output=dict(path=str(workspace/spec['output']),
+                sha256=result['output_sha256']))
     except Exception as error:
         result.update(status='failed' if result['child_tree_gone'] else 'uncertain')
         result.setdefault('reason',str(error))
