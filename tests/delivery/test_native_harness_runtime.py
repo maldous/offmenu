@@ -635,6 +635,13 @@ class RuntimeEngineTests(unittest.TestCase):
 
 
 class SealedCurrentFactoryTests(unittest.TestCase):
+    def use_real_task_git(self, workspace):
+        """Opt a real private task repository into Git reads, without fake identities."""
+        workspace=Path(workspace).resolve(strict=True)
+        workspace.relative_to(self.f.task_runtime.resolve(strict=True))
+        (workspace/'.git').resolve(strict=True).relative_to(workspace)
+        self.real_task_git_roots.add(str(workspace))
+
     def setUp(self):
         import hashlib
         self.stack=ExitStack();self.addCleanup(self.stack.close)
@@ -699,10 +706,13 @@ class SealedCurrentFactoryTests(unittest.TestCase):
         git('init','-q','-b','feature/test-current');git('add','.')
         git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','Qualified code fixture')
         config['source_head']=git('rev-parse','HEAD')
+        self.real_task_git_roots=set()
         def fixture_git(args,**kw):
             # Source reads retain the real guard's safe.directory option.
             source_prefix=['git','-c','safe.directory='+str(source),'-C',str(source)]
             if args[:len(source_prefix)]==source_prefix or args[:3]==['git','-C',str(source)]:
+                return REAL_CHECK_OUTPUT(args,**kw)
+            if args[:2]==['git','-C'] and args[2] in self.real_task_git_roots:
                 return REAL_CHECK_OUTPUT(args,**kw)
             return f.fixture.git_read(args,**kw)
         f.fixture.git.side_effect=fixture_git
@@ -761,6 +771,28 @@ class SealedCurrentFactoryTests(unittest.TestCase):
 
     def test_real_sealed_current_default_factory_and_native_http_readback(self):
         self.check_real_sealed_current_factory_and_readback()
+
+    def test_private_task_git_opt_in_reads_real_identity_and_changes(self):
+        workspace=self.f.task_runtime/'workspaces'/'real-task'
+        workspace.mkdir()
+        def git(*args):
+            return REAL_CHECK_OUTPUT(['git','-C',str(workspace),*args],text=True).strip()
+        git('init','-q','-b','feature/private-task')
+        target=workspace/'task.py';target.write_text('before\n')
+        git('add','.')
+        git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','Private task')
+        head=git('rev-parse','HEAD')
+        target.write_text('after\n')
+        self.use_real_task_git(workspace)
+        for arguments,expected in ((['rev-parse','HEAD'],head),
+                (['branch','--show-current'],'feature/private-task'),
+                (['diff','--name-only'],'task.py')):
+            self.assertEqual(self.f.fixture.git(['git','-C',str(workspace),*arguments],text=True).strip(),expected)
+        with self.assertRaises(ValueError):
+            self.use_real_task_git(self.f.fixture.source)
+        # Unregistered fixture repositories retain their original synthetic seam.
+        self.assertEqual(self.f.fixture.git(['git','-C',str(self.f.fixture.temp/'checkout-221'),
+            'rev-parse','HEAD'],text=True).strip(),'b'*40)
 
     def test_real_sealed_empty_linear_context_default_factory_and_readback(self):
         # Reseal only synthetic owner data; constructor, guard, selection reader,
