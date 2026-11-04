@@ -12,6 +12,8 @@ import subprocess
 import tempfile
 import errno
 import stat
+import ast
+from uuid import UUID
 
 from symphony_capacity import AdmissionError, valid_branch
 from stokowski_adapter import clone_current_workspace
@@ -123,6 +125,8 @@ def _snapshot(repository):
 def _source_paths(config, identifier, policy):
     if not re.fullmatch(r'UIF-[1-9][0-9]*',identifier):
         raise AdmissionError('project_source_issue')
+    if (Path(config['runtime_root'])/'role-sources'/(identifier+'.json')).exists():
+        raise AdmissionError('task_source_role_conflict')
     descriptor = policy.get('project_source',{})
     if (set(descriptor) != {'repository','branch','origin','source_repository','seed','accepted_facts_path'}
         or descriptor['repository'] != 'maldous/offmenu' or descriptor['branch'] != 'develop'
@@ -177,6 +181,171 @@ def _read_checkout(checkout, head, tree, branch):
         or _git(checkout,'--no-optional-locks','status','--porcelain','--untracked-files=all')
         or (checkout/'.git/objects/info/alternates').exists()):
         raise AdmissionError('project_source_checkout_drift')
+
+
+def validation_target_source(repository, head, targets):
+    """Check real target bytes at the selected commit before acquisition/effects."""
+    if not isinstance(targets,list) or not 1 <= len(targets) <= 4 or len(set(targets)) != len(targets):
+        raise AdmissionError('task_source_validation_targets')
+    for target in targets:
+        if not isinstance(target,str) or not re.fullmatch(
+                r'test_[A-Za-z0-9_]+\.[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+',target):
+            raise AdmissionError('task_source_validation_targets')
+        module,cls,method=target.split('.')
+        name='tests/delivery/'+module+'.py'
+        try:
+            entry=_git(repository,'ls-tree',head,'--',name).split()
+            if entry[:2] not in (['100644','blob'],['100755','blob']):
+                raise AdmissionError('task_source_validation_source')
+            if int(_git(repository,'cat-file','-s',head+':'+name)) > 1048576:
+                raise AdmissionError('task_source_validation_source')
+            tree=ast.parse(_git(repository,'show',head+':'+name))
+        except (OSError,subprocess.CalledProcessError,ValueError,SyntaxError) as error:
+            raise AdmissionError('task_source_validation_source') from error
+        if not any(isinstance(c,ast.ClassDef) and c.name==cls and any(
+                isinstance(f,(ast.FunctionDef,ast.AsyncFunctionDef)) and f.name==method for f in c.body)
+                for c in tree.body):
+            raise AdmissionError('task_source_validation_target_missing')
+
+
+def validate_task_source_roles(value, contracts):
+    """Root-sealed finite control grants; issue text and paths cannot select a role."""
+    if (type(value) is not dict or set(value)!={'version','control_repair'}
+        or type(value['version']) is not int or value['version']!=1
+        or type(value['control_repair']) is not dict or not 1<=len(value['control_repair'])<=32):
+        raise AdmissionError('task_source_roles_schema')
+    for name,grant in value['control_repair'].items():
+        contract=contracts.get(name,{})
+        if (type(name) is not str or not re.fullmatch(r'UIF-[1-9][0-9]*',name)
+            or type(grant) is not dict or set(grant)!={'repository','role','issue_id','project_id',
+                'head','tree','branch','validation_targets'}
+            or grant['repository']!='maldous/offmenu' or grant['role']!='control-repair'
+            or any(type(grant[k]) is not str or not re.fullmatch('[0-9a-f]{40}',grant[k]) for k in ('head','tree'))
+            or not valid_branch(grant['branch'])
+            or grant['issue_id']!=contract.get('issue_id') or grant['project_id']!=contract.get('project_id')
+            or grant['validation_targets']!=contract.get('validation_targets')):
+            raise AdmissionError('task_source_role_binding')
+        for key in ('issue_id','project_id'):
+            if type(grant[key]) is not str or str(UUID(grant[key]))!=grant[key]:
+                raise AdmissionError('task_source_role_binding')
+        targets=grant['validation_targets']
+        if (type(targets) is not list or not 1<=len(targets)<=4 or len(set(targets))!=len(targets)
+            or any(type(t) is not str or not re.fullmatch(
+                r'test_[A-Za-z0-9_]+\.[A-Za-z_][A-Za-z0-9_]*\.test_[A-Za-z0-9_]+',t) for t in targets)):
+            raise AdmissionError('task_source_validation_targets')
+    return value['control_repair']
+
+
+def _control_role(config, identifier, policy, source):
+    grants=validate_task_source_roles(policy['task_source_roles'],policy['contracts'])
+    if identifier not in grants:
+        raise AdmissionError('task_source_role_not_granted')
+    grant=grants[identifier]
+    source=Path(source)
+    # The protected caller pins this module and SOURCE, never a caller path.
+    if (not source.is_absolute() or source!=source.resolve()
+        or _git(source,'rev-parse','--show-toplevel')!=str(source)
+        or _git(source,'rev-parse','HEAD')!=config['source_head']
+        or _git(source,'rev-parse',grant['head']+'^{tree}')!=grant['tree']):
+        raise AdmissionError('task_source_control_custody')
+    try: _git(source,'merge-base','--is-ancestor',grant['head'],config['source_head'])
+    except subprocess.CalledProcessError as error:
+        raise AdmissionError('task_source_control_ancestry') from error
+    validation_target_source(source,grant['head'],grant['validation_targets'])
+    private=Path(config['runtime_root']);root=private/'role-sources'
+    selection=root/(identifier+'.json')
+    if (not private.is_absolute() or private!=private.resolve()
+        or any(q!=q.resolve() or not q.is_relative_to(private) for q in (root,selection))
+        or (private/'project-sources'/(identifier+'.json')).exists()):
+        raise AdmissionError('task_source_role_conflict')
+    return grant,source,root,selection
+
+
+def read_control_task_source(config, identifier, policy, source):
+    """Pure retained-source reader; never constructs a new selection or checkout."""
+    grant,source,root,selection_path=_control_role(config,identifier,policy,source)
+    if not selection_path.exists(): raise AdmissionError('task_source_not_materialized')
+    selection=_record(selection_path)
+    if (set(selection)!={'version','owner','issue','grant','source_repository','owner_policy'}
+        or type(selection['version']) is not int or selection['version']!=1
+        or selection['owner']!=config['owner'] or selection['issue']!=identifier
+        or selection['grant']!=grant or selection['source_repository']!=str(source)):
+        raise AdmissionError('task_source_role_selection_drift')
+    # Original policy reference is retained provenance, not rebound to a new policy.
+    ref=selection['owner_policy']
+    from stokowski_adapter import protected_owner_bytes
+    if type(ref) is not dict or set(ref)!={'path','sha256'}:
+        raise AdmissionError('task_source_role_authority_drift')
+    original=protected_owner_bytes(Path(ref['path']))
+    if hashlib.sha256(original).hexdigest()!=ref['sha256']:
+        raise AdmissionError('task_source_role_authority_drift')
+    authority=json.loads(original)
+    if (authority.get('owner')!=config['owner'] or authority.get('task_source_roles',{}).get(
+            'control_repair',{}).get(identifier)!=grant):
+        raise AdmissionError('task_source_role_authority_drift')
+    directory=root/grant['head']/identifier;checkout=directory/'checkout';path=directory/'acquisition.json'
+    if directory!=directory.resolve() or not path.exists():
+        raise AdmissionError('task_source_role_acquisition_incomplete')
+    expected=dict(version=1,selection_sha256=_sha(selection_path),source_checkout=str(checkout),
+        base=grant['head'],tree=grant['tree'],branch=grant['branch'],source_repository=str(source),
+        role='control-repair')
+    if _record(path)!=expected: raise AdmissionError('task_source_role_acquisition_drift')
+    _read_checkout(checkout,grant['head'],grant['tree'],grant['branch'])
+    return dict(repository=grant['repository'],head=grant['head'],tree=grant['tree'],
+        branch=grant['branch'],checkout=str(checkout),accepted=None,
+        ref=dict(path=str(path),sha256=_sha(path)))
+
+
+def acquire_control_task_source(current, identifier, policy, source):
+    """Acquire only a protected finite control grant, without changing SOURCE."""
+    current.guard()
+    if current.read_only or current.stopping or not current.owner_custody:
+        raise AdmissionError('task_source_role_owner_required')
+    grant,source,root,selection_path=_control_role(current.config,identifier,policy,source)
+    if selection_path.exists():
+        # Partial/unknown acquisition is retained and never retried here.
+        return read_control_task_source(current.config,identifier,policy,source)
+    directory=current.private(str(root/grant['head']/identifier))
+    checkout=directory/'checkout'
+    if directory.exists(): raise AdmissionError('task_source_role_retained_acquisition')
+    root.mkdir(parents=True,exist_ok=True,mode=0o700)
+    selection=dict(version=1,owner=current.config['owner'],issue=identifier,grant=grant,
+        source_repository=str(source),owner_policy=current.config['owner_intake_policy'])
+    _immutable(selection_path,selection)  # Intent BEFORE any clone; never replay partials.
+    directory.mkdir(parents=True,mode=0o700)
+    before=_snapshot(source)
+    # Bundle the guarded installed head (including the granted ancestor). Select
+    # the exact granted commit/branch privately, never create a ref in SOURCE.
+    preparation=Path(tempfile.mkdtemp(prefix='.control-source-',dir=directory))
+    bundle=preparation/'control.bundle';selected=preparation/'selected'
+    environment=child_environment(os.environ)
+    subprocess.run(['git','-c','safe.directory='+str(source),'-C',str(source),'bundle','create',
+        str(bundle),'HEAD'],check=True,capture_output=True,env=environment,timeout=90)
+    subprocess.run(['git','init','--quiet',str(selected)],check=True,capture_output=True,env=environment,timeout=90)
+    subprocess.run(['git','-C',str(selected),'fetch','--no-tags','--no-write-fetch-head',str(bundle),
+        'HEAD:refs/offmenu/control/current'],check=True,capture_output=True,env=environment,timeout=90)
+    subprocess.run(['git','-C',str(selected),'-c','core.hooksPath=/dev/null','checkout','-b',
+        grant['branch'],grant['head']],check=True,capture_output=True,env=environment,timeout=90)
+    clone_current_workspace(selected,checkout,grant['head'],grant['branch'])
+    if _snapshot(source)!=before: raise AdmissionError('task_source_control_changed')
+    current.guard()
+    _immutable(directory/'acquisition.json',dict(version=1,selection_sha256=_sha(selection_path),
+        source_checkout=str(checkout),base=grant['head'],tree=grant['tree'],branch=grant['branch'],
+        source_repository=str(source),role='control-repair'))
+    return read_control_task_source(current.config,identifier,policy,source)
+
+
+def preflight_project_source(config, identifier, policy, accepted):
+    """Pure accepted-source/target proof before provider or source acquisition."""
+    _,repository,_,selection_path,_=_source_paths(config,identifier,policy)
+    if selection_path.exists():
+        read_project_source(config,identifier,policy)  # Partial custody is not new work.
+        return
+    selected=_accepted(accepted)
+    if _git(repository,'rev-parse',selected['head']+'^{tree}')!=selected['tree']:
+        raise AdmissionError('project_source_tree')
+    targets=policy.get('contracts',{}).get(identifier,{}).get('validation_targets')
+    if targets is not None: validation_target_source(repository,selected['head'],targets)
 
 
 def read_project_source(config, identifier, policy):
@@ -236,6 +405,9 @@ def acquire_project_source(current, issue, policy, accepted):
             or not getattr(current,'owner_custody',None)):
             raise AdmissionError('project_source_not_materialized')
         selected = _accepted(accepted)
+        targets=policy.get('contracts',{}).get(identifier,{}).get('validation_targets')
+        if targets is not None:
+            validation_target_source(repository,selected['head'],targets)
         selection = dict(version=1,owner=current.config['owner'],issue=identifier,route=route,
             accepted=selected,control_source_head=current.config['source_head'],source_before=_snapshot(repository))
         root.mkdir(parents=True,exist_ok=True,mode=0o700)
