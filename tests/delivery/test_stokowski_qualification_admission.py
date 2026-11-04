@@ -32,6 +32,75 @@ REAL_POPEN=subprocess.Popen
 
 
 class QualificationAdmissionTests(unittest.TestCase):
+    def test_actual_coding_producer_bypasses_discovery_recovery_and_reaches_existing_consumer(self):
+        team='00000000-0000-4000-8000-000000000950';done='00000000-0000-4000-8000-000000000951'
+        coding=dict(states=['Todo'],assignee_ids=['fixture-owner'],allow_unassigned=False,
+            allowed_files=['README.md'],resources=self.resources,timeout_seconds=5,
+            source_outcome=dict(full_issue_contract=False))
+        policy=dict(schema='offmenu-owner-policy-intake/1',owner=self.authority['owner'],source_head='c'*40,
+            coordinator_runtime=str(self.runtime),contracts={},workclass=dict(assignee_id='fixture-owner',
+                project_ids=[adapter.PROJECT],selection_label='',allowed_files=['README.md'],resources=self.resources,
+                acceptance=['Synthetic qualification'],timeout_seconds=5,coding=coding,
+                discovery=dict(states=['In Review'],assignee_ids=[],allow_unassigned=True,read_files=['README.md'])))
+        ref=dict(path='/etc/offmenu/coding-policy.json',sha256=hashlib.sha256(json.dumps(policy).encode()).hexdigest())
+        self.current.config['owner_intake_policy']=ref
+        selection=dict(identifier=self.issue.identifier,issue_id=self.issue.id,project_id=adapter.PROJECT,
+            assignee_id='fixture-owner',dependencies=[],title='Fixture',description='Source only',state='Todo',
+            coding_class_sha256=capacity.digest(coding),source_outcome=dict(full_issue_contract=False,
+                team_id=team,done_state_id=None,description_sha256=hashlib.sha256(b'Source only').hexdigest()))
+        source=dict(head=self.spec['head'],branch=self.spec['branch'],checkout=str(self.workspace))
+        with patch.object(prepare,'owner_policy_task_source',return_value=source), \
+             patch.object(prepare,'_coding_source_comparison',return_value=[]):
+            produced,authority=prepare.owner_qualification_spec(self.current.config,policy,selection)
+            discovery_selection={k:v for k,v in selection.items() if k not in ('coding_class_sha256','source_outcome')}
+            discovery_selection.update(discovery_only=True,assignee_id=None,state='In Review')
+            discovery,_=prepare.owner_qualification_spec(self.current.config,policy,discovery_selection)
+        self.assertNotIn('Root-sealed CONTROL head:',produced['prompt'])
+        self.assertIn('Accepted TASK head: '+source['head']+'. CONTROL head: '+'c'*40+'.',produced['prompt'])
+        self.assertIn('Root-sealed CONTROL head: '+'c'*40+'.',discovery['prompt'])
+        candidate=Path(produced['workspace']);adapter.qualification_mkdirs(self.root,candidate.parent)
+        self.workspace.rename(candidate);self.workspace=candidate;self.spec=produced;self.authority=authority
+        Path(authority['qualification']['path']).write_bytes(prepare._publication_bytes(produced))
+        self.current._private_pin=MethodType(adapter.CurrentWork._private_pin,self.current)
+        self.reference='owner-policy:'+ref['sha256']+':'+self.issue.identifier
+        self.record.update(reference=self.reference,owner_policy=ref,selection=selection,authority=authority,issue_id=self.issue.id)
+        child=SimpleNamespace(pid=os.getpid()+100000,poll=lambda:0,wait=Mock())
+        with patch.object(adapter.subprocess,'Popen',return_value=child),patch.object(capacity,'host_snapshot',return_value=self.host):
+            with self.assertRaisesRegex(capacity.AdmissionError,'qualification_proposal_pending'):
+                self.boundary(self.record,{'resources':self.resources},authority)
+        directory=Path(self.record['qualification_intent']['directory']);intent=self.record['qualification_intent']
+        lease=intent['reservation']['lease']
+        checkpoint(directory/'worker-start.json',dict(lease=lease,pid=child.pid,parent_pid=os.getpid(),
+            intent_sha256=intent['reservation']['intent_sha256']))
+        core=dict(schema='offmenu-qualification-proposal/1',proposal='Bounded coding qualification',missing_inputs=['Exact coding inputs'])
+        checkpoint(candidate/produced['output'],core)
+        result=dict(status='succeeded',origin='native-qualification',lease=lease,child_tree_gone=True,exit_code=0,
+            turn_completed=True,requested_model=adapter.MODEL,requested_effort='medium',provider_route='codex-chatgpt',
+            authority='proposal-only',output_sha256=adapter.file_sha(candidate/produced['output']),proposal=core)
+        checkpoint(directory/'result.json',result)
+        capacity.Pool(self.policy['symphony']['pool_path'],self.policy).finish(lease,True,'succeeded')
+        remote=dict(id=self.issue.id,identifier=self.issue.identifier,title='Fixture',description='Source only',
+            state={'name':'Todo'},project={'id':adapter.PROJECT},assignee={'id':'fixture-owner'},delegate=None,
+            labels={'nodes':[]},inverseRelations={'nodes':[]},team={'id':team,'states':{'nodes':[
+                {'id':done,'name':'Done','type':'completed'}]}})
+        client=SimpleNamespace(_graphql=AsyncMock(return_value={'issue':remote}))
+        with patch.object(self.current,'_qualification_terminal_evidence',side_effect=AssertionError('discovery-only validator')), \
+             patch.object(prepare,'owner_intake_policy',return_value=policy),patch.object(prepare,'owner_policy_permit'), \
+             patch.object(prepare,'owner_policy_task_source',return_value=source), \
+             patch.object(prepare,'_coding_source_comparison',return_value=[]), \
+             patch.object(prepare,'owner_policy_contract',wraps=prepare.owner_policy_contract) as consumer:
+            self.assertIsNone(self.current.recover_qualification(self.issue.identifier))
+            with self.assertRaisesRegex(capacity.AdmissionError,'owner_policy_qualification_receipt_or_missing_inputs'):
+                asyncio.run(prepare.owner_policy_candidate(self.current,client,self.issue,{'project_id':adapter.PROJECT}))
+            consumer.assert_called_once()  # Genuine pre-existing strict consumer, not a stub.
+            # Applicability also precedes coding prelaunch status parsing; the
+            # unchanged existing consumer still owns all receipt validation.
+            self.record['qualification_result']['record'].update(status='failed',child_started=False,
+                error_type='ConfinementError',launch_classification='confinement-prelaunch-refusal')
+            self.assertIsNone(self.current.recover_qualification(self.issue.identifier))
+            self.current.config['owner_intake_policy']=dict(path='/etc/offmenu/new.json',sha256='b'*64)
+            self.assertEqual(self.current.recover_qualification(self.issue.identifier)['kind'],'unsupported-migration')
+
     def test_qualified_writable_startup_preserves_old_stop_reader_keeps_original(self):
         fixture=fixtures.CurrentDispatchTests('test_native_qualification_intent_once_readonly_proposal_no_approval')
         fixture.setUp();self.addCleanup(fixture.doCleanups)

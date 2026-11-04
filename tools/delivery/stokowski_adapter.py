@@ -1035,7 +1035,7 @@ class CurrentWork:
         return value
 
     def _qualification_terminal_evidence(self, issue):
-        """Reopen original pins, not a spec regenerated against newer CONTROL."""
+        """Discovery-role pins only; caller checks role before this validator."""
         record=self.state['intake'][issue];authority=record['authority']
         spec=self._private_pin(authority['qualification']);selection=record['selection']
         workspace=self.private(spec['workspace']);directory=qualification_directory(workspace)
@@ -1123,6 +1123,13 @@ class CurrentWork:
         record=self.state.get('intake',{}).get(issue,{})
         if not record.get('qualification_intent'):
             return None
+        if record.get('selection',{}).get('discovery_only') is not True:
+            if record.get('owner_policy')==self.config.get('owner_intake_policy'):
+                return None  # Ordinary coding keeps its existing strict consumer.
+            return self.qualification_disposition(issue,'unsupported-migration',
+                'Existing owner must qualify this retained coding generation; discovery migration cannot promote or retry it.',
+                evidence=dict(reference=record.get('reference'),spec=record.get('authority',{}).get('qualification'),
+                    result=record.get('qualification_result')))
         try:
             record,spec,directory,result,refs=self._qualification_terminal_evidence(issue)
             prelaunch=(result.get('status')=='failed' and result.get('child_started') is False
