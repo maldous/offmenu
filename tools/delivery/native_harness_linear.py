@@ -7,6 +7,7 @@ tail require their own sealed class authority and original acceptance proofs.
 """
 from dataclasses import asdict, is_dataclass
 import copy
+import hashlib
 import json
 import re
 from uuid import UUID
@@ -40,6 +41,7 @@ MUTATIONS = {
 }
 MAX_PAGES = 20
 PAGE_SIZE = 50
+MAX_NATIVE_TEXT_CHARS = 262144
 
 
 def require(ok, code):
@@ -79,6 +81,20 @@ def new_work_body(proposal):
             json.dumps({'semantic': semantic, 'provenance': {
                 key: proposal[key] for key in ('source', 'producer', 'signal', 'warrant')}},
                 sort_keys=True, separators=(',', ':'), ensure_ascii=True, allow_nan=False))
+
+
+def native_text_digest(value):
+    """Bounded native text, with the existing canonical JSON-string hash meaning.
+
+    Handoff fingerprint has a 4096-character field bound, which does not apply
+    to an assembled native description. ASCII escaping preserves short-body
+    hashes, including quotes, control characters, Unicode and surrogate pairs.
+    """
+    require(type(value) is str and len(value) <= MAX_NATIVE_TEXT_CHARS,
+            'new_work_native_text_bounds')
+    encoded = json.dumps(value, sort_keys=True, separators=(',', ':'),
+                         ensure_ascii=True, allow_nan=False).encode('ascii')
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def _work_paths(value):
@@ -394,7 +410,7 @@ class NativeLinearAdapter:
                         and (node.get('description') is None or type(node['description']) is str),
                         'new_work_readback_shape')
                 description = node.get('description') or ''
-                require(len(description) <= 262144, 'new_work_readback_shape')
+                require(len(description) <= MAX_NATIVE_TEXT_CHARS, 'new_work_readback_shape')
                 if marker not in description and node['title'] != proposal['title']:
                     continue
                 require(description.startswith(marker + '\n\n'), 'new_work_ambiguous_existing_issue')
@@ -412,7 +428,7 @@ class NativeLinearAdapter:
                 require(type(node.get('identifier')) is str and 0 < len(node['identifier']) <= 128,
                         'new_work_native_identity')
                 matches.append(node['id'])
-                bodies.append(fingerprint(description))
+                bodies.append(native_text_digest(description))
             info = connection.get('pageInfo')
             require(type(info) is dict and type(info.get('hasNextPage')) is bool, 'linear_pagination_shape')
             if not info['hasNextPage']:
@@ -456,7 +472,7 @@ class NativeLinearAdapter:
                 require(not expected_ids or evidence['native_ids'] == expected_ids, 'new_work_created_identity')
                 expected_body = created.get('native_body_sha256')
                 if expected_body is None and 'created_id' in created:
-                    expected_body = fingerprint(new_work_body(previous['action']['proposal']))
+                    expected_body = native_text_digest(new_work_body(previous['action']['proposal']))
                 require(expected_body is None or evidence['native_body_sha256'] == expected_body,
                         'new_work_created_content')
             self._save(current, bound, action, 'verified', evidence)
@@ -469,7 +485,7 @@ class NativeLinearAdapter:
                 if prior_evidence.get('created_id') or prior_ids:
                     evidence['created_id'] = prior_evidence.get('created_id') or prior_ids[0]
                     evidence['native_body_sha256'] = (prior_evidence.get('native_body_sha256')
-                        or fingerprint(new_work_body(previous['action']['proposal'])))
+                        or native_text_digest(new_work_body(previous['action']['proposal'])))
             self._save(current, bound, action, status, evidence)
             return self._result(bound, status)
         return self._result(bound, 'ready')
@@ -483,6 +499,10 @@ class NativeLinearAdapter:
             return observed
         self._validate(current, binding, action)
         require(self._record(current, bound, action) is None, 'linear_concurrent_intent')
+        native_body = native_body_digest = None
+        if action['kind'] == 'linear-ensure-issue':
+            native_body = new_work_body(action['proposal'])
+            native_body_digest = native_text_digest(native_body)
         self._save(current, bound, action, 'pending')
         # A save failure prevents the call. Cancellation/process loss afterwards
         # retains pending intent, and all reentry is read-only reconciliation.
@@ -494,7 +514,7 @@ class NativeLinearAdapter:
             proposal = action['proposal']
             payload = {'teamId': proposal['team_id'], 'projectId': proposal['project_id'],
                        'parentId': proposal['parent_id'], 'title': proposal['title'],
-                       'description': new_work_body(proposal)}
+                       'description': native_body}
         else:
             payload = {'issueId': bound['issue_id'], 'body': milestone_body(action)}
         field, input_type = (('issueCreate', 'IssueCreateInput!') if action['kind'] == 'linear-ensure-issue'
@@ -513,7 +533,7 @@ class NativeLinearAdapter:
                 created_id = result[field].get('issue', {}).get('id')
                 uuid(created_id)
                 created_evidence = {'created_id': created_id,
-                                    'native_body_sha256': fingerprint(payload['description'])}
+                                    'native_body_sha256': native_body_digest}
                 self._save(current, bound, action, 'pending', created_evidence)
         except httpx.HTTPStatusError as error:
             status = 'denied' if error.response.status_code in (401, 403) else 'unknown'

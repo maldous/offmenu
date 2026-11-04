@@ -225,6 +225,13 @@ between arbitrary differently worded issues.
 Only after complete absence readback does the adapter persist the exact action
 and pending intent, then make one native `issueCreate` call. Native UUID and
 content readback establish verification; transport success alone does not.
+Assembled native descriptions use `native_text_digest`, bounded to 262144
+characters. It hashes the same canonical ASCII-escaped JSON string encoding as
+existing short-body hashes, including non-ASCII and escaped text; it does not
+change the handoff contract's per-field string bound or the 4096-character
+warrant limit. The expected body digest is validated before saving creation
+intent and calling the provider. Readback and retained expected/fallback body
+comparisons use that same native-text digest.
 If the first receipt save fails after a validated returned UUID, failure
 handling retains that UUID and expected content hash in the unknown record
 before readback. A second storage failure propagates instead of verifying.

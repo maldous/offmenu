@@ -474,6 +474,45 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.step())['status'], 'verified')
         self.assertEqual(len(self.writes), 1)
 
+    async def test_supported_4096_warrant_verifies_native_body_and_reopen_once(self):
+        self.proposal['warrant'] = 'w'*4096
+        self.rebind()
+        body = self.linear.new_work_body(self.proposal)
+        self.assertGreater(len(body), 4096)
+        self.assertEqual((await self.step())['status'], 'verified')
+        evidence = self.current.state[STORE][self.bound.operation_id]['evidence']
+        self.assertEqual(evidence['native_ids'], [self.created_id])
+        self.assertEqual(evidence['native_body_sha256'], self.linear.native_text_digest(body))
+        self.reopen()
+        self.assertEqual((await self.step())['status'], 'verified')
+        self.assertEqual(len(self.writes), 1)
+
+    async def test_native_body_digest_failure_holds_before_intent_or_create(self):
+        with patch.object(self.linear, 'new_work_body', return_value='x'*262145):
+            with self.assertRaisesRegex(LinearEffectHold, 'new_work_native_text_bounds'):
+                await self.step()
+        self.assertEqual(self.writes, [])
+        self.assertFalse(self.path.exists())
+
+    async def test_body_digest_precedes_create_and_returned_uuid_precedes_read_hash(self):
+        digest = self.linear.native_text_digest
+        before_create = 0
+
+        def checked_digest(body):
+            nonlocal before_create
+            if not self.writes:
+                self.assertFalse(self.path.exists())
+                before_create += 1
+            else:
+                record = json.loads(self.path.read_text())[STORE][self.bound.operation_id]
+                self.assertEqual(record['evidence']['created_id'], self.created_id)
+            return digest(body)
+
+        with patch.object(self.linear, 'native_text_digest', side_effect=checked_digest):
+            self.assertEqual((await self.step())['status'], 'verified')
+        self.assertEqual(before_create, 1)
+        self.assertEqual(len(self.writes), 1)
+
     async def test_verified_identity_and_full_content_cannot_silently_rebind(self):
         self.assertEqual((await self.step())['status'], 'verified')
         self.mode = 'read-error'
@@ -848,3 +887,26 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(key=key), self.assertRaises(LinearEffectHold):
                 self.select_parent(0)
         self.assertEqual(self.calls, [])
+
+
+class NativeTextDigestTests(unittest.TestCase):
+    def test_short_escaped_and_non_ascii_text_keeps_existing_hash_meaning(self):
+        from native_harness_linear import native_text_digest
+        for body in ('', 'ordinary text', 'quotes" backslash\\ newline\n tab\t',
+                     'café 🍲 \u2028', '\ud800', 'x'*4096):
+            with self.subTest(body=repr(body[:40])):
+                self.assertEqual(native_text_digest(body), fingerprint(body))
+
+    def test_native_text_limit_does_not_change_handoff_string_bound(self):
+        import hashlib
+        from native_harness_linear import native_text_digest
+        from native_harness_contract import ContractError
+        body = 'é'*262144
+        canonical = json.dumps(body, sort_keys=True, separators=(',', ':'),
+                               ensure_ascii=True, allow_nan=False).encode('ascii')
+        self.assertEqual(native_text_digest(body), hashlib.sha256(canonical).hexdigest())
+        with self.assertRaisesRegex(ContractError, 'json_string_bounds'):
+            fingerprint('x'*4097)
+        for invalid in (body+'x', None, b'text'):
+            with self.assertRaisesRegex(LinearEffectHold, 'new_work_native_text_bounds'):
+                native_text_digest(invalid)
