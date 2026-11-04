@@ -1196,6 +1196,13 @@ class CurrentDispatchTests(unittest.TestCase):
         self.stack.enter_context(patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()))
         self.stack.enter_context(patch.object(adapter,'current_config',side_effect=lambda r:
             (adapter.read_record(sealed),sealed,{'synthetic':'sealed owner'})))
+        def fixture_git(args,**kwargs):
+            # The sealed source reader adds command-local trust for this SOURCE.
+            # Normalize only that prefix for the existing synthetic Git objects.
+            if args[:5]==['git','-c','safe.directory='+str(self.source),'-C',str(self.source)]:
+                args=['git',*args[3:]]
+            return self.git_read(args,**kwargs)
+        self.git.side_effect=fixture_git
         self.current = adapter.CurrentWork(self.runtime)
         effect = dict(operation_id=binding['operation_id'],status='ready',child_tree_gone=True)
         authorize = unittest.mock.Mock(return_value=True)
