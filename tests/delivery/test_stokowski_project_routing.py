@@ -17,6 +17,22 @@ OFFMENU = project_route(adapter.PROJECT)
 UIF = project_route('ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0')
 
 
+class ExplicitProjectRouteTests(unittest.TestCase):
+    def test_cq_route_needs_selected_context_and_never_changes_legacy_defaults(self):
+        from test_native_harness_contract import project_binding
+        from symphony_tasks import validated_project_route,PROJECT_ROUTES
+        binding=project_binding();before=copy.deepcopy(PROJECT_ROUTES)
+        with self.assertRaises(AdmissionError):project_route(binding['project_id'])
+        route=project_route(binding['project_id'],project_binding=binding)
+        self.assertEqual(route,dict(project_id=binding['project_id'],project_slug='656f1967b41c'))
+        self.assertEqual(validated_project_route(route,project_binding=binding),route)
+        for bad in [dict(route,project_slug=OFFMENU['project_slug']),OFFMENU,UIF]:
+            with self.assertRaises(AdmissionError):validated_project_route(bad,project_binding=binding)
+        self.assertEqual(project_route(adapter.PROJECT),OFFMENU)
+        self.assertEqual(PROJECT_ROUTES,before)
+        with self.assertRaises(AdmissionError):project_route(binding['project_id'])
+
+
 class ProjectRoutingTests(unittest.TestCase):
     def setUp(self):
         self.f = fixtures.CurrentDispatchTests(methodName='runTest')

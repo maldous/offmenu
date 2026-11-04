@@ -60,5 +60,67 @@ class ManifestContracts(unittest.TestCase):
             p.write_text('{"version":1,"version":1}')
             with self.assertRaisesRegex(AdmissionError,'duplicate'):load_manifest(p)
 
+    def test_explicit_assessment_context_loads_only_bound_readonly_manifest(self):
+        from test_native_harness_contract import project_binding
+        binding=project_binding()
+        d=self.manifest();task=d['tasks']['UIF-1']
+        task.update(allowed_paths=[],stage='review',input_paths=['.github/workflows/sonar.yml','sonar-project.properties'],
+            stage_binding=dict(entry={'origin':'reviewed-source-v1'},identity='d'*64,inputs={}))
+        d.update(project_id=binding['project_id'],branch=binding['source']['branch'],
+                 base_revision=binding['source']['head'],tasks={'UIF-1':task})
+        with tempfile.TemporaryDirectory() as directory:
+            p=Path(directory)/'manifest.json';p.write_text(json.dumps(d))
+            self.assertEqual(load_manifest(p,expected_branch=None,project_binding=binding),d)
+            with self.assertRaisesRegex(AdmissionError,'manifest_identity'):load_manifest(p,expected_branch=None)
+            for mutate in [lambda v:v.update(project_id=launch.PROJECT_ID),
+                           lambda v:v.update(base_revision='0'*40),
+                           lambda v:v.update(branch='feature/wrong'),
+                           lambda v:v['tasks']['UIF-1'].update(allowed_paths=['internal/cli/cli.go']),
+                           lambda v:v['tasks']['UIF-1'].update(stage='coding')]:
+                bad=copy.deepcopy(d);mutate(bad);p.write_text(json.dumps(bad))
+                with self.assertRaises(AdmissionError):
+                    load_manifest(p,expected_branch=None,project_binding=binding)
+            bad=copy.deepcopy(d)
+            for name in ('stage','input_paths','stage_binding'):bad['tasks']['UIF-1'].pop(name)
+            bad['tasks']['UIF-1']['allowed_paths']=['internal/cli/cli.go'];p.write_text(json.dumps(bad))
+            with self.assertRaisesRegex(AdmissionError,'manifest_assessment_read_only'):
+                load_manifest(p,expected_branch=None,project_binding=binding)
+
+    def test_explicit_binding_cannot_be_supplied_by_manifest_or_change_lease_identity(self):
+        from test_native_harness_contract import project_binding
+        from tools.delivery.symphony_tasks import manifest_digest,runtime_lease_ids
+        d=self.manifest();identity=manifest_digest(d);leases=runtime_lease_ids('/synthetic/original',d)
+        binding=project_binding('offmenu','product');binding['source'].update(head=d['base_revision'],branch=d['branch'])
+        with tempfile.TemporaryDirectory() as directory:
+            p=Path(directory)/'manifest.json';p.write_text(json.dumps(d))
+            self.assertEqual(load_manifest(p,project_binding=binding),d)
+            self.assertEqual(manifest_digest(d),identity)
+            self.assertEqual(runtime_lease_ids('/synthetic/original',d),leases)
+            p.write_text(json.dumps({**d,'project_binding':binding}))
+            with self.assertRaisesRegex(AdmissionError,'manifest_fields'):load_manifest(p)
+
+    def test_same_issue_in_two_project_contexts_keeps_disjoint_lease_identities(self):
+        from test_native_harness_contract import project_binding
+        from tools.delivery.symphony_tasks import runtime_lease_ids
+        manifests=[]
+        with tempfile.TemporaryDirectory() as directory:
+            path=Path(directory)/'manifest.json'
+            for project in ('cq','offmenu'):
+                binding=project_binding(project)
+                d=self.manifest();task=d['tasks']['UIF-1']
+                task.update(allowed_paths=[],stage='review',input_paths=['sonar-project.properties'],
+                    stage_binding=dict(entry={'origin':'reviewed-source-v1'},identity='d'*64,inputs={}))
+                d.update(project_id=binding['project_id'],base_revision=binding['source']['head'],
+                    branch=binding['source']['branch'],tasks={'UIF-1':task})
+                path.write_text(json.dumps(d))
+                manifests.append(load_manifest(path,expected_branch=None,project_binding=binding))
+            original=copy.deepcopy(manifests[1])
+            self.assertNotEqual(runtime_lease_ids('/synthetic/shared',manifests[0]),
+                                runtime_lease_ids('/synthetic/shared',manifests[1]))
+            bad=project_binding();bad['repository']='maldous/offmenu'
+            with self.assertRaises(AdmissionError):
+                load_manifest(path,expected_branch=None,project_binding=bad)
+            self.assertEqual(manifests[1],original)
+
 
 if __name__=='__main__':unittest.main()

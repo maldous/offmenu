@@ -17,6 +17,75 @@ POLICY = ROOT / 'config/delivery-release-policy.json'
 SCHEMA = ROOT / 'contracts/schemas/delivery-handoff-v1.schema.json'
 
 
+def project_binding(project='cq', role='assessment'):
+    """Synthetic protected context; not a real CQ issue or admission."""
+    cq = project == 'cq'
+    return dict(version=1, kind='project-source-binding-v1',
+        project_id='98c8070a-2fb0-438c-9358-634064bf3cca' if cq else 'ce60c1ab-a732-4a71-8471-14c9dc393886',
+        project_slug='656f1967b41c' if cq else 'ccd080f4f6f0',
+        team_id='53f584e7-70a1-4b1e-b982-b815210e47d4',
+        repository='maldous/CircularQuay' if cq else 'maldous/offmenu',
+        issue_prefix='UIF', role=role,
+        source=dict(head='a'*40, tree='b'*40, branch='feature/initial-implementation' if cq else 'feature/product-fixture'),
+        authority=dict(path='/synthetic/owner-source-authority.json', sha256='c'*64))
+
+
+class ProjectBindingTests(unittest.TestCase):
+    def test_original_v1_schema_bytes_are_not_generalized_in_place(self):
+        self.assertEqual(hashlib.sha256(SCHEMA.read_bytes()).hexdigest(),
+            '47b39354914de986dcbc6e9e8148882fda6b8f82441c7d1abe624d9909830ae3')
+
+    def test_selected_project_source_is_pure_detached_and_role_bound(self):
+        for project, role in [('cq','assessment'), ('offmenu','product'), ('offmenu','control-repair')]:
+            selected = project_binding(project, role)
+            before = copy.deepcopy(selected)
+            source = dict(repository=selected['repository'], **selected['source'])
+            with patch.object(Path, 'open', side_effect=AssertionError('pure reader')):
+                self.assertEqual(contract.validate_project_source(source, selected,
+                    project_id=selected['project_id'], role=role), source)
+                result = contract.validate_project_binding(selected)
+            result['source']['head'] = '0'*40
+            self.assertEqual(selected, before)
+
+    def test_crossed_project_repository_role_and_original_source_refuse(self):
+        selected = project_binding()
+        source = dict(repository=selected['repository'], **selected['source'])
+        for key, value in [('repository','maldous/offmenu'), ('head','0'*40),
+                           ('tree','0'*40), ('branch','feature/wrong')]:
+            with self.subTest(key=key), self.assertRaises(contract.ContractError):
+                contract.validate_project_source({**source, key:value}, selected,
+                    project_id=selected['project_id'], role='assessment')
+        for selectors in [dict(project_id=project_binding('offmenu')['project_id'],role='assessment'),
+                          dict(project_id=selected['project_id'],role='control-repair')]:
+            with self.assertRaisesRegex(contract.ContractError,'project_source_selector'):
+                contract.validate_project_source(source,selected,**selectors)
+
+    def test_binding_cannot_register_arbitrary_repo_namespace_or_cq_coding(self):
+        for key, value in [('version',True), ('repository','other/arbitrary'),
+                           ('repository','maldous/offmenu'), ('project_slug','ccd080f4f6f0'),
+                           ('project_id','00000000-0000-4000-8000-000000000099'),
+                           ('team_id','00000000-0000-4000-8000-000000000099'),
+                           ('issue_prefix','CQ'), ('role','product'), ('role','control-repair')]:
+            with self.subTest(key=key,value=value), self.assertRaises(contract.ContractError):
+                contract.validate_project_binding({**project_binding(),key:value})
+        value=project_binding();value['authority']['path']='/synthetic/../private'
+        with self.assertRaises(contract.ContractError):contract.validate_project_binding(value)
+        with self.assertRaises(contract.ContractError):
+            contract.validate_project_binding({**project_binding(),'worker_approved':True})
+
+    def test_control_source_cannot_satisfy_product_or_assessment_selection(self):
+        product=project_binding('offmenu','product')
+        control=project_binding('offmenu','control-repair')
+        control['source'].update(head='1'*40,tree='2'*40,branch='feature/control-repair')
+        source=dict(repository=control['repository'],**control['source'])
+        with self.assertRaisesRegex(contract.ContractError,'project_source_binding'):
+            contract.validate_project_source(source,product,project_id=product['project_id'],role='product')
+        with self.assertRaisesRegex(contract.ContractError,'project_source_selector'):
+            contract.validate_project_source(source,control,project_id=control['project_id'],role='assessment')
+        self.assertEqual(contract.validate_project_source(source,control,
+            project_id=control['project_id'],role='control-repair'),source)
+
+
 class NativeHarnessContractTests(unittest.TestCase):
     def setUp(self):
         self.policy = contract.load_release_policy(POLICY)

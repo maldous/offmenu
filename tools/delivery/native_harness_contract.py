@@ -83,6 +83,65 @@ def _copy(value):
     return json.loads(_snapshot(value))
 
 
+def validate_project_binding(value):
+    """Validate owner-selected context, not a grant supplied by a task.
+
+    The existing protected config reader must select and pin this argument.
+    This pure reader neither opens authority references nor admits execution.
+    CQ's currently selected capability is assessment only. V1 policy, schema
+    and receipt readers below retain their original interpretation.
+    """
+    v = _copy(value)
+    _require(type(v) is dict and set(v) == {
+        'version', 'kind', 'project_id', 'project_slug', 'team_id',
+        'repository', 'issue_prefix', 'role', 'source', 'authority'}, 'project_binding_fields')
+    _require(type(v['version']) is int and v['version'] == 1
+             and v['kind'] == 'project-source-binding-v1', 'project_binding_version')
+    # These are the reviewed project pairs, not a caller-extensible registry.
+    pairs = {
+        'ce60c1ab-a732-4a71-8471-14c9dc393886': ('ccd080f4f6f0', 'maldous/offmenu'),
+        'ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0': ('21558318e036', 'maldous/offmenu'),
+        '98c8070a-2fb0-438c-9358-634064bf3cca': ('656f1967b41c', 'maldous/CircularQuay'),
+    }
+    _require(type(v['project_id']) is str and v['project_id'] in pairs,
+             'project_binding_identity')
+    _require((v['project_slug'], v['repository']) == pairs[v['project_id']]
+             and v['team_id'] == '53f584e7-70a1-4b1e-b982-b815210e47d4'
+             and v['issue_prefix'] == 'UIF', 'project_binding_pair')
+    roles = ('assessment',) if v['repository'] == 'maldous/CircularQuay' else (
+        'assessment', 'product', 'control-repair')
+    _require(v['role'] in roles, 'project_binding_role')
+    source = v['source']
+    _require(type(source) is dict and set(source) == {'head', 'tree', 'branch'},
+             'project_binding_source')
+    _require(all(type(source[k]) is str and re.fullmatch('[0-9a-f]{40}', source[k])
+                 for k in ('head', 'tree')), 'project_binding_source')
+    branch = source['branch']
+    _require(type(branch) is str and (branch in ('develop', 'main') or
+             re.fullmatch(r'(?:feature|bugfix)/[a-z0-9][a-z0-9/-]{0,159}', branch)
+             and not branch.endswith('/') and '//' not in branch), 'project_binding_branch')
+    ref = v['authority']
+    _require(type(ref) is dict and set(ref) == {'path', 'sha256'}
+             and type(ref['path']) is str and ref['path'].startswith('/')
+             and type(ref['sha256']) is str and re.fullmatch('[0-9a-f]{64}', ref['sha256']),
+             'project_binding_authority')
+    _path(ref['path'])
+    return v
+
+
+def validate_project_source(value, binding, *, project_id, role):
+    """Bind original source to protected context without future effect facts."""
+    selected = validate_project_binding(binding)
+    v = _copy(value)
+    _require(project_id == selected['project_id'] and role == selected['role'],
+             'project_source_selector')
+    _require(type(v) is dict and set(v) == {'repository', 'head', 'tree', 'branch'},
+             'project_source_fields')
+    _require(v == dict(repository=selected['repository'], **selected['source']),
+             'project_source_binding')
+    return v
+
+
 def _policy(value):
     p = _copy(value)
     _require(type(p) is dict and set(p) == {
