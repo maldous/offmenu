@@ -29,6 +29,70 @@ REAL_POPEN=subprocess.Popen
 
 
 class QualificationAdmissionTests(unittest.TestCase):
+    def test_real_bootstrap_imports_packages_once_without_pythonpath_no_model(self):
+        command=adapter.qualification_command(self.runtime,self.reference)
+        # Execute the actual -I/-B bootstrap prefix; replace only the terminal
+        # model-capable call with startup import/identity checks, never a child.
+        prefix,call=command[4].rsplit(';m.qualification_child',1)
+        self.assertEqual(call,'(Path(sys.argv[2]),sys.argv[3])')
+        check=(";import native_harness_runtime,stokowski_prepare;"
+               "assert m.CurrentWork is stokowski_prepare.CurrentWork;"
+               "assert Path(native_harness_runtime.__file__).resolve()==source/'tools/delivery/native_harness_runtime.py';"
+               "print('startup-only: canonical adapter and offmenu.delivery imported')")
+        command[4]=prefix+check
+        env=worker.child_environment(os.environ)
+        self.assertNotIn('PYTHONPATH',env)
+        env['PYTHONPATH']=str(self.root/'untrusted-import-root')  # -I ignores it.
+        done=subprocess.run(command,cwd=self.root,env=env,capture_output=True,text=True,timeout=15)
+        self.assertEqual(done.returncode,0,done.stderr)
+        self.assertIn('startup-only:',done.stdout)
+        # Without the sealed src root, this development venv's editable install
+        # selects another checkout (installed service has no such fallback).
+        command[4]=command[4].replace(",str(source/'src')",'')
+        broken=subprocess.run(command,cwd=self.root,env=env,capture_output=True,text=True,timeout=15)
+        self.assertNotEqual(broken.returncode,0)
+        self.assertRegex(broken.stderr,'ModuleNotFoundError|ImportError')
+        self.assertIn('offmenu',broken.stderr)
+
+    def test_bounded_stderr_keeps_exited_unknown_and_model_started_leases_held(self):
+        directory=self.workspace/'qualification-runtime'
+        fake=SimpleNamespace(pid=os.getpid()+100000,poll=lambda:None,wait=Mock())
+        with patch.object(adapter.subprocess,'Popen',return_value=fake), \
+             patch.object(capacity,'host_snapshot',return_value=self.host):
+            with self.assertRaisesRegex(capacity.AdmissionError,'qualification_proposal_pending'):
+                self.boundary(self.record,{'resources':self.resources},self.authority)
+        original=(directory/'intent.json').read_bytes()
+        # Real finite process emits excessive stderr; it is not a qualifier or
+        # model and has no provider/config/lease access.
+        process=REAL_POPEN([sys.executable,'-I','-B','-c',
+            "import os;os.write(2,b'SYNTHETIC-STARTUP-REFUSAL:'+b'x'*100000);raise SystemExit(1)"],
+            stdout=subprocess.DEVNULL,stderr=subprocess.PIPE)
+        self.addCleanup(lambda:process.poll() is None and process.kill())
+        os.set_blocking(process.stderr.fileno(),False)
+        self.record['qualification_intent']['pid']=process.pid
+        self.current._qualification_children[str(directory)]=process
+        deadline=time.monotonic()+5
+        while process.poll() is None and time.monotonic()<deadline:
+            adapter.qualification_stderr(process,directory,self.record['qualification_intent'])
+            time.sleep(.005)
+        self.assertEqual(process.wait(timeout=1),1)
+        for _ in range(3):
+            adapter.qualification_stderr(process,directory,self.record['qualification_intent'])
+        diagnostic=json.loads((directory/'startup-stderr.json').read_bytes())
+        self.assertTrue(diagnostic['truncated']);self.assertEqual(len(diagnostic['stderr']),4096)
+        self.assertFalse(diagnostic['no_model_proven'])
+        pool=capacity.Pool(self.policy['symphony']['pool_path'],self.policy)
+        for started in (False,True):
+            if started:
+                checkpoint(directory/'worker-start.json',{'pid':process.pid})
+            with self.assertRaisesRegex(capacity.AdmissionError,'retained intent forbids replay'):
+                self.boundary(self.record,{'resources':self.resources},self.authority)
+            self.assertIn(str(directory),self.current._qualification_children)
+            self.assertEqual(pool.status()[0]['status'],'running')
+            self.assertNotIn('qualification_result',self.record)
+            self.assertFalse((directory/'result.json').exists())
+            self.assertEqual((directory/'intent.json').read_bytes(),original)
+
     def setUp(self):
         self.stack=ExitStack();self.addCleanup(self.stack.close)
         temporary=tempfile.TemporaryDirectory();self.addCleanup(temporary.cleanup)

@@ -945,6 +945,8 @@ class CurrentWork:
         result_path = directory/'result.json'
         if record.get('qualification_intent'):
             child = getattr(self, '_qualification_children', {}).get(str(directory))
+            if child is not None:
+                qualification_stderr(child, directory, record['qualification_intent'])
             reaped = child is not None and child.poll() is not None
             if reaped:
                 child.wait()
@@ -1002,10 +1004,11 @@ class CurrentWork:
                 intent_sha256=file_sha(directory/'intent.json'),parent_pid=os.getpid()))
         self.save()
         # No credentials or JSON callbacks; child reopens pinned owner config.
-        child = subprocess.Popen([sys.executable, str(SOURCE/'tools/delivery/stokowski_adapter.py'),
-            '--runtime', str(self.runtime), '--qualification-reference', record['reference']],
+        child = subprocess.Popen(qualification_command(self.runtime, record['reference']),
             cwd=SOURCE, env=child_environment(os.environ), stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, start_new_session=True)
+        if getattr(child, 'stderr', None) is not None:
+            os.set_blocking(child.stderr.fileno(), False)
         if not hasattr(self, '_qualification_children'):
             self._qualification_children = {}
         self._qualification_children[str(directory)] = child
@@ -4676,6 +4679,60 @@ async def reconcile_metadata(runtime):
         print(json.dumps({'status':'reconciled','results':results,'credential_exported':False}))
     finally:
         await client.close()
+
+
+def qualification_command(runtime, reference):
+    """Use the sealed package roots and one canonical adapter module identity.
+
+    Direct script execution loses SOURCE/src and imports a second adapter via
+    stokowski_prepare. Match the protected owner's explicit import bootstrap;
+    inherited PYTHONPATH and the caller's working directory grant no imports.
+    """
+    bootstrap = (
+        "import sys;from pathlib import Path;"
+        "source=Path(sys.argv[1]);"
+        "sys.path[:0]=[str(source/'tools/delivery'),str(source/'src')];"
+        "import stokowski_adapter as m;"
+        "assert Path(m.__file__).resolve()==source/'tools/delivery/stokowski_adapter.py';"
+        "m.qualification_child(Path(sys.argv[2]),sys.argv[3])")
+    return [sys.executable, '-I', '-B', '-c', bootstrap, str(SOURCE), str(runtime), reference]
+
+
+def qualification_stderr(child, directory, intent):
+    """Drain finite chunks without blocking the owner; retain at most 4096 bytes.
+
+    Diagnostic only: even an observed exit plus a missing start marker cannot
+    finish a lease, establish no-model execution or authorize another attempt.
+    The original private directory and parent launch binding own this record.
+    """
+    stream = getattr(child, 'stderr', None)
+    if stream is None or stream.closed:
+        return
+    data = getattr(child, '_qualification_stderr', b'')
+    truncated = getattr(child, '_qualification_stderr_truncated', False)
+    changed = False
+    for _ in range(16):  # <=64KiB per normal owner poll, including discarded data.
+        try:
+            part = os.read(stream.fileno(), 4096)
+        except BlockingIOError:
+            break
+        if not part:
+            stream.close()
+            break
+        changed = True
+        remaining = 4096-len(data)
+        data += part[:remaining]
+        truncated = truncated or len(part)>remaining
+    child._qualification_stderr = data
+    child._qualification_stderr_truncated = truncated
+    if changed:
+        if directory != directory.resolve() or intent.get('pid') != child.pid:
+            raise AdmissionError('qualification_diagnostic_binding')
+        checkpoint(directory/'startup-stderr.json', dict(
+            schema='offmenu-qualification-stderr/1', pid=child.pid,
+            intent_sha256=intent.get('reservation', {}).get('intent_sha256'),
+            stderr=data.decode('utf-8', errors='replace'), truncated=truncated,
+            authority='diagnostic-only', no_model_proven=False))
 
 
 def qualification_child(runtime, reference):
