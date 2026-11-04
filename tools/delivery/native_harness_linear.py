@@ -101,25 +101,58 @@ def _work_acceptance(value):
 def validate_new_work_policy(value):
     """Pure optional owner-policy field validator; grants never come from a packet."""
     require(type(value) is dict and set(value) == {'version', 'grants'}
-            and type(value['version']) is int and value['version'] == 1
+            and type(value['version']) is int and value['version'] in (1, 2)
             and type(value['grants']) is list and 1 <= len(value['grants']) <= 32,
             'new_work_not_delegated')
     identities = set()
+    selector = 'parent_id' if value['version'] == 1 else 'parent_role'
     for grant in value['grants']:
-        require(type(grant) is dict and set(grant) == {'parent_id', 'project_id', 'team_id',
+        require(type(grant) is dict and set(grant) == {selector, 'project_id', 'team_id',
                     'producer', 'scope', 'rights', 'acceptance'}, 'new_work_grant_shape')
-        for key in ('parent_id', 'project_id', 'team_id'):
+        for key in (('parent_id', 'project_id', 'team_id') if value['version'] == 1
+                    else ('project_id', 'team_id')):
             uuid(grant[key])
+        if value['version'] == 2:
+            require(grant['parent_role'] == 'native-coding-v1', 'new_work_parent_role')
         _work_paths(grant['scope']); _work_acceptance(grant['acceptance'])
         producer = grant['producer']
         require(type(producer) is dict and set(producer) == {'kind', 'source_path', 'source_sha256'}
                 and producer['kind'] in ('agent', 'code-test', 'windmill', 'service'), 'new_work_producer')
         _work_paths([producer['source_path']]); _sha(producer['source_sha256'])
         require(grant['rights'] == 'source-only-synthetic', 'new_work_rights_or_acceptance')
-        identity = fingerprint({k: grant[k] for k in ('parent_id', 'project_id', 'team_id', 'producer')})
+        identity = fingerprint({k: grant[k] for k in (selector, 'project_id', 'team_id', 'producer')})
         require(identity not in identities, 'new_work_grant_scope')
         identities.add(identity)
     return copy.deepcopy(value)
+
+
+def _admitted_native_parent(current, binding, handoff):
+    """Version2 derives role from the original native admission, never ancestry.
+
+    Planning may precede durable child selection. The adapter additionally
+    rechecks the exact selected packet/binding before any provider read/write.
+    """
+    from stokowski_adapter import CurrentWork
+    from types import SimpleNamespace
+    require(type(current) is CurrentWork and binding.owner == current.config['owner']
+            == current.state['owner'], 'new_work_native_parent_owner')
+    current.guard()
+    names = [name for name, entry in current.entries.items() if entry['issue_id'] == binding.issue_id]
+    require(len(names) == 1, 'new_work_native_parent_admission')
+    identifier = names[0]
+    runtime, manifest, _ = current.context(identifier, review=True, observation=True)
+    task = manifest['tasks'][identifier]
+    unit = current.gate_binding(SimpleNamespace(identifier=identifier, id=binding.issue_id), observation=True)
+    require('stage' not in task and task['owner'] == binding.owner
+            and task['issue_id'] == binding.issue_id and manifest['project_id'] == binding.project_id
+            and unit['issue_id'] == binding.issue_id and unit['project_id'] == binding.project_id
+            and {'admission_sha256', 'native_receipt_sha256', 'request_sha256', 'operation_sha256'} <= set(unit)
+            and fingerprint(unit) == binding.unit_sha256, 'new_work_native_parent_binding')
+    require(handoff['source']['base'] == manifest['base_revision']
+            and handoff['origin'] == {'kind': 'native-coding-v1', 'evidence': {
+                'path': str(runtime/'attempts'/identifier/'receipt.json'),
+                'sha256': unit['native_receipt_sha256']}}, 'new_work_native_parent_source')
+    return 'native-coding-v1'
 
 
 def _new_work_action(current, binding, packet):
@@ -167,9 +200,13 @@ def _new_work_action(current, binding, packet):
             and current.config['source_sha256'].get(producer['source_path']) == producer['source_sha256'],
             'new_work_producer_pin')
     _sha(producer['source_sha256'])
+    role = (_admitted_native_parent(current, binding, handoff)
+            if delegation['version'] == 2 else None)
     matches = []
     for grant in delegation['grants']:
-        if all(grant[k] == proposal[k] for k in ('parent_id', 'project_id', 'team_id', 'producer')):
+        selected = (grant['parent_id'] == proposal['parent_id'] if delegation['version'] == 1 else
+                    grant['parent_role'] == role and grant['project_id'] == binding.project_id)
+        if selected and all(grant[k] == proposal[k] for k in ('project_id', 'team_id', 'producer')):
             matches.append(grant)
     require(len(matches) == 1, 'new_work_grant_scope')
     grant = matches[0]
