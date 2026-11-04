@@ -1437,14 +1437,21 @@ class CurrentDispatchTests(unittest.TestCase):
 
     def test_native_harness_source_and_selection_drift_hold_before_factory(self):
         f = self.native_harness_fixture()
-        for path in (self.source/'tools/delivery/native_harness_runtime.py', f.selected, f.packet_path):
-            before = path.read_bytes()
-            path.write_bytes(before+b' ')
-            asyncio.run(self.current.continue_native_harness(f.factory))
-            self.assertEqual(self.current.state['tasks'][f.issue.identifier]['native_harness']['status'],'held')
-            path.write_bytes(before)
-        f.factory.assert_not_called()
-        f.step.assert_not_called()
+        # These are global guarded inputs, so rejection precedes per-job holds.
+        state_before = self.current.state_path.read_bytes()
+        for path, reason in ((self.source/'tools/delivery/native_harness_runtime.py','current_source_drift'),
+                             (f.selected,'intake_reference_drift'),(f.packet_path,'intake_reference_drift')):
+            with self.subTest(path=path):
+                before = path.read_bytes()
+                try:
+                    path.write_bytes(before+b' ')
+                    with self.assertRaisesRegex(AdmissionError,'^'+reason+'$'):
+                        asyncio.run(self.current.continue_native_harness(f.factory))
+                    self.assertEqual(self.current.state_path.read_bytes(),state_before)
+                    f.factory.assert_not_called()
+                    f.step.assert_not_called()
+                finally:
+                    path.write_bytes(before)
 
     def test_native_harness_permission_unknown_and_unstopped_results_cannot_refill(self):
         f = self.native_harness_fixture()
