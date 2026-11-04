@@ -3209,9 +3209,10 @@ class CurrentWork:
         for identifier in references:
             if not isinstance(identifier, str) or not re.fullmatch(r'UIF-[1-9][0-9]*', identifier):
                 raise AdmissionError('native_harness_issue')
-            self._native_harness_selection(identifier)
+            # Optional metadata holds cannot invalidate the primary owner config.
+            self._native_harness_selection(identifier,primary=True)
 
-    def _native_harness_selection(self, identifier):
+    def _native_harness_selection(self, identifier, *, primary=False):
         if not self.owner_custody:
             raise AdmissionError('native_harness_owner_config')
         reference = self.config.get('native_harness_boundaries',{}).get(identifier)
@@ -3223,6 +3224,10 @@ class CurrentWork:
         if (not isinstance(reference, dict) or set(reference) != {'path', 'sha256'}
             or not isinstance(reference['path'], str)):
             raise AdmissionError('native_harness_reference')
+        child = self.state['tasks'].get(identifier,{}).get('native_new_work',{})
+        if not primary and child.get('selection') and child.get('status') != 'verified':
+            original = self._native_harness_selection(identifier,primary=True)
+            return self._native_harness_module().selected_new_work(self,identifier,reference,original)
         selection = self._private_pin(reference)
         if set(selection) != {'binding', 'packet', 'context'} or not isinstance(selection['binding'], dict):
             raise AdmissionError('native_harness_selection')
@@ -3377,6 +3382,15 @@ class CurrentWork:
             return False
         try:
             module = self._native_harness_module()
+            try:
+                module.prepare_new_work(self,identifier)
+            except Exception as error:
+                task.setdefault('native_new_work',{}).update(
+                    status='held',reason=str(error) if isinstance(error,AdmissionError) else type(error).__name__)
+                self.save()
+            child = task.get('native_new_work',{})
+            if child.get('selection') and child.get('status') != 'verified':
+                state = child.setdefault('native_harness',{})
             selection = self._native_harness_selection(identifier)
             selected_sha = module.fingerprint(selection)
             binding = module.OwnerBinding(**selection['binding'])
@@ -3489,6 +3503,11 @@ class CurrentWork:
                 if authorized is not True:
                     raise AdmissionError('native_harness_owner_authority_missing')
                 if stopped():
+                    return
+                if state is task.get('native_new_work',{}).get('native_harness'):
+                    # Metadata completion never grants coding/refill admission.
+                    task['native_new_work'].update(status='verified')
+                    task['native_new_work'].pop('reason',None)
                     return
                 if ('owner_intake_policy' in self.config
                     and identifier not in self.config.get('native_harness_boundaries', {})):

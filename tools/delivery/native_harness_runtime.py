@@ -3,7 +3,7 @@
 Owner adapters are executable installation context, never fields from issue JSON.
 The existing CurrentWork admission and transaction journal remain authoritative.
 """
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import inspect
 import json
 from typing import Callable
@@ -285,12 +285,21 @@ async def consume_boundary(current, issue, *, binding=None, adapters=None):
             # actual terminal receipt before treating that absence as closed.
             selected=current._native_harness_selection(issue.identifier)
             context=selected['context']
-            require(binding.phase=='integration' and handoff['origin']['kind']=='native-coding-v1'
-                and 'effect' not in handoff and operation is not None
-                and set(context)-{'publisher_continuation'}=={
-                    'native_runtime','pending_unit_review','publisher_invocation'},
-                'validation_reconciliation_required')
-            native_journal_acceptance(current,issue,context['native_runtime'],handoff)
+            if binding.phase=='linear' and packet['linear'].get('new_work') is not None:
+                # The selector requalifies original Journal/review and verified
+                # publication before choosing this exact metadata continuation.
+                child=current.state['tasks'][issue.identifier].get('native_new_work',{})
+                require(selected==pinned_private(current,child['selection'])
+                    and selected['binding']==asdict(binding)
+                    and pinned_private(current,selected['packet'])==packet,
+                    'new_work_continuation_selection')
+            else:
+                require(binding.phase=='integration' and handoff['origin']['kind']=='native-coding-v1'
+                    and 'effect' not in handoff and operation is not None
+                    and set(context)-{'publisher_continuation'}=={
+                        'native_runtime','pending_unit_review','publisher_invocation'},
+                    'validation_reconciliation_required')
+                native_journal_acceptance(current,issue,context['native_runtime'],handoff)
         metadata = plan_native_linear(current, binding, packet)
         outcomes = [v for v in packet['linear']['outcomes'] if v['id'] == issue.id]
         require(len(outcomes) == 1 and outcomes[0]['project_id'] == binding.project_id,
@@ -511,6 +520,133 @@ async def fixed_publisher_rpc(binding, packet, mode):
         await asyncio.sleep(.02)
     require(not invocation_members(process.pid), 'publisher_invocation_cleanup_unverified')
     return dict(operation_id=binding.operation_id, status=response['status'], child_tree_gone=True)
+
+
+def _new_work_inputs(current, identifier, primary, *, creating=False):
+    """Requalify one explicit worker signal after accepted parent publication."""
+    import copy
+    from types import SimpleNamespace
+    from stokowski_adapter import read_record,file_sha,SOURCE
+    import stokowski_prepare
+    binding=OwnerBinding(**primary['binding'])
+    require(binding.phase=='integration','new_work_parent_phase')
+    task=current.state['tasks'][identifier]
+    effect=task.get('native_harness',{}).get('projection',{}).get('effect',{})
+    require(effect==dict(operation_id=binding.operation_id,status='verified',child_tree_gone=True),
+            'new_work_parent_not_accepted')
+    issue=SimpleNamespace(identifier=identifier,id=binding.issue_id)
+    packet=pinned_private(current,primary['packet'])
+    require(fingerprint(packet)==binding.packet_sha256 and primary['context'].get('native_runtime'),
+            'new_work_parent_packet')
+    handoff=validate_handoff(packet['handoff'],packet['policy'])
+    require(handoff['origin']['kind']=='native-coding-v1','new_work_parent_origin')
+    original,manifest,_=current.context(identifier,review=True,observation=True)
+    author_ref=handoff['origin']['evidence'];author=pinned_private(current,author_ref)
+    signal_ref=author.get('new_work_signal')
+    if signal_ref is None:return None  # Never reinterpret historical plain final messages.
+    require(author_ref['path']==str(original/'attempts'/identifier/'receipt.json'), 'new_work_author_path')
+    require(signal_ref['path']==str(original/'attempts'/identifier/'new-work-signal.json'),'new_work_signal_path')
+    current._completed_native_evidence(identifier,original,manifest)
+    review=read_record(current.unit_review_path(identifier))
+    require(current._check_unit_review(review)==current.gate_binding(issue,observation=True),'new_work_review_binding')
+    review_coverage(review,handoff,None)
+    native_journal_acceptance(current,issue,str(original),handoff)
+    signal=pinned_private(current,signal_ref)
+    require(set(signal)=={'schema','issue','project_id','lease','binding_sha256','task_source_head',
+        'request_sha256','manifest_sha256','worker','final_message','candidate'}
+        and signal['schema']=='offmenu-worker-new-work/1'
+        and signal['issue']==identifier and signal['project_id']==binding.project_id
+        and signal['lease']==author['lease'] and signal['binding_sha256']==author['binding_sha256']
+        and signal['task_source_head']==author['source_head']
+        and signal['manifest_sha256']==file_sha(original/'manifest.json')
+        and signal['request_sha256']==fingerprint(read_record(original/'requests'/(identifier+'.json'))),
+        'new_work_worker_binding')
+    producer=signal['worker'];name='tools/delivery/stokowski_worker.py'
+    require(producer==dict(kind='agent',source_path=name,source_sha256=current.config['source_sha256'].get(name))
+        and producer['source_sha256']==file_sha(SOURCE/name)
+        and author.get('performance_observation',{}).get('provenance',{}).get('worker_sha256')==producer['source_sha256'],
+        'new_work_worker_pin')
+    final=signal['final_message']
+    require(final['path']==str(original/'attempts'/identifier/'final-message.txt'),'new_work_final_path')
+    envelope=pinned_private(current,final)
+    require(set(envelope)=={'schema','summary','new_work'} and envelope['schema']=='offmenu-agent-final/1'
+        and envelope['new_work']==signal['candidate'],'new_work_final_binding')
+    stokowski_prepare.owner_intake_policy(current.config,creating=creating)
+    projects=[p for p in packet['linear']['projects'] if p['id']==binding.project_id]
+    require(len(projects)==1,'new_work_parent_project')
+    team=projects[0]['team_id']
+    candidate=signal['candidate']
+    proposal=dict(schema='offmenu-new-work-proposal/1',parent_id=binding.issue_id,project_id=binding.project_id,
+        team_id=team,source=handoff['source'],producer=producer,signal=author_ref,**candidate)
+    child=copy.deepcopy(packet);child['linear']['changes']=[]
+    return dict(primary=primary,signal=signal_ref,author=author_ref,proposal=proposal,packet=child,
+        policy=current.config['owner_intake_policy'],unit_sha256=binding.unit_sha256)
+
+
+def selected_new_work(current, identifier, primary_ref, primary):
+    """Pure selector: original integration selection and unknown receipts survive."""
+    record=current.state['tasks'][identifier]['native_new_work']
+    inputs=_new_work_inputs(current,identifier,primary)
+    require(inputs is not None and record['primary']==primary_ref
+        and record['primary_sha256']==fingerprint(primary) and record['policy']==inputs['policy']
+        and record['signal']==inputs['signal'],'new_work_continuation_origin')
+    selection=pinned_private(current,record['selection']);bound=OwnerBinding(**selection['binding'])
+    if bound.operation_id not in current.state.get('native_harness_linear',{}):
+        from stokowski_prepare import owner_intake_policy
+        owner_intake_policy(current.config,creating=True)
+    parent=OwnerBinding(**primary['binding'])
+    require(bound.phase=='linear' and selection['context']=={}
+        and all(getattr(bound,k)==getattr(parent,k) for k in ('issue_id','project_id','owner','unit_sha256')),
+        'new_work_continuation_binding')
+    packet=pinned_private(current,selection['packet'])
+    require(fingerprint(packet)==bound.packet_sha256
+        and pinned_private(current,packet['linear']['new_work'])==inputs['proposal'],'new_work_continuation_packet')
+    expected=inputs['packet'];expected['handoff']['evidence']+= [inputs['signal'],packet['linear']['new_work']]
+    expected['linear']['new_work']=packet['linear']['new_work']
+    require(packet==expected,'new_work_continuation_packet')
+    actions=plan_native_linear(current,bound,packet)['actions']
+    require(len(actions)==1 and actions[0]['kind']=='linear-ensure-issue'
+        and actions[0]['action_id']==bound.operation_id,'new_work_continuation_action')
+    return selection
+
+
+def prepare_new_work(current, identifier):
+    """Finite local producer on the existing owner poll; never scans an inbox."""
+    from pathlib import Path
+    from dataclasses import asdict,replace
+    from stokowski_adapter import qualification_mkdirs,file_sha,read_record
+    from symphony_workspace import checkpoint
+    task=current.state['tasks'][identifier]
+    if task.get('native_new_work',{}).get('selection'):return
+    primary=current._native_harness_selection(identifier,primary=True)
+    # No new operation is selected while publication is unaccepted or unknown.
+    if primary['binding']['phase']!='integration':return
+    if task.get('native_harness',{}).get('projection',{}).get('effect',{}).get('status')!='verified':return
+    inputs=_new_work_inputs(current,identifier,primary,creating=True)
+    if inputs is None:return
+    key=fingerprint(dict(version=1,primary=primary,signal=inputs['signal'],policy=inputs['policy']))
+    directory=current.runtime/'new-work'/identifier/key
+    qualification_mkdirs(current.root,directory)
+    def artifact(name,value):
+        path=directory/name
+        require(not path.is_symlink() and path==path.resolve(),'new_work_artifact_path')
+        if path.exists():require(read_record(path)==value,'new_work_immutable_conflict')
+        else:checkpoint(path,value)
+        return dict(path=str(path),sha256=file_sha(path))
+    proposal_ref=artifact('proposal.json',inputs['proposal'])
+    packet=inputs['packet'];packet['handoff']['evidence']+=[inputs['signal'],proposal_ref]
+    packet['linear']['new_work']=proposal_ref
+    parent=OwnerBinding(**primary['binding'])
+    bound=replace(parent,phase='linear',packet_sha256=fingerprint(packet),operation_id='0'*64)
+    actions=plan_native_linear(current,bound,packet)['actions']
+    require(len(actions)==1 and actions[0]['kind']=='linear-ensure-issue','new_work_action_only')
+    bound=replace(bound,operation_id=actions[0]['action_id'])
+    selection=dict(binding=asdict(bound),packet=artifact('packet.json',packet),context={})
+    primary_ref=current.config.get('native_harness_boundaries',{}).get(identifier) or task['native_publication']['selection']
+    task['native_new_work']=dict(version=1,status='prepared',key=key,primary=primary_ref,
+        primary_sha256=fingerprint(primary),policy=inputs['policy'],signal=inputs['signal'],
+        selection=artifact('selection.json',selection))
+    current.save()  # Durable exact child identity before any metadata effect.
 
 
 async def prepare_native_unit(current, identifier, *, linear_client=None):
