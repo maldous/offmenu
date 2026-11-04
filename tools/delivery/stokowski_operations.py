@@ -83,6 +83,16 @@ def javascript_profile(policy, identifier, contract, source, *, candidate_root=N
     value = associations['contracts'].get(identifier)
     if value is None:
         return None
+    return bound_javascript_profile(value,contract,source,candidate_root=candidate_root)
+
+
+def bound_javascript_profile(value, contract, source, *, candidate_root=None):
+    """Common identity check AFTER a protected finite or qualified-role selector.
+
+    This function supplies no role authority. The caller must obtain value from
+    the sealed policy or the real owner qualification reader, never a packet.
+    """
+    validate_javascript_profile(value)
     if (any(value[k] != contract[k] for k in ('issue_id','project_id','scope','input_paths'))
         or value['source'] != {k:source[k] for k in ('repository','head','tree','branch')}
         or contract.get('validation_targets',[]) != []):

@@ -3061,12 +3061,29 @@ class CurrentWork:
         # their original finished qualification. Neither is relabeled as the other.
         import stokowski_operations as operations
         js = None
-        if 'javascript_validation' in policy:
+        if 'javascript_validation' in policy and issue in policy['javascript_validation']['contracts']:
             source = prepare.owner_policy_task_source(self.config,issue,contract['project_id'])
             try:
                 js = operations.javascript_profile(policy,issue,contract,source,candidate_root=source['checkout'])
             except operations.OperationError as error:
                 raise AdmissionError('postcoding_javascript_association') from error
+        if js is None and 'web_intake' in policy and issue not in policy['contracts']:
+            accessor=getattr(prepare,'owner_policy_javascript_profile',None)
+            if accessor is None:
+                raise AdmissionError('postcoding_web_intake_reader_required')
+            value=accessor(self.config,issue)
+            if value is not None:
+                source=prepare.owner_policy_task_source(self.config,issue,contract['project_id'])
+                import stokowski_web_intake as web
+                module='tools/delivery/stokowski_web_intake.py'
+                if (self.config['source_sha256'].get(module)!=file_sha(SOURCE/module)
+                    or Path(web.__file__).resolve()!=SOURCE/module):
+                    raise AdmissionError('postcoding_web_intake_module_pin')
+                try:
+                    web.product_source(source)
+                    js=operations.bound_javascript_profile(value,contract,source,candidate_root=source['checkout'])
+                except (operations.OperationError,web.WebIntakeHold) as error:
+                    raise AdmissionError('postcoding_web_intake_association') from error
         targets = js['test_paths'] if js else prepare.owner_policy_validation_targets(self.config,issue)
         finite = issue in policy['contracts']
         coding = prepare.owner_policy_coding_class(self.config,policy,issue)

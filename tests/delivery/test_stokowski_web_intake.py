@@ -192,6 +192,57 @@ class WebRoleIntakeTests(unittest.TestCase):
                 runtime._new_work_inputs(current,identifier,primary)
             current.postcoding_contract.assert_not_called()
 
+    def test_actual_postcoding_accessor_rechecks_role_profile_and_git_source(self):
+        """Real adapter/ops/Git; prepare reader is the explicit composition seam."""
+        from pathlib import Path
+        import subprocess
+        import tempfile
+        from unittest.mock import Mock
+        import stokowski_adapter as adapter
+        import stokowski_prepare as prepare
+        with tempfile.TemporaryDirectory(prefix='web-role-source-') as directory:
+            root=Path(directory).resolve()
+            def git(*args):
+                return subprocess.check_output(['git','-C',str(root),'-c','user.name=Fixture',
+                    '-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false',*args],stderr=subprocess.PIPE).decode().strip()
+            git('init','-b',self.source['branch'])
+            for name in self.files:
+                path=root/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('// synthetic selected source\n')
+            git('add','.');git('commit','-qm','Synthetic accepted source')
+            head=git('rev-parse','HEAD');tree=git('rev-parse','HEAD^{tree}')
+            self.source.update(head=head,tree=tree,checkout=str(root))
+            self.source['accepted'].update(head=head,tree=tree)
+            self.plan['source_head']=head;self.proof['spec']['head']=head;self.proof['authority']['source_head']=head
+            binding=self.proof['intent']['binding'];binding.update(head=head,task_sha256=digest(self.proof['spec']))
+            self.proof['pool']['fingerprint']=digest(binding)
+            self.proof['output']['proposal']=json.dumps(self.plan)
+            derived=self.derive();contract=derived['contract'];value=derived['javascript_profile']
+            current=adapter.CurrentWork.__new__(adapter.CurrentWork)
+            control=Path(web.__file__).resolve().parents[2]
+            current.config=dict(owner='fixture',source_sha256={'tools/delivery/stokowski_web_intake.py':adapter.file_sha(Path(web.__file__))})
+            current.guard=Mock()
+            manifest=dict(base_revision=head,branch=self.source['branch'],project_id=self.project,
+                tasks={'UIF-150':dict(issue_id=self.issue,owner='fixture',allowed_paths=contract['scope'],
+                    acceptance=contract['acceptance'],resources=contract['resources'])})
+            current.context=Mock(return_value=(root,manifest,None))
+            policy=dict(contracts={},web_intake=self.policy)
+            with patch.object(adapter,'SOURCE',control),patch.object(prepare,'owner_intake_policy',return_value=policy),\
+                 patch.object(prepare,'owner_policy_contract',return_value=contract),\
+                 patch.object(prepare,'owner_policy_coding_class',return_value=None),\
+                 patch.object(prepare,'owner_policy_task_source',return_value=self.source),\
+                 patch.object(prepare,'owner_policy_javascript_profile',create=True,return_value=value) as accessor:
+                selected=current.postcoding_contract('UIF-150')[2]
+                self.assertEqual(selected['javascript_profile'],value)
+                self.assertEqual(selected['validation_targets'],self.role['test_paths'])
+                accessor.assert_called_once_with(current.config,'UIF-150')
+                self.source['accepted']=None
+                with self.assertRaisesRegex(adapter.AdmissionError,'postcoding_web_intake_association'):
+                    current.postcoding_contract('UIF-150')
+                self.source['accepted']=dict(branch='develop',head=head,tree=tree,evidence={})
+                (root/self.role['test_paths'][0]).unlink()
+                with self.assertRaisesRegex(adapter.AdmissionError,'postcoding_web_intake_association'):
+                    current.postcoding_contract('UIF-150')
+
 
 if __name__ == '__main__':
     unittest.main()
