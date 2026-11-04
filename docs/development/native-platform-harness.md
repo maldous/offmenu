@@ -66,6 +66,12 @@ CQ unit is read-only [UIF-179](https://linear.app/maldous/issue/UIF-179); full G
 validation and publisher mutation support are independent later capabilities.
 Finite per-unit Root binding still leaves a reusable CQ admission/BAU gap.
 
+The [explicit assessment-context contract](project-aware-intake.md#explicit-protected-assessment-context)
+records accepted A `cb2e20f49` and B `f9d52cb39`, plus the C `88072f223` consumer
+interface still under independent review. Protected policy selection, original
+source identity, private job branch and owner-reviewed assessment output remain
+distinct. These source milestones do not establish live CQ admission or BAU.
+
 The [subproject contracts](delivery-architecture.md#subproject-contracts) describe
 OffMenu and CircularQuay purposes, repositories, toolchains and authority/privacy
 boundaries. Concrete CQ configuration preparation runs now alongside OffMenu
@@ -124,8 +130,12 @@ exact owned files; a shared-file change requires explicit owner reconciliation.
 
 All component workers use already installed dependencies and bounded affected
 checks. They preserve other workers' edits, old runtime/catalog files and all
-uncertain effects. The root retains the sole Linear mutation, integration,
-publication and activation role; available capacity never grants extra authority.
+uncertain effects. Root retains the serialized shared mutation, integration and
+activation role for the current restoration/migration; available capacity never
+grants extra authority. After verified handover, qualified platform actors perform
+routine intake/state/publication/recovery/contract-impact work under their existing
+contracts, with Morgan/Gateway/the assistant supervising. Exceptional source or
+configuration changes keep their qualified change-control boundary.
 
 ## Public source and private evidence
 
