@@ -941,7 +941,7 @@ class CurrentWork:
             or not isinstance(spec['prompt'], str) or not spec['prompt'].strip()):
             raise AdmissionError('intake_qualification_spec')
         workspace = self.private(spec['workspace'])
-        directory = workspace/'qualification-runtime'
+        directory = qualification_directory(workspace)
         result_path = directory/'result.json'
         if record.get('qualification_intent'):
             child = getattr(self, '_qualification_children', {}).get(str(directory))
@@ -997,6 +997,7 @@ class CurrentWork:
         admitted = pool.admit(lease,binding,proof,host_snapshot(workspace))
         if admitted.get('reused'):
             raise AdmissionError('qualification_retained_lease')
+        directory.parent.mkdir(mode=0o700, exist_ok=True)
         directory.mkdir(mode=0o700, parents=False, exist_ok=False)
         checkpoint(directory/'intent.json',dict(lease=lease,binding=binding,provider=proof))
         record['qualification_intent'] = dict(spec=qualification,directory=str(directory),at=time.time(),
@@ -1036,7 +1037,7 @@ class CurrentWork:
             or authority.get('owner') != self.config['owner'] or not reservation):
             raise AdmissionError('qualification_refusal_original_required')
         spec = self._private_pin(authority['qualification'])
-        directory = self.private(spec['workspace'])/'qualification-runtime'
+        directory = qualification_directory(self.private(spec['workspace']))
         intent_path = directory/'intent.json'
         binding = dict(branch=spec['branch'], head=spec['head'], owner=authority['owner'],
             write_roots=[spec['output']], resources=spec['resources'], task_sha256=digest(spec))
@@ -4788,6 +4789,15 @@ async def reconcile_metadata(runtime):
         await client.close()
 
 
+def qualification_directory(workspace):
+    """Keep owner intent/result paths stable while using the approved candidate."""
+    workspace = Path(workspace)
+    if (workspace.name == 'candidate' and workspace.parent.parent.name == 'contributions'
+        and re.fullmatch(r'UIF-[1-9][0-9]*',workspace.parent.name)):
+        return workspace.parents[2]/'workspace'/'qualification-runtime'
+    return workspace/'qualification-runtime'  # Exact retained legacy attempts.
+
+
 def qualification_command(runtime, reference):
     """Use the sealed package roots and one canonical adapter module identity.
 
@@ -4856,7 +4866,7 @@ def qualification_child(runtime, reference):
         raise AdmissionError('qualification_only_required')
     spec = current._private_pin(authority['qualification'])
     workspace = current.private(spec['workspace'])
-    directory = workspace/'qualification-runtime'
+    directory = qualification_directory(workspace)
     if (git(workspace, 'rev-parse', 'HEAD') != spec['head']
         or git(workspace, 'branch', '--show-current') != spec['branch']):
         raise AdmissionError('qualification_source_drift')
@@ -4930,30 +4940,38 @@ def qualification_child(runtime, reference):
     if not reserved:
         checkpoint(directory/'intent.json', dict(lease=lease, binding=binding, provider=proof))
     try:
-        command = codex_command(workspace, workspace/spec['output'])
-        command[command.index('--sandbox')+1] = 'read-only'
-        with isolated_codex_environment(child_environment(os.environ), directory) as environment:
+        attempt = directory/'attempts'/'qualification'
+        attempt.mkdir(mode=0o700, parents=True, exist_ok=False)
+        final_message = attempt/'final-message.txt'
+        command = codex_command(workspace, final_message, read_only=True)
+        with isolated_codex_environment(child_environment(os.environ), attempt) as environment:
             result.update(supervise(command, spec['prompt'], workspace, environment, directory,
                 policy['timeout_seconds'], spec['resources'], capacity['windmill']['computation_subprocesses_per_job']))
+        if result.get('child_started') is False:
+            return result  # Preserve the primary launch/execution failure; no output exists.
         if (directory/'stdout.jsonl').exists():
             result.update(summarize_events(directory/'stdout.jsonl'))
             if result.get('resolved_model') is None:
                 result['resolution_status'] = 'unknown'
-        output = read_record(workspace/spec['output'])
+        if result.get('status') != 'succeeded':
+            return result  # Keep observed session metadata; never parse a failed attempt's output.
+        output = read_record(final_message)
         if (set(output) != {'schema', 'proposal', 'missing_inputs'}
             or output['schema'] != 'offmenu-qualification-proposal/1'
             or not isinstance(output['proposal'], str) or not isinstance(output['missing_inputs'], list)
             or any(not isinstance(x, str) for x in output['missing_inputs'])):
             raise AdmissionError('qualification_output_schema')
-        result['output_sha256'] = file_sha(workspace/spec['output'])
-        result['proposal'] = output
         if (git(workspace, 'rev-parse', 'HEAD') != spec['head']
             or git(workspace, 'branch', '--show-current') != spec['branch']
             or any(name != spec['output'] and not name.startswith('qualification-runtime/')
                    for name in changed_paths(workspace))):
             raise AdmissionError('qualification_source_drift')
+        checkpoint(workspace/spec['output'],output)  # Trusted supervisor, never a source write by the model.
+        result['output_sha256'] = file_sha(workspace/spec['output'])
+        result['proposal'] = output
     except Exception as error:
-        result.update(status='failed' if result['child_tree_gone'] else 'uncertain', reason=str(error))
+        result.update(status='failed' if result['child_tree_gone'] else 'uncertain')
+        result.setdefault('reason',str(error))
     finally:
         checkpoint(directory/'result.json', result)
         if result['child_tree_gone'] is True and result['status'] != 'uncertain':

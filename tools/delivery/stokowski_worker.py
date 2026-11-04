@@ -20,7 +20,7 @@ import time
 from symphony_capacity import Pool, AdmissionError, host_snapshot, digest
 from symphony_codex import isolated_codex_environment
 from symphony_protocol import BINARY
-from coding_child_launch import bind_native
+from coding_child_launch import bind_native, ConfinementError
 from symphony_tasks import load_manifest, runtime_lease_ids
 from symphony_workspace import checkpoint
 from windmill_runner import cleanup, capacity_usage
@@ -95,6 +95,7 @@ def supervise(command, prompt, workspace, environment, directory, timeout, resou
             return dict(status='failed', child_tree_gone=True, child_started=False,
                         launch_classification='confinement-prelaunch-refusal',
                         error_type=type(error).__name__, exit_code=None,
+                        reason=str(error) if isinstance(error,ConfinementError) else type(error).__name__,
                         resolved_model=None, resolution_status='unknown')
     if ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) != 0:
         raise RuntimeError('Subreaper unavailable')

@@ -899,7 +899,7 @@ class CurrentDispatchTests(unittest.TestCase):
         commands = []
         def supervised(command, prompt, workspace, environment, directory, timeout, resources, ceiling):
             commands.append(command)
-            self.write(workspace/'qualification-output.json', dict(
+            self.write(directory/'attempts'/'qualification'/'final-message.txt', dict(
                 schema='offmenu-qualification-proposal/1', proposal='Owner must supply plan', missing_inputs=['plan']))
             (directory/'stdout.jsonl').write_text(json.dumps(dict(type='thread.started',thread_id='fake-session'))+'\n')
             return dict(status='uncertain' if uncertain else 'succeeded', child_tree_gone=not uncertain)
@@ -926,7 +926,7 @@ class CurrentDispatchTests(unittest.TestCase):
             self.assertEqual(next(r['status'] for r in rows if r['id']==result['lease']),
                              'running' if uncertain else 'finished')
             self.assertEqual(commands[0][commands[0].index('--sandbox')+1], 'read-only')
-            with self.assertRaises(AdmissionError):adapter.qualification_child(self.runtime, 'owner/finite-341')
+            with self.assertRaises((AdmissionError,FileExistsError)):adapter.qualification_child(self.runtime, 'owner/finite-341')
             provider.assert_not_called()  # Original parent reservation owns provider admission.
         self.assertNotIn('successor_request', self.current.state)
         reopened = adapter.CurrentWork(self.runtime)

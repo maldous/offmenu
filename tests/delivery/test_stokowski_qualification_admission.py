@@ -2,6 +2,7 @@
 import asyncio
 import ast
 from contextlib import ExitStack, nullcontext
+from contextlib import contextmanager
 import copy
 import hashlib
 import json
@@ -21,6 +22,7 @@ import stokowski_prepare as prepare
 import stokowski_worker as worker
 import symphony_capacity as capacity
 import symphony_launch
+import coding_child_launch as confinement
 import test_stokowski_current_dispatch as fixtures
 from stokowski.orchestrator import MultiOrchestrator
 from symphony_workspace import checkpoint
@@ -29,6 +31,69 @@ REAL_POPEN=subprocess.Popen
 
 
 class QualificationAdmissionTests(unittest.TestCase):
+    def test_qualification_uses_existing_readonly_confinement_and_preserves_primary_refusal(self):
+        # Use the producer's actual new spec; no privileged guard/policy edits.
+        previous_umask=os.umask(0o077);self.addCleanup(os.umask,previous_umask)
+        for path in self.root.rglob('*'):
+            if path.is_dir():path.chmod(0o700)
+        config=dict(runtime_root=str(self.root),owner='fixture-owner',source_head='c'*40,
+            owner_intake_policy=dict(sha256='a'*64))
+        selected=dict(identifier=self.issue.identifier,issue_id=self.issue.id,project_id=adapter.PROJECT,dependencies=[])
+        workclass=dict(allowed_files=['README.md'],resources=self.resources,acceptance=['fixture'])
+        with patch.object(prepare,'owner_policy_task_source',return_value=dict(head=self.spec['head'],branch=self.spec['branch'])):
+            produced,authority=prepare.owner_qualification_spec(config,dict(workclass=workclass),selected)
+        candidate=Path(produced['workspace']);candidate.parent.mkdir(parents=True)
+        self.workspace.rename(candidate);self.workspace=candidate
+        self.spec.update(workspace=str(candidate))
+        directory=adapter.qualification_directory(candidate)
+        self.assertEqual(directory,candidate.parents[2]/'workspace'/'qualification-runtime')
+        with patch.object(confinement,'RUNTIME',self.root):
+            self.assertTrue(confinement.source_allowed('read-only',str(candidate)))
+            self.assertFalse(confinement.source_allowed('workspace-write',str(candidate)))
+        # Existing exact legacy spec retains its path and pin, never relocated.
+        legacy=dict(produced,workspace=str(candidate.parents[2]/'workspace'))
+        Path(authority['qualification']['path']).write_bytes(prepare._publication_bytes(legacy))
+        with patch.object(prepare,'owner_policy_task_source',return_value=dict(head=self.spec['head'],branch=self.spec['branch'])):
+            retained,_=prepare.owner_qualification_spec(config,dict(workclass=workclass),selected)
+        self.assertEqual(retained,legacy)
+        parent=os.getpid();pid=parent+100000
+        with patch.object(adapter.subprocess,'Popen',return_value=SimpleNamespace(pid=pid)), \
+             patch.object(capacity,'host_snapshot',return_value=self.host):
+            with self.assertRaisesRegex(capacity.AdmissionError,'qualification_proposal_pending'):
+                self.boundary(self.record,{'resources':self.resources},self.authority)
+        @contextmanager
+        def environment(base,attempt):
+            home=attempt/'codex-home-fixture';home.mkdir(mode=0o700)
+            (home/'auth.json').symlink_to('/home/user/.codex/auth.json')
+            yield dict(CODEX_HOME=str(home),CODEX_SQLITE_HOME=str(attempt/'codex-state'))
+        real_lstat=Path.lstat
+        def fixture_owner(path,*args,**kwargs):
+            info=real_lstat(path,*args,**kwargs)
+            return os.stat_result((*info[:4],1000,*info[5:])) if path==self.root or self.root in path.parents else info
+        commands=[];real_supervise=worker.supervise
+        def refused(command,prompt,workspace,env,*args):
+            # Actual read-only Python binder validates all source/output/home
+            # shapes. Its returned privileged command is NEVER executed.
+            argv,_=confinement.bind_native(command,workspace,env)
+            self.assertEqual(argv[4],'read-only');commands.append(command)
+            with patch.object(worker,'bind_native',side_effect=confinement.ConfinementError('confinement_attempt_paths')):
+                return real_supervise(command,prompt,workspace,env,*args)
+        with patch.object(adapter,'CurrentWork',return_value=self.current), \
+             patch.object(adapter.os,'getpid',return_value=pid),patch.object(adapter.os,'getppid',return_value=parent), \
+             patch.object(confinement,'RUNTIME',self.root),patch.object(confinement,'installed_policy'), \
+             patch.object(Path,'lstat',autospec=True,side_effect=fixture_owner), \
+             patch('symphony_codex.isolated_codex_environment',side_effect=environment), \
+             patch.object(worker,'supervise',side_effect=refused):
+            # Save the real supervisor before mocking its call from the wrapper.
+            result=adapter.qualification_child(self.runtime,self.reference)
+        self.assertEqual(len(commands),1,result)
+        self.assertEqual(result['reason'],'confinement_attempt_paths')
+        self.assertFalse(result['child_started']);self.assertTrue(result['child_tree_gone'])
+        self.assertEqual(result['launch_classification'],'confinement-prelaunch-refusal')
+        self.assertFalse((self.workspace/self.spec['output']).exists())
+        self.assertNotIn('proposal',result);self.assertNotIn('output_sha256',result)
+        self.assertEqual(capacity.Pool(self.policy['symphony']['pool_path'],self.policy).status()[0]['status'],'failed')
+
     def test_root_protocol_refusal_releases_exact_binding_then_archives_for_new_policy(self):
         self.reference='owner-policy:'+'a'*64+':'+self.issue.identifier
         self.record['reference']=self.reference
@@ -291,7 +356,7 @@ class QualificationAdmissionTests(unittest.TestCase):
             commands=[]
             def supervise(command,*args):
                 commands.append(command)
-                checkpoint(self.workspace/self.spec['output'],dict(schema='offmenu-qualification-proposal/1',
+                checkpoint(directory/'attempts'/'qualification'/'final-message.txt',dict(schema='offmenu-qualification-proposal/1',
                     proposal='{}',missing_inputs=[]))
                 return dict(status='succeeded',child_tree_gone=True,exit_code=0,turn_completed=True)
             with patch.object(adapter.subprocess,'Popen',REAL_POPEN), \
@@ -299,7 +364,7 @@ class QualificationAdmissionTests(unittest.TestCase):
                  patch.object(adapter.os,'getppid',return_value=parent_pid), \
                  patch.object(adapter.os,'getpid',return_value=child_pid+1), \
                  patch.object(capacity.Pool,'admit',side_effect=AssertionError('child must not re-admit')), \
-                 patch.object(worker,'codex_command',return_value=['synthetic','--sandbox','workspace-write']), \
+                 patch.object(worker,'codex_command',return_value=['synthetic','--sandbox','read-only']), \
                  patch.object(worker,'supervise',side_effect=supervise) as model, \
                  patch('symphony_codex.isolated_codex_environment',side_effect=lambda *a:nullcontext({})):
                 with self.assertRaisesRegex(capacity.AdmissionError,'qualification_reservation_launch'):
@@ -331,7 +396,7 @@ class QualificationAdmissionTests(unittest.TestCase):
         with patch.object(adapter,'CurrentWork',return_value=self.current), \
              patch.object(capacity,'host_snapshot',return_value=self.host), \
              patch.object(symphony_launch,'provider_proof',return_value=self.proof) as provider, \
-             patch.object(worker,'codex_command',return_value=['synthetic','--sandbox','workspace-write']), \
+             patch.object(worker,'codex_command',return_value=['synthetic','--sandbox','read-only']), \
              patch.object(worker,'supervise',side_effect=supervise) as model, \
              patch('symphony_codex.isolated_codex_environment',side_effect=lambda *a:nullcontext({})):
             result=adapter.qualification_child(self.runtime,self.reference)
