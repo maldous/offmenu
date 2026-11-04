@@ -152,7 +152,12 @@ class WebRoleIntakeTests(unittest.TestCase):
             final_message=final,candidate=candidate))
         author=record(directory/'receipt.json',dict(new_work_signal=signal,lease='original-lease',binding_sha256='1'*64,
             source_head='b'*40,performance_observation=dict(provenance=dict(worker_sha256=producer['source_sha256']))))
-        handoff=dict(origin=dict(kind='native-coding-v1',evidence=author),source={'head':'c'*40})
+        handoff=dict(origin=dict(kind='native-coding-v1',evidence=author),source={'head':'c'*40},operation={'id':'4'*64})
+        import sqlite3
+        (root/'operations').mkdir()
+        with sqlite3.connect(root/'operations/operations.sqlite') as db:
+            db.execute('CREATE TABLE operations(key TEXT,spec TEXT)')
+            db.execute('INSERT INTO operations VALUES(?,?)',('4'*64,json.dumps({'profile':'delivery-javascript-focused'})))
         packet=dict(handoff=handoff,policy={},linear=dict(projects=[dict(id=self.project,team_id=self.team)],changes=[]))
         packet_ref=record(root/'parent-packet.json',packet)
         bound=dict(issue_id=self.issue,project_id=self.project,owner='fixture',packet_sha256=runtime.fingerprint(packet),
@@ -177,7 +182,11 @@ class WebRoleIntakeTests(unittest.TestCase):
             role['allowed_files']=['tests/web/example.test.mjs']
             with self.assertRaisesRegex(runtime.RuntimeHold,'web_followup_unique_role'):
                 runtime._new_work_inputs(current,identifier,primary)
+            with sqlite3.connect(root/'operations/operations.sqlite') as db:
+                db.execute('UPDATE operations SET spec=?',(json.dumps({'profile':'enrichment-resilience-focused'}),))
             current.postcoding_contract.reset_mock()
+            self.assertIsNotNone(runtime._new_work_inputs(current,identifier,primary))
+            current.postcoding_contract.assert_not_called()
             task['native_harness']['projection']['effect']['status']='unknown'
             with self.assertRaisesRegex(runtime.RuntimeHold,'new_work_parent_not_accepted'):
                 runtime._new_work_inputs(current,identifier,primary)

@@ -822,11 +822,21 @@ def _new_work_inputs(current, identifier, primary, *, creating=False):
     team=projects[0]['team_id']
     candidate=signal['candidate']
     if 'web_intake' in owner_policy:
+        # The original accepted Journal, already qualified above, supplies the
+        # discriminator. A new web role must not reclassify legacy parents.
+        import sqlite3
+        database=original/'operations/operations.sqlite'
+        require(database==database.resolve() and database.is_file(), 'web_parent_journal_path')
+        with sqlite3.connect(database.as_uri()+'?mode=ro',uri=True) as db:
+            row=db.execute('SELECT spec FROM operations WHERE key=?',(handoff['operation']['id'],)).fetchone()
+        require(row is not None, 'web_parent_journal_missing')
+        javascript=json.loads(row[0]).get('profile')=='delivery-javascript-focused'
         # The role is derived from the already qualified parent selection, not
         # a role label in its final message. All old signal/proof checks above
         # still precede this additional bounded delegation check.
-        _,_,parent_selection=current.postcoding_contract(identifier)
-        if 'javascript_profile' in parent_selection:
+        if javascript:
+            _,_,parent_selection=current.postcoding_contract(identifier)
+            require('javascript_profile' in parent_selection, 'web_parent_profile_missing')
             import stokowski_web_intake as web
             module='tools/delivery/stokowski_web_intake.py'
             require(current.config['source_sha256'].get(module)==file_sha(SOURCE/module)
