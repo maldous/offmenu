@@ -2299,6 +2299,39 @@ class CurrentWork:
             raise AdmissionError('current_unit_policy_not_reviewed_revision')
         return policy
 
+    def _native_v1_retained_runner(self, issue, spec, state):
+        """Authenticate a completed v1 runner's original epoch; never run it.
+
+        The catalog-pinned admission and manifest (or original finite Root
+        grant) select the revision. A receipt/spec hash alone is not authority.
+        Current-source qualification and all operation checks remain required.
+        """
+        if (not self.owner_custody or spec['version'] != 1
+            or state.get('status') != 'succeeded'
+            or spec['policy_sha256'] != self._unit_policy_sha256(issue)):
+            return False
+        runtime = self.private(self.entries[issue]['runtime'])
+        admission = read_record(runtime/'current-admission.json')
+        manifest = load_manifest(runtime/'manifest.json',expected_branch=None)
+        if any(Path(name).parent == PROTECTED_OWNER and Path(name).name.startswith('owner-policy-')
+               for name in admission['inputs']):
+            revision,_,_,_ = self._finite_controller_authority(issue,admission,manifest,
+                runtime/'requests'/(issue+'.json'))
+        elif Path(admission['source']) == SOURCE:
+            revision = manifest['base_revision']
+        else:
+            return False
+        try:
+            self._source_git('merge-base','--is-ancestor',revision,self.config['source_head'],
+                stderr=subprocess.DEVNULL)
+            blob = self._source_git('show',revision+':tools/delivery/windmill_runner.py')
+        except (OSError,subprocess.CalledProcessError):
+            return False
+        original = hashlib.sha256(blob).hexdigest()
+        declared = admission['inputs'].get(str(SOURCE/'tools/delivery/windmill_runner.py'))
+        return (spec['runner_sha256'] == original
+                and (declared is None or declared == original))
+
     def _check_historical_control_input(self, issue, admission, manifest, request, path, expected):
         """Reopen a frozen finite unit's controller blob after a reviewed update.
 
@@ -2965,7 +2998,8 @@ class CurrentWork:
             or (spec['policy_sha256'] != self.config['policy_sha256']
                 and (spec['policy_sha256'] != self._unit_policy_sha256(issue)
                      or state.get('status') != 'succeeded'))
-            or spec['runner_sha256'] != file_sha(SOURCE/'tools/delivery/windmill_runner.py')
+            or (spec['runner_sha256'] != file_sha(SOURCE/'tools/delivery/windmill_runner.py')
+                and not self._native_v1_retained_runner(issue,spec,state))
             or receipt.get('scope_violations') != []
             or receipt.get('source_head') != manifest['base_revision']
             or not original or selected['native_output_sha256'] != original

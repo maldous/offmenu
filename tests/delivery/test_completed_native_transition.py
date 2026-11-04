@@ -131,12 +131,13 @@ class CompletedNativeTransitionTests(unittest.TestCase):
                 self.current._native_review_branch('UIF-102',self.entry,self.runtime,self.manifest,dict(bound,tree='0'*40))
         for p,raw in before.items():self.assertEqual(p.read_bytes(),raw)
 
-    def test_original_sealed_policy_survives_current_capacity_update_without_replay(self):
+    def test_original_sealed_epoch_survives_current_capacity_and_runner_update_without_replay(self):
         self.test_original_native_journal_acceptance_never_uses_engine_or_retained_origin()
         selected=adapter.read_record(self.runtime/'validation-bindings.json')['issues']['UIF-102']
         journal=operations.Journal(self.runtime/'operations')
         old_spec,old_state=journal.read(selected['operation_key'])
         old_policy=self.current.config['policy_sha256']
+        old_runner=old_spec['runner_sha256']
         before={p:p.read_bytes() for p in (self.runtime/'current-admission.json',
             self.runtime/'manifest.json',self.runtime/'capacity-policy.json',self.directory/'intent.json',
             self.directory/'dispatch-intent.json',self.directory/'receipt.json',
@@ -145,15 +146,28 @@ class CompletedNativeTransitionTests(unittest.TestCase):
         current['symphony'].update(max_concurrent_agents=64,provider_session_ceiling=64,
             memory_budget_bytes=32*1024**3)
         self.write(self.control/'tools/delivery/capacity-policy.json',current)
+        runner=self.control/'tools/delivery/windmill_runner.py'
+        runner.write_text(runner.read_text()+'\n# SYNTHETIC resource-aware runner adoption\n')
         self.git(self.control,'add','.');self.git(self.control,'commit','-qm','SYNTHETIC capacity64 adoption')
         self.current.config.update(source_head=self.git(self.control,'rev-parse','HEAD'),
             policy_sha256=adapter.file_sha(self.control/'tools/delivery/capacity-policy.json'))
         self.assertNotEqual(self.current.config['policy_sha256'],old_policy)
+        self.assertNotEqual(adapter.file_sha(runner),old_runner)
         with patch.object(self.current,'guard'),patch.dict(operations.PROFILES,{
             old_spec['profile']:['/bin/node','--test','--test-concurrency=1',self.output]}):
             self.current.context('UIF-102',review=True,observation=True)
             self.assertEqual(self.current._unit_policy_sha256('UIF-102'),old_policy)
             self.current.validation_binding('UIF-102',self.entry)
+            self.assertTrue(self.current._native_v1_retained_runner('UIF-102',old_spec,old_state))
+            for change in ({'runner_sha256':'f'*64},{'version':2},{'policy_sha256':'f'*64}):
+                with self.subTest(change=change):
+                    self.assertFalse(self.current._native_v1_retained_runner('UIF-102',dict(old_spec,**change),old_state))
+            for status in ('unknown','running','failed','cancelled'):
+                with self.subTest(status=status):
+                    self.assertFalse(self.current._native_v1_retained_runner('UIF-102',old_spec,dict(old_state,status=status)))
+            with patch.object(self.current,'guard',side_effect=AdmissionError('current_source_drift')):
+                with self.assertRaisesRegex(AdmissionError,'current_source_drift'):
+                    self.current.validation_binding('UIF-102',self.entry)
             # Reading the original succeeded Journal never submits, finishes or
             # rebinds it; fresh coding still requires today's policy.
             self.assertEqual(journal.read(selected['operation_key']),(old_spec,old_state))
@@ -169,7 +183,7 @@ class CompletedNativeTransitionTests(unittest.TestCase):
                     self.current._unit_policy_sha256('UIF-102')
             with patch.dict(self.current.entries,{'UIF-102':dict(self.entry,admission_sha256='f'*64)}):
                 with self.assertRaisesRegex(AdmissionError,'current_admission_drift'):
-                    self.current._unit_policy_sha256('UIF-102')
+                    self.current._native_v1_retained_runner('UIF-102',old_spec,old_state)
         for path,raw in before.items():self.assertEqual(path.read_bytes(),raw)
         # A synthetic transition to unknown must stay held across the policy
         # update. This read never retries its operation or changes that state.
@@ -180,6 +194,41 @@ class CompletedNativeTransitionTests(unittest.TestCase):
             with self.assertRaisesRegex(AdmissionError,'current_validation_binding'):
                 self.current.validation_binding('UIF-102',self.entry)
         self.assertEqual((self.runtime/'operations/operations.sqlite').read_bytes(),pending)
+
+    def test_finite_original_runner_uses_controller_grant_and_explicit_input(self):
+        runner=self.control/'tools/delivery/windmill_runner.py'
+        original=adapter.file_sha(runner)
+        runner.write_text(runner.read_text()+'\n# SYNTHETIC next runner epoch\n')
+        self.git(self.control,'add','.')
+        self.git(self.control,'commit','-qm','SYNTHETIC next runner')
+        self.current.config['source_head']=self.git(self.control,'rev-parse','HEAD')
+        admission=adapter.read_record(self.runtime/'current-admission.json')
+        # Independent project base does not select the controller's epoch.
+        admission['source']=str(self.candidate)
+        grant=str(adapter.PROTECTED_OWNER/'owner-policy-synthetic.json')
+        admission['inputs'].update({grant:'a'*64,str(runner):original})
+        def repin():
+            self.write(self.runtime/'current-admission.json',admission)
+            self.entry['admission_sha256']=adapter.file_sha(self.runtime/'current-admission.json')
+        repin()
+        spec=dict(version=1,policy_sha256=admission['policy_sha256'],runner_sha256=original)
+        state=dict(status='succeeded')
+        # The existing finite-grant qualifier is a separate protected-owner
+        # boundary; exercise the reader with its authenticated revision result.
+        with patch.object(self.current,'_finite_controller_authority',return_value=(self.base,None,None,None)) as authority:
+            before={p:p.read_bytes() for p in self.runtime.rglob('*') if p.is_file()}
+            self.assertTrue(self.current._native_v1_retained_runner('UIF-102',spec,state))
+            authority.assert_called_once()
+            for revision in (self.current.config['source_head'],'f'*40):
+                authority.return_value=(revision,None,None,None)
+                self.assertFalse(self.current._native_v1_retained_runner('UIF-102',spec,state))
+            authority.side_effect=AdmissionError('original_grant_held')
+            with self.assertRaisesRegex(AdmissionError,'original_grant_held'):
+                self.current._native_v1_retained_runner('UIF-102',spec,state)
+            for path,raw in before.items():self.assertEqual(path.read_bytes(),raw)
+        admission['inputs'][str(runner)]='f'*64;repin()
+        with patch.object(self.current,'_finite_controller_authority',return_value=(self.base,None,None,None)):
+            self.assertFalse(self.current._native_v1_retained_runner('UIF-102',spec,state))
 
     def test_unfinished_forged_or_drifted_native_proof_refuses_control_advance(self):
         for field,value in (('status','running'),('child_tree_gone',False),('lease','foreign'),
