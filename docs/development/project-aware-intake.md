@@ -1,20 +1,65 @@
 # Project-aware current intake
 
 UIF's [general harness design](native-platform-harness.md#general-framework-and-qualified-project-bindings)
-serves subprojects. The implementation described below is the current
-OffMenu/UIF binding, not a general repository registration API. Both supported
-Linear routes currently consume OffMenu repository/source and protected-publisher
-contracts. Adding a project UUID or reusing this policy for CircularQuay would
-not qualify its source, tools, rights, review, publication or coordinator.
+serves subprojects. The default two-route example below describes the legacy
+OffMenu/UIF binding. The explicit assessment context described next is a separate,
+bounded extension, not a general repository registration or publisher grant.
+Adding a project UUID alone cannot qualify source, tools, rights or execution.
 
 The [subproject contracts](delivery-architecture.md#subproject-contracts) retain
 each project's purpose, toolchain, authority and privacy boundaries. Actual
-CircularQuay project/issue IDs and an owner-selected unclaimed first unit are
-required inputs; the current OffMenu/UIF UUIDs cannot stand in for them.
+CircularQuay's verified project is `98c8070a-2fb0-438c-9358-634064bf3cca`
+(`P-UIF-17`). Its unit identity, owner-selected source and exact authority still
+need their own binding; the OffMenu/UIF UUIDs cannot stand in for them.
 Project-bound [classification and saved views](delivery-architecture.md#classification-and-saved-views)
 observe these identities without moving issues or creating execution authority.
 
-The existing protected owner can admit the two already supported exact project
+## Explicit protected assessment context
+
+Source A `cb2e20f49` and source B `f9d52cb39` are independently accepted scoped
+components. Consumer C `88072f223` is under independent review at this document
+cut; its interface is described for coherent composition, not as accepted or
+live capability. Actual admission/execution and owner acceptance remain separate.
+
+A provides `validate_project_binding(value)` and
+`validate_project_source(source, binding, *, project_id, role)`. The route and
+manifest readers take the optional **protected caller** keyword `project_binding`.
+It selects the exact project/repository/team/namespace, assessment role and
+original head/tree/branch. Task/issue JSON cannot supply that context. Calls
+without it retain their original two-route/v1 interpretation.
+
+B adds optional `project_contexts[project_uuid]` to the existing protected
+owner policy. Each descriptor is exactly `{binding: <A binding>,
+source_repository: <absolute canonical path>}`.
+`owner_policy_project_context(config, policy, project_id, identifier=...)` pins
+the control readers and selects
+`stokowski_source.project_assessment_context(config, policy, project_id, identifier=...)`.
+That reader reopens the protected authority, verifies its raw SHA and semantic
+project/source/unit/rights/executor/input/output-review constraints, and rechecks
+retained input pins. `read_project_assessment_source` verifies the selected
+repository and original source/input Git blobs. No task-supplied approval or
+new project registry replaces these checks.
+
+B passes `project_assessment=context` to the C readiness/boundary APIs.
+Readiness runs before clone; the boundary qualifies that context before launch.
+C's `_qualification_readiness` and `_qualification_boundary` retain the existing
+resource/provider/intent/cleanup checks.
+`adapter.project_assessment_work_branch(identifier)` derives the private job
+clone branch, such as `feature/assessment-uif-179`; it does not change the owner
+repository's branch. The selected seven-field source projection, original
+head/tree and owner branch remain original evidence, not private-clone identity.
+
+The assessment result returns to the CQ owner for review. It is not coding,
+publisher authority, `accepted_delivery` or automatic refill. UIF-179 retains
+owner-pinned `74e17dd62ac83d6504d6589e9d7a46b26ee77252` / tree
+`b47d902663d55c400498d0eebe6fbc68096613be`; newer published product source such
+as `e103a52b` must not silently replace that original unit selection.
+Finite per-unit authority remains a continuous-CQ-BAU gap. Neither completing
+CQ nor adding Go/publisher mutation support gates unrelated OffMenu restoration.
+
+## Legacy default routing contract
+
+The legacy protected owner can admit the two already supported exact project
 pairs in one current coordinator. Stokowski 1.1.0 supplies native
 `ServiceConfig.projects`, per-project polling and one shared concurrency pool.
 `CurrentWork`, its owner, catalog history, coordinator root lock, resource pool
@@ -41,8 +86,9 @@ objects with exactly these fields:
 ]
 ```
 
-These are OffMenu and UIF respectively. No other pair, duplicate route or extra
-field is admitted. The existing `project_route` (default OffMenu) remains the
+These are OffMenu and UIF respectively. On this legacy default path no other
+pair, duplicate route or extra field is admitted. Do not append CQ to this
+example instead of selecting its protected context. The existing `project_route` (default OffMenu) remains the
 primary route and must be present. With `project_routes`, a top-level
 `normal_intake` is refused to avoid ambiguous authority. Each route has its own
 private byte-pinned intake policy, or `null` to disable uncatalogued intake for

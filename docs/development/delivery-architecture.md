@@ -124,6 +124,14 @@ The [current intake contract](project-aware-intake.md#role-and-profile-contracts
 documents the qualified profiles. Neither a generic language runner nor a new
 project route proves the complete second-project path.
 
+The [A/B assessment-context extension](project-aware-intake.md#explicit-protected-assessment-context)
+now has scoped source acceptance; its paired C consumer `88072f223` remains under
+independent review. It carries protected original CQ source/unit authority into
+read-only qualification, with a separate derived private branch and output
+returned for CQ owner review. It does not convert assessment into coding,
+publication, accepted delivery or refill, and does not replace the current
+OffMenu controller/publisher contract.
+
 The next bounded verification proposal should use two separately owned synthetic
 repositories/projects with explicit accepted sources, disjoint writable/input
 scopes, fixed toolchain/test authority and publication identities. Through actual

@@ -72,8 +72,23 @@ and owner review remain necessary. A finite Root pin for one CQ unit does not
 establish continuous CQ BAU; that remaining reusable-admission gap does not gate
 unrelated OffMenu restoration.
 
-Shared source integration, controller/policy/publisher/state mutations stay with
-Root's existing serialized ownership route. The canonical ownership/in-flight map
+The [current A/B/C source interfaces](project-aware-intake.md#explicit-protected-assessment-context)
+keep accepted A/B components separate from C's pending independent review and
+from live admission. The first unit retains its original owner-selected
+`74e17dd`/tree `b47d9026`, even when CQ's published product source advances.
+Readiness and private-clone isolation do not themselves establish an accepted
+assessment result or continuous service delivery.
+
+During the **current restoration and migration**, shared source integration and
+controller/policy/publisher/state mutations stay with Root's existing serialized
+ownership route. After verified handover, qualified existing platform actors own
+routine intake, state, publication, recovery and contract-impact processing;
+Morgan/Gateway/the assistant supervise through the three-command interface above.
+There is no perpetual manual Root mutation step for normal units. Exceptional
+source/configuration changes still require qualified change control and their
+actual permissions; privacy, main/tag and production rights do not expand.
+
+The canonical ownership/in-flight map
 is the existing harness pivot receipt's
 `bau_parallelism_20261104.ownership_and_inflight` field; CQ's canonical task and
 migration record remains its own `docs/session-handoff.md`. Read their exact
