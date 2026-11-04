@@ -238,7 +238,8 @@ def _safe_resources(value, mode):
 
     Pure wire projection: /offmenu is the remote SSH jail, not this worker's
     filesystem. Admission, symlinks, usage and request hashes retain their
-    original runner/consumer checks. Ranges match the maintained capacity policy.
+    original runner/consumer checks. This wire ceiling spans legacy and observed
+    policy receipts; the runner still enforces the exact selected policy.
     """
     from pathlib import PurePosixPath
     fields = {'workers', 'overhead_processes', 'cpu_millis', 'memory_bytes',
@@ -246,8 +247,8 @@ def _safe_resources(value, mode):
     if type(value) is not dict or set(value) != fields or mode not in ('read', 'write'):
         raise ValueError('RECEIPT_RESOURCES_INVALID')
     bounds = {'workers': (1, 64), 'overhead_processes': (1, 8),
-              'cpu_millis': (1, 27000), 'memory_bytes': (1024**2, 42 * 1024**3),
-              'output_bytes': (0, 64 * 1024**3), 'io_slots': (1, 32)}
+              'cpu_millis': (1, 27000), 'memory_bytes': (1024**2, 54 * 1024**3),
+              'output_bytes': (0, 64 * 1024**3), 'io_slots': (1, 40)}
     for key, (low, high) in bounds.items():
         if type(value[key]) is not int or not low <= value[key] <= high:
             raise ValueError('RECEIPT_RESOURCES_INVALID')

@@ -20,7 +20,7 @@ import sys
 import time
 import uuid
 
-"""Cooperative aggregate admission, not a cgroup or security boundary.
+"""Cooperative host admission, not a cgroup or security boundary.
 
 The supervisor owns a common lock while reading every reservation and committing
 its durable marker. Limits are operating demand, never ceiling x job count.

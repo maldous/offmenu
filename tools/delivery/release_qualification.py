@@ -77,9 +77,11 @@ def profile_catalog(value):
             resources = check['resources']
             fields(resources, ('workers', 'overhead_processes', 'cpu_millis',
                                'memory_bytes', 'output_bytes', 'io_slots'))
+            # Catalog wire bounds span legacy and observed policy epochs. Exact
+            # pinned runner/policy admission remains required by the plan.
             bounds = {'workers': (1, 64), 'overhead_processes': (1, 8),
-                      'cpu_millis': (1, 27000), 'memory_bytes': (1048576, 42 * 1024**3),
-                      'output_bytes': (0, 64 * 1024**3), 'io_slots': (1, 32)}
+                      'cpu_millis': (1, 27000), 'memory_bytes': (1048576, 54 * 1024**3),
+                      'output_bytes': (0, 64 * 1024**3), 'io_slots': (1, 40)}
             for key, (low, high) in bounds.items():
                 require(type(resources[key]) is int and low <= resources[key] <= high,
                         'resource range: ' + key)

@@ -60,6 +60,31 @@ class ReleaseQualificationTests(unittest.TestCase):
     def aggregate(self, results):
         return release.aggregate(self.plan, results, self.policy, self.catalog, self.root)
 
+    def test_observed_resource_boundaries_preserve_legacy_and_exact_receipt_truth(self):
+        import windmill_runner
+        for gib, io in ((22,32),(42,32),(54,40)):
+            self.catalog['profiles']['release']['checks'][0]['resources'].update(
+                memory_bytes=gib*1024**3,io_slots=io)
+            release.profile_catalog(self.catalog)
+            self.candidate=release.cut(self.source,self.artifacts,self.policy,self.catalog)
+            self.plan=release.plan(self.candidate,self.policy,self.catalog,'4'*64,'5'*64)
+            request=release.bridge_request(self.plan,self.plan['checks'][0]['key'],self.policy,self.catalog)
+            self.assertEqual(windmill_runner.validate_resources(request['resources'],'write'),self.plan['checks'][0]['resources'])
+            self.assertEqual(self.aggregate([self.result(),self.result(1)])['status'],'qualified')
+            for change in ({'resources':{}},{'status':'unknown'},{'child_tree_gone':False}):
+                with self.subTest(gib=gib,change=change):
+                    result=self.result(**change)
+                    try:
+                        accepted=self.aggregate([result,self.result(1)])['status']=='qualified'
+                    except release.ContractError:
+                        accepted=False
+                    self.assertFalse(accepted)
+        for change in ({'memory_bytes':54*1024**3+1},{'io_slots':41},{'io_slots':True}):
+            catalog=copy.deepcopy(self.catalog)
+            catalog['profiles']['release']['checks'][0]['resources'].update(change)
+            with self.subTest(change=change),self.assertRaises(release.ContractError):
+                release.profile_catalog(catalog)
+
     def test_all_required_checks_are_needed_and_order_independent(self):
         first, second = self.result(), self.result(1)
         self.assertEqual(self.aggregate([second, first])['status'], 'qualified')

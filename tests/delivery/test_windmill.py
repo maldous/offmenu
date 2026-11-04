@@ -235,7 +235,7 @@ class WindmillResourceReceiptTests(unittest.TestCase):
         original = json.loads((fixture.root / 'receipt-0.json').read_text())
         changes = [{'workers': True}, {'workers': 65}, {'overhead_processes': 9},
                    {'cpu_millis': float('nan')}, {'memory_bytes': float('inf')},
-                   {'memory_bytes': 42 * 1024**3 + 1}, {'output_bytes': -1}, {'io_slots': 33},
+                   {'memory_bytes': 54 * 1024**3 + 1}, {'output_bytes': -1}, {'io_slots': 41},
                    {'extra': 'PRIVATE'}, {'read_roots': ['/outside']},
                    {'read_roots': ['/offmenu/../outside']}, {'read_roots': ['/offmenu//data']},
                    {'read_roots': ['/offmenu/data/']}, {'read_roots': ['/offmenu/data\\nsecret']},
@@ -287,6 +287,18 @@ class WindmillResourceReceiptTests(unittest.TestCase):
             io_slots=runner.IO_BUDGET, read_roots=['/offmenu'], write_roots=[])
         self.assertEqual(bridge._safe_resources(resources, 'read'),
                          runner.validate_resources(resources, 'read'))
+        # The wire projector spans receipt epochs; it grants no admission.
+        legacy = dict(resources, memory_bytes=42*runner.GIB, io_slots=32)
+        self.assertEqual(bridge._safe_resources(legacy, 'read'), legacy)
+        # Original per-policy validator still rejects maxima outside that epoch.
+        for legacy_gib in (22, 42):
+            with patch.object(runner, 'MEMORY_BUDGET', legacy_gib*runner.GIB), patch.object(runner, 'IO_BUDGET', 32):
+                old = dict(resources, memory_bytes=legacy_gib*runner.GIB, io_slots=32)
+                self.assertEqual(runner.validate_resources(old, 'read'), old)
+                for oversized in (dict(old, memory_bytes=54*runner.GIB), dict(old, io_slots=40)):
+                    with self.assertRaises(ValueError): runner.validate_resources(oversized, 'read')
+        for oversized in (dict(resources, memory_bytes=54*runner.GIB+1), dict(resources, io_slots=41)):
+            with self.assertRaises(ValueError): bridge._safe_resources(oversized, 'read')
         projected = bridge._safe_resources(resources, 'read')
         projected['read_roots'].append('/offmenu/data')
         self.assertEqual(resources['read_roots'], ['/offmenu'])
