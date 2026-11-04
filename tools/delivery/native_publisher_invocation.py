@@ -152,6 +152,22 @@ def validate_javascript_profile(value):
     return value
 
 
+def validate_web_contract_impact(value):
+    """Exact reusable Root descriptor; body semantics use the qualified reader."""
+    require(exact(value,{'version','kind','contract','review','input_binding'})
+        and type(value['version']) is int and value['version']==1
+        and value['kind']=='optional-ingredient-metadata-v1','native_web_contract_impact')
+    pins=dict(contract='51e8daac153d91fa21eefc4d7b38158ea645af64a3307fc427a413d099b7830b',
+        review='7c09fe56b11011c761f376f9d264f0cca0bdf31c2cc1db2c9cf392720a8e8da2',
+        input_binding='6376b3f7912d50672f6155f884fc6969d5a53fe25305bc5c4f7061a8429f7504')
+    for name,pin in pins.items():
+        ref=value[name]
+        require(exact(ref,{'path','sha256'}) and ref['sha256']==pin and type(ref['path']) is str
+            and re.fullmatch(r'/[a-zA-Z0-9_./-]{1,511}',ref['path']) and '//' not in ref['path']
+            and not any(v in ('.','..') for v in ref['path'].split('/')),'native_web_semantic_ref')
+    return value
+
+
 def validate_web_intake_policy(value, source_pins, projects):
     """Root's bounded role table, not a role named by a unit payload."""
     require(exact(value,{'version','roles'}) and type(value['version']) is int and value['version']==1
@@ -165,7 +181,18 @@ def validate_web_intake_policy(value, source_pins, projects):
     for name,role in value['roles'].items():
         require(type(name) is str and re.fullmatch(r'[a-z][a-z0-9-]{0,63}',name),'native_web_role_name')
         require(exact(role,{'project_id','team_id','allowed_files','test_paths','tap_tests','resources',
-            'timeout_seconds','acceptance','rights','producer'}),'native_web_role')
+            'timeout_seconds','acceptance','rights','producer'} | ({'contract_impact'} if 'contract_impact' in role else set())),
+            'native_web_role')
+        if 'contract_impact' in role:
+            validate_web_contract_impact(role['contract_impact'])
+            require(all(hex64(source_pins.get('tools/delivery/'+module+'.py')) for module in
+                ('stokowski_web_intake','contract_impact','native_harness_adoption','native_harness_contract',
+                 'protected_owner_install','protected_publisher_install')),'native_web_material_dependency_pins')
+            require(role['allowed_files']==['apps/web/server/state.mjs','apps/web/src/model.js',
+                'apps/web/src/recipe-review.js','apps/web/src/record-policy.js',
+                'tests/web/collection.test.mjs','tests/web/core.test.mjs']
+                and role['test_paths']==['tests/web/collection.test.mjs','tests/web/core.test.mjs']
+                and type(role['tap_tests']) is int and role['tap_tests']==23,'native_web_semantic_scope')
         uuid(role['project_id']);uuid(role['team_id'])
         require(role['project_id'] in projects,'native_web_project')
         paths(role['allowed_files'],1,16);paths(role['test_paths'],1,4)
@@ -210,6 +237,10 @@ def web_intake_publication(config, profile, proof):
             and re.fullmatch(r'/[a-zA-Z0-9_./-]{1,511}',value['path']) and '//' not in value['path']
             and not any(v in ('.','..') for v in value['path'].split('/')))
     require(ref(proof['source_ref']) and ref(proof['admission']),'native_web_refs')
+    if 'contract_impact' in role or {'apps/web/src/model.js','apps/web/src/recipe-review.js'} & set(profile['scope']):
+        require(type(config['snapshot'].get('web_intake_contract_alignment')) is dict,
+            'native_web_contract_alignment_required')
+        web_contract_publication_alignment(config,profile,proof,role)
     sources=config['snapshot'].get('web_intake_qualification_sources')
     require(exact(sources,{'spec','authority','intent','result','output'})
         and all(ref(v) for v in sources.values()),'native_web_qualification_sources')
@@ -220,6 +251,40 @@ def web_intake_publication(config, profile, proof):
         and profile['source']['repository']==b['repository'] and profile['source']['head']==b['base'],
         'native_web_original_admission')
     return profile
+
+
+def web_contract_publication_alignment(config, profile, proof, role):
+    """Recompute qualified DATA without reopening UID1000's private metadata."""
+    s=config['snapshot'];b=config['binding'];inputs=s.get('web_intake_contract_alignment_inputs')
+    require(exact(inputs,{'identifier','source','details','authority','context','candidate','validation','review'}),
+        'native_web_material_inputs')
+    details=inputs['details'];candidate=inputs['candidate'];validation=inputs['validation'];review=inputs['review']
+    require(exact(details,{'contract','javascript_profile','role','role_sha256','qualification_sha256',
+        'source_ref','qualification_refs','admission'}) and details['javascript_profile']==profile
+        and all(details[k]==proof[k] for k in ('role','role_sha256','qualification_sha256','source_ref','admission'))
+        and details['qualification_refs']==s['web_intake_qualification_sources'], 'native_web_material_details')
+    require(exact(candidate,{'checkout','head','base','tree','branch','outputs','context'})
+        and all(candidate[k]==b[k] for k in ('head','base','tree','outputs'))
+        and candidate['branch']==b['head_branch'] and candidate['checkout']==review['source']['root'],
+        'native_web_material_candidate')
+    require(exact(validation,{'operation_key','receipt'}) and validation['operation_key']==b['validation_operation_key']
+        and type(validation['receipt']) is dict
+        and all(validation['receipt'].get(k)==v for k,v in dict(status='succeeded',exit_code=0,
+            child_tree_gone=True,reconcile_required=False).items()),'native_web_material_validation')
+    require(review['origin']=='native-readonly-review-v1' and review['verdict']=='accept' and review['findings']==[]
+        and review['receipt']==s['review']['evidence_source']
+        and fingerprint(review['unit_binding'])==s['native_runtime']['unit_sha256']
+        and all(review['source'][k]==candidate[k] for k in ('head','base','tree','branch','outputs')),
+        'native_web_material_review')
+    import stokowski_web_intake as web
+    shared=getattr(web,'material_contract_alignment',None)
+    require(callable(shared),'native_web_material_reader_required')
+    try:expected=shared(role,phase='publication',**inputs)
+    except (ValueError,KeyError,TypeError) as error:
+        raise InvocationHold('native_web_material_alignment') from error
+    require(exact(expected,{'request','receipt','binding'}) and expected==s['web_intake_contract_alignment'],
+        'native_web_material_alignment')
+    return expected
 
 
 def javascript_publication(config):
@@ -719,7 +784,7 @@ def qualify_native_publication(base, envelope, current):
     require(row is not None,'native_prepare_validation_missing');spec,state=map(json.loads,row)
     require(spec['profile'] in p['profiles'] and set(spec['outputs'])
         and set(spec['outputs']) <= set(p['profiles'][spec['profile']]['allowed_paths']), 'native_prepare_profile')
-    web_proof=None;web_qualification_refs=None
+    web_proof=None;web_qualification_refs=None;web_material=None
     if spec['profile']=='delivery-javascript-focused':
         import stokowski_prepare as prepare
         owner=prepare.owner_intake_policy(current.config)
@@ -746,6 +811,10 @@ def qualify_native_publication(base, envelope, current):
                 'native_web_admitted_contract')
             web_proof=dict(version=1,**{k:details[k] for k in
                 ('role','role_sha256','qualification_sha256','source_ref','admission')})
+            role=p['web_intake']['roles'][details['role']]
+            task_source=prepare.owner_policy_task_source(current.config,issue.identifier,contract['project_id'])
+            require(task_source['ref']==details['source_ref'],'native_web_material_source')
+            web_material=(role,task_source,details)
         else:
             require(p.get('javascript_validation',{}).get('contracts',{}).get(issue.identifier)==protected,
                 'native_prepare_javascript_association')
@@ -784,6 +853,30 @@ def qualify_native_publication(base, envelope, current):
         model='unknown',provider='unknown',requested_model=policy['model'],requested_provider=policy['provider'],
         resolved_model=evidence.get('resolved_model'),resolution_status='observed' if evidence.get('resolved_model') else 'unknown')
     rr['evidence_sha256']=fingerprint(rr)
+    alignment=None;alignment_inputs=None
+    if web_material is not None:
+        import stokowski_web_intake as web
+        shared=getattr(web,'material_contract_alignment',None)
+        require(callable(shared),'native_web_material_reader_required')
+        role,task_source,details=web_material
+        require(selected.get('candidate_root')==reviewed['root'],'native_web_material_candidate_checkout')
+        candidate=dict(checkout=selected['candidate_root'],head=source['head'],base=source['base'],tree=source['tree'],
+            branch=source['branch'],outputs=spec['outputs'],context={})
+        authority={};context={}
+        if 'contract_impact' in role:
+            reader=getattr(prepare,'_owner_contract_impact_inputs',None)
+            runtime_reader=getattr(prepare,'_owner_contract_impact_runtime',None)
+            require(callable(reader) and callable(runtime_reader),'native_web_material_inputs_reader_required')
+            runtime_reader(current.config)
+            authority,context=reader(role['contract_impact'],task_source)
+            candidate_authority,candidate['context']=reader(role['contract_impact'],candidate)
+            require(candidate_authority==authority,'native_web_material_authority_drift')
+        alignment_inputs=dict(identifier=issue.identifier,source=task_source,details=details,authority=authority,
+            context=context,candidate=candidate,
+            validation=dict(operation_key=selected['operation_key'],receipt=receipt),review=review)
+        alignment=shared(role,phase='publication',**alignment_inputs)
+        require(alignment is None or exact(alignment,{'request','receipt','binding'}),'native_web_material_alignment')
+        if alignment is None:alignment_inputs=None
     n=dict(issue_id=issue.id,project_id=r['project_id'],owner=p['owner'],unit_sha256=r['unit_sha256'],
         packet_sha256=r['packet_sha256'],source=source)
     b=dict(version=2,repository='maldous/offmenu',pr_number=None,owner=p['owner'],issue_id=issue.id,
@@ -799,6 +892,8 @@ def qualify_native_publication(base, envelope, current):
         validation=dict(operation_key=selected['operation_key'],status='succeeded',head=source['head'],base=source['base'],
         outputs=spec['outputs'],capacity_policy_sha256=spec['policy_sha256'],child_tree_gone=True,reconcile_required=False))
     if web_qualification_refs is not None:snapshot['web_intake_qualification_sources']=web_qualification_refs
+    if alignment is not None:snapshot['web_intake_contract_alignment']=alignment
+    if alignment_inputs is not None:snapshot['web_intake_contract_alignment_inputs']=alignment_inputs
     objects={}
     plan=native_publication_plan(Path(reviewed['root']),dict(source,outputs=spec['outputs']),issue.identifier,objects=objects)
     b['publication']=dict(plan_sha256=fingerprint(plan),qualification_sha256=fingerprint(snapshot))

@@ -197,4 +197,177 @@ const bad=structuredClone(c);change(bad);assert.throws(()=>selectNativeConfig(ba
         self.assertEqual(result.returncode,0,result.stderr.decode())
 
 
+class MaterialPublicationProducerTests(unittest.TestCase):
+    """Real semantic/Git/Journal/projection caller; qualified actor boundaries.
+
+    This fixture supplies synthetic completed native validation/review facts.
+    It proves guard ordering/data binding, never actual product TAP23 acceptance.
+    """
+    def setUp(self):
+        from test_stokowski_web_intake import MaterialContractAlignmentTests
+        import stokowski_prepare as prepare
+        f=MaterialContractAlignmentTests(methodName='runTest');f.setUp();self.addCleanup(f.doCleanups);self.f=f
+        produced=f.produced();self.runtime=f.root/'native';self.runtime.mkdir();self.issue=f.issue
+        self.write=lambda path,value:(path.parent.mkdir(parents=True,exist_ok=True),path.write_text(json.dumps(value,sort_keys=True)))
+        self.native=self.runtime/'attempts'/self.issue/'receipt.json'
+        self.write(self.native,dict(origin='SYNTHETIC original already-qualified coding',status='succeeded'))
+        native_ref=dict(path=str(self.native),sha256=adapter.file_sha(self.native))
+        branch='bugfix/native-'+self.issue.lower()+'-'+native_ref['sha256'][:16];f.git('branch','-m',branch)
+        produced['candidate']['branch']=branch;produced['review']['source'].update(branch=branch,root=str(f.repo))
+        task=f.record('task-contract.json',f.contract)
+        self.admission=self.runtime/'current-admission.json';self.write(self.admission,dict(inputs={task['path']:task['sha256']}))
+        f.details['admission']=dict(path=str(self.admission),sha256=adapter.file_sha(self.admission))
+        self.unit=dict(origin='SYNTHETIC qualified original unit',admission_sha256=adapter.file_sha(self.admission))
+        self.manifest=dict(project_id=f.role['project_id'],tasks={self.issue:dict(allowed_paths=f.selected['scope'])})
+        output=produced['candidate']['outputs'];self.capacity=contract.fingerprint(contract.load_release_policy(ROOT/'config/delivery-release-policy.json'))
+        self.spec=dict(version=1,issue=self.issue,issue_id=f.issue_id,owner='fixture-owner',stage='validate',
+            head=produced['candidate']['head'],base=f.source['head'],branch=branch,tree=produced['candidate']['tree'],
+            profile='delivery-javascript-focused',javascript_profile=f.profile,outputs=output,validation_targets=f.selected['test_paths'],
+            validation_scope=f.selected['validation_scope'],native_receipt_sha256=native_ref['sha256'],
+            acceptance_sha256='a'*64,policy_sha256=adapter.file_sha(ROOT/'tools/delivery/capacity-policy.json'),
+            runner_sha256=adapter.file_sha(ROOT/'tools/delivery/windmill_runner.py'),executor_sha256=adapter.file_sha(operations.__file__))
+        self.journal=operations.Journal(self.runtime/'operations');self.key=self.journal.prepare(self.spec)
+        spec,state=self.journal.read(self.key)
+        self.validation=dict(status='succeeded',exit_code=0,child_tree_gone=True,reconcile_required=False,
+            job_id=state['logical_job_id'],runner_sha256=spec['runner_sha256'],capacity_policy_sha256=spec['policy_sha256'],
+            command_sha256=helper.sha(operations.bridge_arguments(spec)['command'].encode()))
+        self.write(self.runtime/'validation-receipt.json',self.validation)
+        state.update(status='succeeded',accepted_output_sha256=output,acceptance_sha256=spec['acceptance_sha256'],
+            receipt_sha256=adapter.digest(self.validation));self.journal.save(self.key,state,'SYNTHETIC qualified terminal')
+        self.write(self.runtime/'validation-bindings.json',dict(issues={self.issue:dict(operation_key=self.key,candidate_root=str(f.repo))}))
+        self.source=dict(repository='maldous/offmenu',target='develop',policy_sha256=self.capacity,
+            **{k:produced['candidate'][k] for k in ('head','base','tree','branch')})
+        validation_ref=dict(path=str(self.runtime/'validation-receipt.json'),sha256=adapter.file_sha(self.runtime/'validation-receipt.json'))
+        handoff=dict(version=1,kind='delivery-handoff-v1',issue_id=f.issue_id,project_id=f.role['project_id'],owner='fixture-owner',
+            origin=dict(kind='native-coding-v1',evidence=native_ref),source=self.source,
+            outputs=[dict(path=p,sha256=h) for p,h in output.items()],evidence=[native_ref,validation_ref],
+            operation=dict(id=self.key,backend='windmill',job_id=self.validation['job_id'],status='succeeded',
+                command_sha256=self.validation['command_sha256'],runner_sha256=spec['runner_sha256'],
+                policy_sha256=spec['policy_sha256'],receipt=validation_ref))
+        self.packet=dict(policy=contract.load_release_policy(ROOT/'config/delivery-release-policy.json'),handoff=handoff,
+            candidate=None,linear={},release=None);self.write(self.runtime/'native-publication-packet.json',self.packet)
+        self.review=produced['review'];self.review.update(unit_binding=self.unit,native_session_id='SYNTHETIC independent reviewer')
+        for name,value in (('policy',dict(reviewer_owner='independent-fixture',model='unknown',provider='unknown')),
+                           ('receipt',dict(resolved_model=None))):
+            path=Path(self.review[name]['path']);self.write(path,value);self.review[name]['sha256']=adapter.file_sha(path)
+        policy=dict(version=1,kind='native-source-publication-policy-v1',owner='fixture-owner',automatic_integration_enabled=True,
+            project_ids=[f.role['project_id']],controller_runtime='/home/user/src/offmenu/.delivery/stokowski/synthetic-material',
+            source_head='8'*40,owner_python_sha256='a'*64,
+            source_sha256={'tools/delivery/native_publisher_invocation.py':'b'*64,'tools/delivery/stokowski_worker.py':f.role['producer']['source_sha256']},
+            profiles={'delivery-javascript-focused':dict(allowed_paths=f.role['allowed_files'])},
+            web_intake=dict(version=1,roles={f.details['role']:f.role}),project_source=dict(repository='maldous/offmenu',branch='develop',
+                origin='git@github.com:maldous/offmenu.git',source_repository='/home/user/src/offmenu',seed=dict(head=f.source['head'],tree=f.source['tree']),
+                accepted_facts_path='/var/lib/offmenu-publisher/accepted-sources/latest.json'))
+        policy['source_sha256'].update({'tools/delivery/'+name+'.py':'a'*64 for name in ('stokowski_web_intake','contract_impact',
+            'native_harness_adoption','native_harness_contract','protected_owner_install','protected_publisher_install')})
+        self.base=dict(version=1,publisherUid=984,publisherGid=976,logicalOwner='fixture-owner',sourceHead=policy['source_head'],native_policy=policy,
+            binding={},snapshot={},plan={},workspace='/unused',integration_admission={})
+        self.current=SimpleNamespace(runtime=Path(policy['controller_runtime']),owner_custody=True,config={},guard=lambda:None,
+            context=lambda *a,**k:(self.runtime,self.manifest,None),gate_binding=lambda *a,**k:self.unit,
+            validation_binding=lambda *a,**k:(self.runtime,'qualified'),private=lambda p:Path(p),
+            entries={self.issue:dict(admission_sha256=f.details['admission']['sha256'])},
+            state=dict(tasks={self.issue:dict(unit_gate=dict(binding=self.unit,disposition='approved',review_sha256=adapter.digest(self.review)))}),
+            _check_unit_review=lambda review:self.unit)
+        self.request=dict(version=1,mode='prepare',issue=self.issue,issue_id=f.issue_id,project_id=f.role['project_id'],owner='fixture-owner',
+            unit_sha256=helper.fingerprint(self.unit),packet_sha256=helper.fingerprint(self.packet))
+        for patcher in (patch.object(prepare,'owner_intake_policy',return_value={'web_intake':policy['web_intake']}),
+            patch.object(prepare,'owner_policy_web_intake',side_effect=lambda *a,**k:copy.deepcopy(f.details)),
+            patch.object(prepare,'owner_policy_task_source',return_value=f.source),
+            patch.object(prepare,'_owner_contract_impact_runtime'),
+            patch.object(reviews,'qualify_native_review',side_effect=lambda *a:copy.deepcopy(self.review))):
+            patcher.start();self.addCleanup(patcher.stop)
+
+    def qualify(self):return helper.qualify_native_publication(self.base,self.request,self.current)
+
+    def test_actual_publication_caller_shared_guard_then_protected_python_and_node_recheck(self):
+        import contract_impact
+        real=contract_impact.require_contract_alignment
+        with patch.object(contract_impact,'require_contract_alignment',wraps=real) as guard:
+            value=self.qualify()
+        self.assertIn('publication',[call.kwargs['phase'] for call in guard.call_args_list])
+        c=value['config'];self.assertEqual(set(c['integration_admission']['native_origin']['web_intake']),
+            {'version','role','role_sha256','qualification_sha256','source_ref','admission'})
+        installer._native_source_admission(c)
+        path=self.f.root/'qualified-material.json';path.write_text(json.dumps(c))
+        script="import fs from 'node:fs';import {qualifyIntegrationAdmission} from './tools/delivery/github-app-publisher.mjs';const c=JSON.parse(fs.readFileSync(process.argv[1]));qualifyIntegrationAdmission(c);"
+        node=subprocess.run(['/usr/bin/node','--input-type=module','-e',script,str(path)],cwd=ROOT,capture_output=True)
+        self.assertEqual(node.returncode,0,node.stderr.decode())
+
+    def test_missing_or_changed_semantic_proof_holds_before_new_preparation(self):
+        import stokowski_prepare as prepare
+        before={p:p.read_bytes() for p in self.runtime.rglob('*') if p.is_file()}
+        for transform in (
+            lambda d:d['contract']['source_outcome'].pop('contract_alignment'),
+            lambda d:d['contract']['source_outcome']['contract_alignment'].update(request_sha256='0'*64),
+        ):
+            details=copy.deepcopy(self.f.details);transform(details)
+            with patch.object(prepare,'owner_policy_web_intake',return_value=details),patch.object(helper,'native_publication_plan') as plan:
+                with self.assertRaises(ValueError):self.qualify()
+                plan.assert_not_called()
+        self.assertEqual({p:p.read_bytes() for p in before},before)
+
+    def test_actual_caller_rejects_semantic_authority_or_permission_drift_despite_valid_profile(self):
+        import stokowski_prepare as prepare
+        reader=prepare._owner_contract_impact_inputs
+        for field in ('absent','getterSafety'):
+            def changed(*args,**kwargs):
+                records,context=reader(*args,**kwargs);records['contract']['fieldContract'][field]='incompatible behavior'
+                return records,context
+            with self.subTest(field=field),patch.object(prepare,'_owner_contract_impact_inputs',side_effect=changed),\
+                 patch.object(helper,'native_publication_plan') as plan:
+                with self.assertRaisesRegex(ValueError,'material_semantic_authority'):self.qualify()
+                plan.assert_not_called()
+        details=copy.deepcopy(self.f.details);details['contract']['source_outcome']['full_issue_contract']=True
+        with patch.object(prepare,'owner_policy_web_intake',return_value=details),patch.object(helper,'native_publication_plan') as plan:
+            with self.assertRaisesRegex(ValueError,'material_contract_alignment_required'):self.qualify()
+            plan.assert_not_called()
+        role=self.base['native_policy']['web_intake']['roles'][self.f.details['role']]
+        descriptor=role.pop('contract_impact');details=copy.deepcopy(self.f.details);details['role_sha256']=helper.fingerprint(role)
+        try:
+            with patch.object(prepare,'owner_policy_web_intake',return_value=details),patch.object(helper,'native_publication_plan') as plan:
+                with self.assertRaisesRegex(ValueError,'material_semantic_authority_required'):self.qualify()
+                plan.assert_not_called()
+        finally:role['contract_impact']=descriptor
+        self.assertEqual(self.spec['javascript_profile']['tap_tests'],23)
+
+    def test_protected_readers_recompute_original_semantics_candidate_and_alignment(self):
+        c=self.qualify()['config'];cases=[
+            lambda v:v['snapshot'].pop('web_intake_contract_alignment_inputs'),
+            lambda v:v['snapshot']['web_intake_contract_alignment_inputs']['authority']['contract']['fieldContract'].update(absent='erase legacy'),
+            lambda v:v['snapshot']['web_intake_contract_alignment_inputs']['authority']['contract']['fieldContract'].update(getterSafety='invoke getter'),
+            lambda v:v['snapshot']['web_intake_contract_alignment_inputs']['details']['contract']['source_outcome']['contract_alignment'].update(request_sha256='0'*64),
+            lambda v:v['snapshot']['web_intake_contract_alignment_inputs']['candidate']['context']['apps/web/src/record-policy.js'].update(sha256='0'*64),
+            lambda v:v['snapshot']['web_intake_contract_alignment_inputs']['validation']['receipt'].update(child_tree_gone=False),
+            lambda v:v['snapshot']['web_intake_contract_alignment']['binding'].update(request_sha256='0'*64),
+        ]
+        path=self.f.root/'tampered-material.json'
+        script="import fs from 'node:fs';import assert from 'node:assert/strict';import {qualifyIntegrationAdmission} from './tools/delivery/github-app-publisher.mjs';const a=JSON.parse(fs.readFileSync(process.argv[1]));for(const c of a)assert.throws(()=>qualifyIntegrationAdmission(c));"
+        changed=[]
+        for change in cases:
+            bad=copy.deepcopy(c);change(bad);changed.append(bad)
+            with self.subTest(change=change),self.assertRaises(ValueError):installer._native_source_admission(bad)
+        path.write_text(json.dumps(changed))
+        node=subprocess.run(['/usr/bin/node','--input-type=module','-e',script,str(path)],cwd=ROOT,capture_output=True)
+        self.assertEqual(node.returncode,0,node.stderr.decode())
+
+    def test_missing_descriptor_reaches_common_guard_in_protected_publication_reader(self):
+        import stokowski_web_intake as web
+        c=self.qualify()['config'];role=c['native_policy']['web_intake']['roles'][self.f.details['role']]
+        del role['contract_impact'];pin=helper.fingerprint(role)
+        c['integration_admission']['native_origin']['web_intake']['role_sha256']=pin
+        c['snapshot']['web_intake_contract_alignment_inputs']['details']['role_sha256']=pin
+        c['binding']['policy_sha256']=helper.fingerprint(c['native_policy']);c['snapshot']['policy_sha256']=c['binding']['policy_sha256']
+        c['integration_admission']['permission_sha256']=c['binding']['policy_sha256']
+        c['binding']['publication']['qualification_sha256']=helper.fingerprint(c['snapshot'])
+        c['integration_admission']['binding_sha256']=helper.fingerprint(c['binding'])
+        with patch.object(web,'material_contract_alignment',wraps=web.material_contract_alignment) as guard:
+            with self.assertRaisesRegex(helper.InvocationHold,'native_web_material_alignment'):
+                installer._native_source_admission(c)
+            guard.assert_called_once();self.assertEqual(guard.call_args.kwargs['phase'],'publication')
+        path=self.f.root/'missing-descriptor.json';path.write_text(json.dumps(c))
+        script="import fs from 'node:fs';import assert from 'node:assert/strict';import {qualifyIntegrationAdmission} from './tools/delivery/github-app-publisher.mjs';const c=JSON.parse(fs.readFileSync(process.argv[1]));assert.throws(()=>qualifyIntegrationAdmission(c));"
+        node=subprocess.run(['/usr/bin/node','--input-type=module','-e',script,str(path)],cwd=ROOT,capture_output=True)
+        self.assertEqual(node.returncode,0,node.stderr.decode())
+
+
 if __name__=='__main__':unittest.main()

@@ -9,7 +9,7 @@ import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {createRepositoryGitHubAppAdapter} from '../../tools/delivery/github-app-adapter.mjs';
 import {advanceIntegration,advanceRelease} from '../../tools/delivery/integration-gateway.mjs';
-import {fingerprint,validateConfig,protectedRead,loadProtectedConfig,loadProtectedKey,
+import {fingerprint,validateConfig,protectedRead,loadProtectedConfig,loadProtectedKey,qualifyWebContractImpact,
   qualifyNativePolicy,qualifyIntegrationAdmission,qualifyJavascriptPublication,qualifyCandidate,canonicalPublication,publicationStep,integrationStep,releaseStep,
   parseNativeRequest,qualifyNativeRequest,nativeJournalStatus,nativePublisherRequest} from '../../tools/delivery/github-app-publisher.mjs';
 
@@ -612,4 +612,25 @@ test('role-derived JavaScript publication enforces Root bounds and original admi
     c=>c.native_policy.web_intake.roles['web-source'].producer.source_sha256='0'.repeat(64),
     c=>c.snapshot.validation.status='unknown',
   ]) {const value=clone(c);change(value);assert.throws(()=>qualifyIntegrationAdmission(value));}
+});
+
+test('semantic role descriptor permits only the exact reusable Root references',async()=>{
+  const v={version:1,kind:'optional-ingredient-metadata-v1',
+    contract:{path:'/sealed/semantic/contract.json',sha256:'51e8daac153d91fa21eefc4d7b38158ea645af64a3307fc427a413d099b7830b'},
+    review:{path:'/sealed/semantic/review.json',sha256:'7c09fe56b11011c761f376f9d264f0cca0bdf31c2cc1db2c9cf392720a8e8da2'},
+    input_binding:{path:'/sealed/semantic/input-binding.json',sha256:'6376b3f7912d50672f6155f884fc6969d5a53fe25305bc5c4f7061a8429f7504'}};
+  assert.equal(qualifyWebContractImpact(v),v);
+  for(const change of [x=>x.version=true,x=>x.kind='worker-plan',x=>x.accepted=true,
+    x=>x.contract.sha256='0'.repeat(64),x=>x.review.path='/sealed/../foreign.json',
+    x=>x.input_binding.path='/sealed/input.json\n',x=>delete x.review]) {
+    const bad=clone(v);change(bad);assert.throws(()=>qualifyWebContractImpact(bad));
+  }
+  const python=process.env.OFFMENU_DELIVERY_TEST_PYTHON || fileURLToPath(new URL('../../.venv-delivery/bin/python',import.meta.url));
+  const {stdout}=await promisify(execFile)(python,['-B','-c',
+    'import json; from test_native_publisher_invocation import semantic_role_fixture; print(json.dumps(semantic_role_fixture()))'],
+    {cwd:resolve('.'),env:{PATH:'/usr/bin:/bin',PYTHONPATH:resolve('tools/delivery')+':'+resolve('tests/delivery'),LANG:'C.UTF-8'}});
+  const c=JSON.parse(stdout),role=c.native_policy.web_intake.roles['web-source'];role.contract_impact=v;
+  c.integration_admission.native_origin.web_intake.role_sha256=fingerprint(role);
+  qualifyNativePolicy(c);
+  assert.throws(()=>qualifyJavascriptPublication(c));
 });

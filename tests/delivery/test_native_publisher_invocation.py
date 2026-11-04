@@ -107,6 +107,33 @@ def web_role_fixture():
     return c
 
 
+def semantic_descriptor_fixture():
+    return dict(version=1,kind='optional-ingredient-metadata-v1',
+        contract=dict(path='/sealed/semantic/contract.json',sha256='51e8daac153d91fa21eefc4d7b38158ea645af64a3307fc427a413d099b7830b'),
+        review=dict(path='/sealed/semantic/review.json',sha256='7c09fe56b11011c761f376f9d264f0cca0bdf31c2cc1db2c9cf392720a8e8da2'),
+        input_binding=dict(path='/sealed/semantic/input-binding.json',sha256='6376b3f7912d50672f6155f884fc6969d5a53fe25305bc5c4f7061a8429f7504'))
+
+
+def semantic_role_fixture():
+    c=web_role_fixture();p=c['native_policy'];role=p['web_intake']['roles']['web-source']
+    tests=['tests/web/collection.test.mjs','tests/web/core.test.mjs']
+    scope=['apps/web/src/model.js','apps/web/src/recipe-review.js',*tests]
+    inputs=['apps/web/server/state.mjs','apps/web/src/record-policy.js']
+    role.update(contract_impact=semantic_descriptor_fixture(),allowed_files=sorted(scope+inputs),test_paths=tests,tap_tests=23)
+    p['source_sha256'].update({'tools/delivery/'+name+'.py':'a'*64 for name in ('stokowski_web_intake','contract_impact',
+        'native_harness_adoption','native_harness_contract','protected_owner_install','protected_publisher_install')})
+    p['profiles']['delivery-javascript-focused']['allowed_paths']=role['allowed_files']
+    origin=c['integration_admission']['native_origin'];origin['web_intake']['role_sha256']=module.fingerprint(role)
+    origin['javascript_profile'].update(scope=scope,input_paths=inputs,test_paths=tests,output_paths=scope,tap_tests=23)
+    outputs={name:'5'*64 for name in scope};c['binding']['outputs']=outputs;origin['outputs']=outputs
+    c['snapshot']['validation']['outputs']=outputs;c['snapshot']['review']['outputs']=outputs
+    c['snapshot']['review']['evidence_sha256']=module.fingerprint({k:v for k,v in c['snapshot']['review'].items() if k!='evidence_sha256'})
+    c['binding']['policy_sha256']=module.fingerprint(p);c['snapshot']['policy_sha256']=module.fingerprint(p)
+    c['integration_admission']['permission_sha256']=module.fingerprint(p)
+    c['integration_admission']['binding_sha256']=module.fingerprint(c['binding'])
+    return c
+
+
 def response(inner):
     return dict(version=1, kind='native-publisher-response-v1', phase='integration', status='ready',
                 request_sha256=module.fingerprint(inner),
@@ -240,6 +267,31 @@ class InvocationTests(unittest.TestCase):
         ):
             candidate=copy.deepcopy(before);change(candidate)
             with self.subTest(change=change),self.assertRaises(module.InvocationHold):module.javascript_publication(candidate)
+
+    def test_semantic_descriptor_is_exact_optional_reusable_role_authority(self):
+        c=semantic_role_fixture();role=c['native_policy']['web_intake']['roles']['web-source']
+        # Only role schema is qualified here; this creates no semantic proof.
+        self.assertIs(module.native_policy(c),c['native_policy'])
+        c['integration_admission']['native_origin']['web_intake']['role_sha256']=module.fingerprint(role)
+        with self.assertRaisesRegex(module.InvocationHold,'native_web_contract_alignment_required'):
+            module.javascript_publication(c)
+        for change in (
+            lambda v:v.update(version=True),
+            lambda v:v.update(kind='worker-plan'),
+            lambda v:v.update(accepted=True),
+            lambda v:v['contract'].update(sha256='0'*64),
+            lambda v:v['review'].update(path='/sealed/../foreign.json'),
+            lambda v:v['input_binding'].update(path='/sealed/input.json\n'),
+            lambda v:v.pop('review'),
+        ):
+            bad=copy.deepcopy(c);change(bad['native_policy']['web_intake']['roles']['web-source']['contract_impact'])
+            with self.subTest(change=change),self.assertRaises(module.InvocationHold):module.native_policy(bad)
+        self.assertNotIn('contract_impact',web_role_fixture()['native_policy']['web_intake']['roles']['web-source'])
+        for fields in (dict(tap_tests=22),dict(allowed_files=['apps/web/src/foreign.js']),
+                       dict(test_paths=['tests/web/foreign.test.mjs'])):
+            bad=copy.deepcopy(c);bad['native_policy']['web_intake']['roles']['web-source'].update(fields)
+            with self.subTest(fields=fields),self.assertRaisesRegex(module.InvocationHold,'native_web_semantic_scope'):
+                module.native_policy(bad)
 
     def test_public_capabilities_are_detached_policy_data_without_private_config(self):
         c=javascript_fixture()
