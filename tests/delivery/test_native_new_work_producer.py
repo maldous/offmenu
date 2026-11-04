@@ -4,9 +4,11 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 
 import stokowski_worker as worker
+import native_harness_runtime as runtime
 
 
 class TypedWorkerSignalTests(unittest.TestCase):
@@ -67,6 +69,35 @@ class TypedWorkerSignalTests(unittest.TestCase):
         self.assertTrue(prompt.startswith(self.request['prompt']+'\n\n'))
         self.assertIn('offmenu-agent-final/1',prompt)
         self.assertIn('Otherwise use your ordinary final message',prompt)
+
+    def test_typed_final_reader_keeps_summary_and_original_pin_checks(self):
+        self.envelope['summary']='s'*5000
+        self.retain(self.envelope)
+        signal=json.loads(Path(self.result['new_work_signal']['path']).read_bytes())
+        ref=signal['final_message'];current=SimpleNamespace(private=lambda path:Path(path))
+        self.assertEqual(runtime.pinned_worker_final(current,ref),self.envelope)
+        # The unrelated handoff reader retains its existing field limits.
+        from native_harness_contract import ContractError
+        with self.assertRaisesRegex(ContractError,'json_string_bounds'):
+            runtime.pinned_private(current,ref)
+        path=Path(ref['path']);path.write_bytes(path.read_bytes()+b' ')
+        with self.assertRaisesRegex(runtime.RuntimeHold,'private_artifact_drift'):
+            runtime.pinned_worker_final(current,ref)
+        raw=b'{"schema":"offmenu-agent-final/1","summary":"a","summary":"b","new_work":{}}'
+        path.write_bytes(raw);ref['sha256']=hashlib.sha256(raw).hexdigest()
+        with self.assertRaisesRegex(ValueError,'duplicate key'):
+            runtime.pinned_worker_final(current,ref)
+        raw=json.dumps(dict(self.envelope,schema='other')).encode()
+        path.write_bytes(raw);ref['sha256']=hashlib.sha256(raw).hexdigest()
+        with self.assertRaisesRegex(runtime.RuntimeHold,'new_work_final_shape'):
+            runtime.pinned_worker_final(current,ref)
+        link=self.directory/'linked-final.json';link.symlink_to(path)
+        with self.assertRaises(OSError):
+            runtime.pinned_worker_final(current,dict(ref,path=str(link)))
+        raw=b'{"schema":"offmenu-agent-final/1","summary":"'+b's'*1048576+b'","new_work":{}}'
+        path.write_bytes(raw);ref['sha256']=hashlib.sha256(raw).hexdigest()
+        with self.assertRaisesRegex(runtime.RuntimeHold,'private_artifact'):
+            runtime.pinned_worker_final(current,ref)
 
 
 if __name__=='__main__':unittest.main()
