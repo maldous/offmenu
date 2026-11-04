@@ -607,7 +607,7 @@ def prepare_legacy_metadata(current, identifier):
     require(not current.read_only,'legacy_metadata_read_only')
     material=_legacy_metadata_material(current,identifier,creating=True)
     directory=current.runtime/'legacy-metadata'/identifier/material['binding'].unit_sha256
-    qualification_mkdirs(current.root,directory)
+    qualification_mkdirs(current.runtime,directory)
     def artifact(name,value):
         path=directory/name
         require(not path.is_symlink() and path==path.resolve(),'legacy_metadata_artifact_path')
@@ -870,7 +870,7 @@ def prepare_new_work(current, identifier):
     if inputs is None:return
     key=fingerprint(dict(version=1,primary=primary,signal=inputs['signal'],policy=inputs['policy']))
     directory=current.runtime/'new-work'/identifier/key
-    qualification_mkdirs(current.root,directory)
+    qualification_mkdirs(current.runtime,directory)
     def artifact(name,value):
         path=directory/name
         require(not path.is_symlink() and path==path.resolve(),'new_work_artifact_path')

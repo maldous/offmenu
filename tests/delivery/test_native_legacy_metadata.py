@@ -1,11 +1,14 @@
 """Real sealed owner/factory/LinearClient, original documentary origin, no coding."""
 import asyncio
 import copy
+import errno
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import time
 import unittest
@@ -15,6 +18,7 @@ import httpx
 from stokowski.linear import LinearClient
 import test_native_harness_runtime as fixtures
 import test_native_warranted_runtime_glue as glue
+import test_native_new_work_chain as new_work_chain
 
 ROOT=Path(__file__).resolve().parents[2]
 ISSUE='e7839332-ed65-4168-82b8-60ea24f4b689'
@@ -148,6 +152,42 @@ class LegacyMetadataTests(unittest.TestCase):
         self.assertEqual(len(self.writes),1)
         for path,raw in self.before.items():self.assertEqual(Path(path).read_bytes(),raw)
 
+    def test_private_runtime_anchor_preserves_retained_acl_and_closes_new_children(self):
+        self.build()
+        anchors=(self.current.root,self.current.runtime)
+        for anchor in anchors:
+            subprocess.run(['/bin/setfacl','-m','d:u::rwx,d:g::rwx,d:o::rx',str(anchor)],
+                check=True,capture_output=True)
+            anchor.chmod(0o700)
+        def acls(path):
+            return {name:os.getxattr(path,name) for name in
+                ('system.posix_acl_access','system.posix_acl_default')
+                if name in os.listxattr(path)}
+        retained={path:acls(path) for path in anchors}
+        # The existing helper must still reject a writable runtime anchor,
+        # before creating a packet, selection or metadata intent.
+        self.current.runtime.chmod(0o770)
+        held=self.poll()
+        self.assertIn(held['native_harness']['reason'],
+            ('qualification_directory_custody','qualification_directory_permissions'),held)
+        self.assertNotIn('selection',held);self.assertEqual(self.writes,[])
+        self.assertFalse((self.current.runtime/'legacy-metadata').exists())
+        self.current.runtime.chmod(0o700)
+        result=self.poll()
+        self.assertEqual(result.get('status'),'verified',result)
+        self.assertEqual(len(self.writes),1)
+        base=self.current.runtime/'legacy-metadata'
+        for path in (base,*[p for p in base.rglob('*') if p.is_dir()]):
+            self.assertEqual(path.stat().st_uid,os.getuid())
+            self.assertEqual(path.stat().st_mode & 0o777,0o700)
+            with self.assertRaises(OSError) as caught:
+                os.getxattr(path,'system.posix_acl_default')
+            self.assertEqual(caught.exception.errno,errno.ENODATA)
+        for path,before in retained.items():
+            self.assertEqual(acls(path),before)
+            self.assertEqual(path.stat().st_mode & 0o777,0o700)
+        for path,raw in self.before.items():self.assertEqual(Path(path).read_bytes(),raw)
+
     def test_unknown_reopens_same_operation_and_existing_comment_is_noop(self):
         self.build();self.mode='lost-reply';self.visible=False
         first=self.poll();self.assertEqual(first['native_harness']['projection']['effect']['status'],'unknown',first)
@@ -155,6 +195,35 @@ class LegacyMetadataTests(unittest.TestCase):
         self.visible=True;second=self.poll();self.assertEqual(second['status'],'verified',second)
         self.assertEqual(second['selection'],selection);self.assertEqual(len(self.writes),1)
         self.current=self.f.native.CurrentWork(self.current.runtime);self.poll();self.assertEqual(len(self.writes),1)
+
+    def test_typed_new_work_uses_private_runtime_anchor_without_changing_retained_acl(self):
+        case=new_work_chain.NormalProducerChainTests(methodName='runTest')
+        case.f=self.f;self.addCleanup(case.doCleanups)
+        original=case.f.native.qualification_mkdirs
+        observed=[]
+        def with_retained_acl(root,path,**kwargs):
+            path=Path(path)
+            if 'new-work' not in path.parts:return original(root,path,**kwargs)
+            anchor=case.f.current.runtime
+            subprocess.run(['/bin/setfacl','-m','d:u::rwx,d:g::rwx,d:o::rx',str(anchor)],
+                check=True,capture_output=True)
+            anchor.chmod(0o700)
+            retained={name:os.getxattr(anchor,name) for name in os.listxattr(anchor)
+                if name in ('system.posix_acl_access','system.posix_acl_default')}
+            result=original(root,path,**kwargs)
+            for name,value in retained.items():self.assertEqual(os.getxattr(anchor,name),value)
+            for child in (anchor/'new-work',*[p for p in (anchor/'new-work').rglob('*') if p.is_dir()]):
+                self.assertEqual(child.stat().st_mode & 0o777,0o700)
+                with self.assertRaises(OSError) as caught:
+                    os.getxattr(child,'system.posix_acl_default')
+                self.assertEqual(caught.exception.errno,errno.ENODATA)
+            observed.append(path)
+            return result
+        with patch.object(case.f.native,'qualification_mkdirs',side_effect=with_retained_acl):
+            facts=case.check_chain()
+        self.assertTrue(observed)
+        self.assertEqual(facts['native_create_calls'],1)
+        self.assertTrue(facts['same_selected_continuation'])
 
     def test_existing_native_milestone_is_noop_before_any_create(self):
         self.build()
