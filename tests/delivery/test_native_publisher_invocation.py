@@ -78,6 +78,35 @@ def javascript_fixture():
     return c
 
 
+def web_role_fixture():
+    c=javascript_fixture();p=c['native_policy'];v=c['integration_admission']['native_origin']['javascript_profile']
+    del p['javascript_validation']
+    p['source_sha256']['tools/delivery/stokowski_worker.py']='a'*64
+    role=dict(project_id=v['project_id'],team_id='53f584e7-70a1-4b1e-b982-b815210e47d4',
+        allowed_files=sorted(v['scope']+v['input_paths']),test_paths=v['test_paths'],tap_tests=v['tap_tests'],
+        resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=16777216),
+        timeout_seconds=300,acceptance=['Independent exact-source validation and review'],rights='source-only-synthetic',
+        producer=dict(kind='agent',source_path='tools/delivery/stokowski_worker.py',source_sha256='a'*64))
+    p['web_intake']=dict(version=1,roles={'web-source':role})
+    p['profiles']['delivery-javascript-focused']['allowed_paths']=role['allowed_files']
+    p['project_source']=dict(repository='maldous/offmenu',branch='develop',origin='git@github.com:maldous/offmenu.git',
+        source_repository='/home/user/src/offmenu',seed=dict(head=v['source']['head'],tree=v['source']['tree']),
+        accepted_facts_path='/var/lib/offmenu-publisher/accepted-sources/latest.json')
+    origin=c['integration_admission']['native_origin']
+    native=dict(path='/home/user/src/offmenu/.delivery/stokowski/synthetic-native/attempts/UIF-142/receipt.json',sha256='b'*64)
+    origin['native_receipt']=native;c['snapshot']['native_receipt_source']=native
+    origin['web_intake']=dict(version=1,role='web-source',role_sha256=module.fingerprint(role),qualification_sha256='c'*64,
+        source_ref=dict(path='/home/user/src/offmenu/.delivery/stokowski/project-sources/synthetic/acquisition.json',sha256='d'*64),
+        admission=dict(path='/home/user/src/offmenu/.delivery/stokowski/synthetic-native/current-admission.json',sha256='e'*64))
+    c['snapshot']['web_intake_qualification_sources']={k:dict(
+        path='/home/user/src/offmenu/.delivery/stokowski/synthetic-qualification/'+k+'.json',sha256='f'*64)
+        for k in ('spec','authority','intent','result','output')}
+    c['binding']['policy_sha256']=module.fingerprint(p);c['snapshot']['policy_sha256']=module.fingerprint(p)
+    c['integration_admission']['binding_sha256']=module.fingerprint(c['binding'])
+    c['integration_admission']['permission_sha256']=module.fingerprint(p)
+    return c
+
+
 def response(inner):
     return dict(version=1, kind='native-publisher-response-v1', phase='integration', status='ready',
                 request_sha256=module.fingerprint(inner),
@@ -175,6 +204,42 @@ class InvocationTests(unittest.TestCase):
         self.host = SyntheticHost(self.temp.name)
         self.host.prepare()
         self.config, self.envelope = fixture()
+
+    def test_role_publication_bounds_original_admission_and_reusable_capabilities(self):
+        c=web_role_fixture();before=copy.deepcopy(c)
+        self.assertEqual(module.javascript_publication(c),c['integration_admission']['native_origin']['javascript_profile'])
+        self.assertEqual(module.native_publication_capabilities(c)['web_intake'],c['native_policy']['web_intake'])
+        self.assertEqual(c,before)
+        # Another genuinely admitted unit can use the same sealed role table;
+        # these synthetic facts exercise readers, not live admission or effects.
+        second=copy.deepcopy(c);new_id='00000000-0000-4000-8000-000000000143'
+        second['binding']['issue_id']=new_id;second['snapshot']['native_runtime']['issue_id']=new_id
+        origin=second['integration_admission']['native_origin'];origin['javascript_profile']['issue_id']=new_id
+        native=dict(path='/home/user/src/offmenu/.delivery/stokowski/synthetic-next/attempts/UIF-143/receipt.json',sha256='f'*64)
+        origin['native_receipt']=native;second['snapshot']['native_receipt_source']=native
+        origin['web_intake']['admission']=dict(path='/home/user/src/offmenu/.delivery/stokowski/synthetic-next/current-admission.json',sha256='1'*64)
+        origin['web_intake']['qualification_sha256']='2'*64
+        self.assertEqual(module.javascript_publication(second),origin['javascript_profile'])
+        self.assertEqual(second['native_policy'],c['native_policy'])
+        overlap=copy.deepcopy(c)
+        overlap['native_policy']['web_intake']['roles']['overlap']=dict(
+            copy.deepcopy(overlap['native_policy']['web_intake']['roles']['web-source']),tap_tests=2)
+        with self.assertRaisesRegex(module.InvocationHold,'native_web_role_bounds'):
+            module.javascript_publication(overlap)
+        for change in (
+            lambda c:c['integration_admission']['native_origin'].pop('web_intake'),
+            lambda c:c['integration_admission']['native_origin']['web_intake'].update(role='payload-role'),
+            lambda c:c['integration_admission']['native_origin']['web_intake'].update(role_sha256='0'*64),
+            lambda c:c['integration_admission']['native_origin']['web_intake'].update(qualification_sha256=''),
+            lambda c:c['snapshot'].pop('web_intake_qualification_sources'),
+            lambda c:c['integration_admission']['native_origin']['web_intake']['admission'].update(path='/other/admission.json'),
+            lambda c:c['integration_admission']['native_origin']['javascript_profile'].update(test_paths=['tests/web/foreign.test.mjs']),
+            lambda c:c['integration_admission']['native_origin']['javascript_profile'].update(tap_tests=2),
+            lambda c:c['native_policy']['web_intake']['roles']['web-source']['producer'].update(source_sha256='0'*64),
+            lambda c:c['native_policy']['web_intake']['roles']['web-source'].update(rights='arbitrary'),
+        ):
+            candidate=copy.deepcopy(before);change(candidate)
+            with self.subTest(change=change),self.assertRaises(module.InvocationHold):module.javascript_publication(candidate)
 
     def test_public_capabilities_are_detached_policy_data_without_private_config(self):
         c=javascript_fixture()

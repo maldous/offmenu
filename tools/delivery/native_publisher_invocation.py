@@ -15,6 +15,7 @@ import fcntl
 import hashlib
 import importlib
 import json
+import math
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -151,12 +152,88 @@ def validate_javascript_profile(value):
     return value
 
 
+def validate_web_intake_policy(value, source_pins, projects):
+    """Root's bounded role table, not a role named by a unit payload."""
+    require(exact(value,{'version','roles'}) and type(value['version']) is int and value['version']==1
+        and type(value['roles']) is dict and 1<=len(value['roles'])<=16,'native_web_policy')
+    def paths(values,minimum,maximum):
+        require(type(values) is list and minimum<=len(values)<=maximum
+            and all(type(v) is str for v in values) and values==sorted(set(values)),'native_web_paths')
+        for name in values:
+            require(len(name)<=256 and re.fullmatch(r'(?:apps/web/(?:src|server)|src|tests/(?:web|edge|compat))/[A-Za-z0-9_./-]+\.(?:js|mjs)',name)
+                and all(p and not p.startswith('.') for p in name.split('/')),'native_web_path')
+    for name,role in value['roles'].items():
+        require(type(name) is str and re.fullmatch(r'[a-z][a-z0-9-]{0,63}',name),'native_web_role_name')
+        require(exact(role,{'project_id','team_id','allowed_files','test_paths','tap_tests','resources',
+            'timeout_seconds','acceptance','rights','producer'}),'native_web_role')
+        uuid(role['project_id']);uuid(role['team_id'])
+        require(role['project_id'] in projects,'native_web_project')
+        paths(role['allowed_files'],1,16);paths(role['test_paths'],1,4)
+        require(set(role['test_paths'])<=set(role['allowed_files'])
+            and all(re.fullmatch(r'tests/(?:web|edge|compat)/[A-Za-z0-9_-]+\.test\.(?:js|mjs)',x) for x in role['test_paths'])
+            and type(role['tap_tests']) is int and 1<=role['tap_tests']<=10000,'native_web_tests')
+        resources=role['resources']
+        require(exact(resources,{'cpu_millis','memory_bytes','io_slots','output_bytes'}),'native_web_resources')
+        require(all(type(resources[k]) is int and resources[k]>=(0 if k=='output_bytes' else 1)
+            for k in ('cpu_millis','memory_bytes','output_bytes')),'native_web_resources')
+        io=resources['io_slots']
+        require((type(io) is int and io>=1) or (type(io) is float and math.isfinite(io)
+            and io>=.125 and math.isfinite(io*8) and (io*8).is_integer()),'native_web_resources')
+        require(type(role['timeout_seconds']) is int and 1<=role['timeout_seconds']<=600
+            and role['rights']=='source-only-synthetic','native_web_rights')
+        a=role['acceptance']
+        require(type(a) is list and 1<=len(a)<=7 and all(type(x) is str and 0<len(x.strip())<=1024 for x in a)
+            and len(set(a))==len(a),'native_web_acceptance')
+        producer=role['producer']
+        require(exact(producer,{'kind','source_path','source_sha256'}) and producer['kind']=='agent'
+            and producer['source_path']=='tools/delivery/stokowski_worker.py'
+            and hex64(producer['source_sha256']) and source_pins.get(producer['source_path'])==producer['source_sha256'],
+            'native_web_worker_pin')
+    return value
+
+
+def web_intake_publication(config, profile, proof):
+    """Recheck role bounds on the publisher-created original admission proof."""
+    p=native_policy(config);origin=config['integration_admission']['native_origin'];b=config['binding']
+    require(exact(proof,{'version','role','role_sha256','qualification_sha256','source_ref','admission'})
+        and type(proof['version']) is int and proof['version']==1 and type(proof['role']) is str
+        and hex64(proof['role_sha256']) and hex64(proof['qualification_sha256']),'native_web_proof')
+    roles=p.get('web_intake',{}).get('roles',{});role=roles.get(proof['role'])
+    require(role is not None and fingerprint(role)==proof['role_sha256'],'native_web_role_proof')
+    matches=[name for name,r in roles.items() if r['project_id']==profile['project_id'] and r['team_id']==role['team_id']
+        and set(profile['scope']+profile['input_paths'])<=set(r['allowed_files'])
+        and profile['test_paths']==r['test_paths']]
+    require(matches==[proof['role']] and profile['tap_tests']==role['tap_tests']
+        and profile['output_paths']==profile['scope'],'native_web_role_bounds')
+    def ref(value):
+        return (exact(value,{'path','sha256'}) and hex64(value['sha256']) and type(value['path']) is str
+            and re.fullmatch(r'/[a-zA-Z0-9_./-]{1,511}',value['path']) and '//' not in value['path']
+            and not any(v in ('.','..') for v in value['path'].split('/')))
+    require(ref(proof['source_ref']) and ref(proof['admission']),'native_web_refs')
+    sources=config['snapshot'].get('web_intake_qualification_sources')
+    require(exact(sources,{'spec','authority','intent','result','output'})
+        and all(ref(v) for v in sources.values()),'native_web_qualification_sources')
+    receipt=origin['native_receipt'];path=Path(receipt['path'])
+    require(path.name=='receipt.json' and path.parent.parent.name=='attempts'
+        and re.fullmatch(r'UIF-[1-9][0-9]*',path.parent.name)
+        and proof['admission']['path']==str(path.parents[2]/'current-admission.json')
+        and profile['source']['repository']==b['repository'] and profile['source']['head']==b['base'],
+        'native_web_original_admission')
+    return profile
+
+
 def javascript_publication(config):
     """A packet must reproduce one exact Root-sealed per-issue association."""
     p=native_policy(config);n=config['snapshot']['native_runtime'];b=config['binding']
     origin=config['integration_admission']['native_origin']
     require(origin['profile']=='delivery-javascript-focused','native_javascript_profile')
-    selected=[v for v in p['javascript_validation']['contracts'].values()
+    supplied=validate_javascript_profile(origin.get('javascript_profile'))
+    if 'web_intake' in origin:
+        value=web_intake_publication(config,supplied,origin['web_intake'])
+        require(value['issue_id']==n['issue_id'] and value['project_id']==n['project_id']
+            and set(b['outputs'])==set(value['output_paths']),'native_web_unit')
+        return value
+    selected=[v for v in p.get('javascript_validation',{}).get('contracts',{}).values()
         if v['issue_id']==n['issue_id'] and v['project_id']==n['project_id']]
     require(len(selected)==1 and origin.get('javascript_profile')==selected[0],
         'native_javascript_association')
@@ -169,7 +246,7 @@ def javascript_publication(config):
 def native_policy(config):
     """One Root-sealed reusable delegation, never a packet-supplied grant."""
     p=config.get('native_policy')
-    optional={k for k in ('project_source','javascript_validation') if type(p) is dict and k in p}
+    optional={k for k in ('project_source','javascript_validation','web_intake') if type(p) is dict and k in p}
     require(exact(p, {'version','kind','owner','project_ids','controller_runtime',
         'source_head','source_sha256','owner_python_sha256','profiles','automatic_integration_enabled'} | optional), 'native_policy_fields')
     require(type(p['version']) is int and p['version'] == 1
@@ -197,26 +274,31 @@ def native_policy(config):
     for name,scope in p['profiles'].items():
         require(name in ('enrichment-resilience-focused','delivery-unit-focused','delivery-javascript-focused')
             and exact(scope, {'allowed_paths'}) and type(scope['allowed_paths']) is list
-            and 1 <= len(scope['allowed_paths']) <= (128 if name=='delivery-javascript-focused' else 16)
+            and 1 <= len(scope['allowed_paths']) <= (384 if name=='delivery-javascript-focused' else 16)
             and len(set(scope['allowed_paths'])) == len(scope['allowed_paths']), 'native_policy_profile')
         for path in scope['allowed_paths']:
             require(type(path) is str and (name=='delivery-javascript-focused' or re.fullmatch(r'(?:(?:tools/delivery|tests/delivery|src/offmenu/delivery|tests/web)/[a-zA-Z0-9_.-]+|docs/development/project-aware-intake\.md)',path)),
                 'native_policy_output')
             require(name != 'delivery-unit-focused' or (path.endswith('.py') or path == 'docs/development/project-aware-intake.md'),'native_policy_python_output')
     js=p.get('javascript_validation')
-    require(('delivery-javascript-focused' in p['profiles']) == ('javascript_validation' in p),'native_javascript_policy')
+    require(('delivery-javascript-focused' in p['profiles']) == bool({'javascript_validation','web_intake'} & set(p)),'native_javascript_policy')
+    outputs=set()
     if 'javascript_validation' in p:
         require(exact(js,{'version','contracts'}) and type(js['version']) is int and js['version']==1
             and type(js['contracts']) is dict and 1<=len(js['contracts'])<=32,'native_javascript_policy')
-        identities=set();outputs=set()
+        identities=set()
         for issue,value in js['contracts'].items():
             require(type(issue) is str and re.fullmatch(r'UIF-[1-9][0-9]*',issue),'native_javascript_issue')
             validate_javascript_profile(value)
             require(value['project_id'] in p['project_ids'] and value['issue_id'] not in identities,
                 'native_javascript_issue')
             identities.add(value['issue_id']);outputs.update(value['output_paths'])
-        require(p['profiles']['delivery-javascript-focused']['allowed_paths']==sorted(outputs),
-            'native_javascript_output_scope')
+    if 'web_intake' in p:
+        validate_web_intake_policy(p['web_intake'],p['source_sha256'],p['project_ids'])
+        require('project_source' in p,'native_web_product_source')
+        for role in p['web_intake']['roles'].values():outputs.update(role['allowed_files'])
+    if 'delivery-javascript-focused' in p['profiles']:
+        require(p['profiles']['delivery-javascript-focused']['allowed_paths']==sorted(outputs),'native_javascript_output_scope')
     if 'project_source' in p:project_source(p['project_source'])
     return p
 
@@ -637,11 +719,37 @@ def qualify_native_publication(base, envelope, current):
     require(row is not None,'native_prepare_validation_missing');spec,state=map(json.loads,row)
     require(spec['profile'] in p['profiles'] and set(spec['outputs'])
         and set(spec['outputs']) <= set(p['profiles'][spec['profile']]['allowed_paths']), 'native_prepare_profile')
+    web_proof=None;web_qualification_refs=None
     if spec['profile']=='delivery-javascript-focused':
-        from stokowski_prepare import owner_intake_policy
-        protected=owner_intake_policy(current.config).get('javascript_validation',{}).get('contracts',{}).get(issue.identifier)
+        import stokowski_prepare as prepare
+        owner=prepare.owner_intake_policy(current.config)
+        protected=owner.get('javascript_validation',{}).get('contracts',{}).get(issue.identifier)
+        if protected is None:
+            reader=getattr(prepare,'owner_policy_web_intake',None)
+            require(callable(reader),'native_web_owner_reader_required')
+            details=reader(current.config,issue.identifier,require_admission=True)
+            require(exact(details,{'contract','javascript_profile','role','role_sha256','qualification_sha256',
+                'source_ref','qualification_refs','admission'}),'native_web_owner_details')
+            refs=details['qualification_refs']
+            require(exact(refs,{'spec','authority','intent','result','output'})
+                and all(exact(v,{'path','sha256'}) and type(v['path']) is str and hex64(v['sha256'])
+                    and file_sha(v['path'])==v['sha256'] for v in refs.values()),
+                'native_web_qualification_source_pins')
+            web_qualification_refs=json.loads(json.dumps(refs))
+            protected=details['javascript_profile'];contract=details['contract']
+            require(owner.get('web_intake')==p.get('web_intake') and owner.get('web_intake') is not None
+                and contract['issue_id']==issue.id and contract['project_id']==r['project_id']
+                and contract['scope']==manifest['tasks'][issue.identifier]['allowed_paths']
+                and details['admission']==dict(path=str(runtime/'current-admission.json'),
+                    sha256=current.entries[issue.identifier]['admission_sha256'])
+                and file_sha(details['admission']['path'])==details['admission']['sha256'],
+                'native_web_admitted_contract')
+            web_proof=dict(version=1,**{k:details[k] for k in
+                ('role','role_sha256','qualification_sha256','source_ref','admission')})
+        else:
+            require(p.get('javascript_validation',{}).get('contracts',{}).get(issue.identifier)==protected,
+                'native_prepare_javascript_association')
         require(protected is not None and protected==spec.get('javascript_profile')
-            and p.get('javascript_validation',{}).get('contracts',{}).get(issue.identifier)==protected
             and protected['issue_id']==issue.id and protected['project_id']==r['project_id']
             and protected['source']['head']==spec['base']
             and set(spec['outputs'])==set(protected['output_paths']), 'native_prepare_javascript_association')
@@ -690,6 +798,7 @@ def qualify_native_publication(base, envelope, current):
         unresolved_findings=[],review=rr,native_receipt_source=native_receipt,validation_receipt_source=validation_ref,
         validation=dict(operation_key=selected['operation_key'],status='succeeded',head=source['head'],base=source['base'],
         outputs=spec['outputs'],capacity_policy_sha256=spec['policy_sha256'],child_tree_gone=True,reconcile_required=False))
+    if web_qualification_refs is not None:snapshot['web_intake_qualification_sources']=web_qualification_refs
     objects={}
     plan=native_publication_plan(Path(reviewed['root']),dict(source,outputs=spec['outputs']),issue.identifier,objects=objects)
     b['publication']=dict(plan_sha256=fingerprint(plan),qualification_sha256=fingerprint(snapshot))
@@ -703,6 +812,7 @@ def qualify_native_publication(base, envelope, current):
             native_receipt=native_receipt,validation_receipt=validation_ref)))
     if spec['profile']=='delivery-javascript-focused':
         result['integration_admission']['native_origin']['javascript_profile']=spec['javascript_profile']
+        if web_proof is not None:result['integration_admission']['native_origin']['web_intake']=web_proof
     derived_config(base,result,dict(version=1,mode='observe',operation_id=fingerprint(b),**{k:n[k]
         for k in ('issue_id','project_id','owner','unit_sha256','packet_sha256')},source_sha256=fingerprint(source)))
     return dict(config=result,objects=objects)
