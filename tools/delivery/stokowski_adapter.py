@@ -1017,7 +1017,7 @@ class CurrentWork:
         self.save()  # Child validates this exact PID before consuming the reservation.
         raise AdmissionError('qualification_proposal_pending: owner handoff required before publication')
 
-    def archive_qualification_confinement_refusal(self, issue):
+    def archive_qualification_confinement_refusal(self, issue, *, observed_result_ref=None):
         """Archive a bound, already-failed no-child result for a new policy.
 
         Explicit existing-owner operation, never a retry or lease transition.
@@ -1047,12 +1047,17 @@ class CurrentWork:
         binding = dict(branch=spec['branch'],head=spec['head'],owner=authority['owner'],
             write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
         lease = 'qualification-'+digest(dict(runtime=str(self.runtime),reference=record['reference']))[:48]
-        intent = read_record(intent_path);marker = read_record(marker_path);result = read_record(result_path)
-        result_ref = dict(path=str(result_path),sha256=file_sha(result_path),record=result)
+        intent = read_record(intent_path);marker = read_record(marker_path)
+        result_raw = result_path.read_bytes();result = json.loads(result_raw)
+        observed_ref = dict(path=str(result_path),sha256=hashlib.sha256(result_raw).hexdigest())
+        result_ref = dict(**observed_ref,record=result)
+        cached = record.get('qualification_result')
+        receipt_matches = (cached == result_ref if cached is not None else observed_result_ref == observed_ref)
         if (original.get('spec') != authority['qualification'] or original.get('directory') != str(directory)
             or reservation.get('lease') != lease or reservation.get('intent_sha256') != file_sha(intent_path)
             or reservation.get('binding_sha256') != digest(binding) or intent.get('binding') != binding
-            or intent.get('lease') != lease or record.get('qualification_result') != result_ref
+            or intent.get('lease') != lease or not receipt_matches
+            or observed_result_ref is not None and observed_result_ref != observed_ref
             or marker != dict(lease=lease,pid=original.get('pid'),parent_pid=reservation.get('parent_pid'),
                 intent_sha256=reservation.get('intent_sha256'))):
             raise AdmissionError('qualification_archive_binding')
@@ -1080,7 +1085,10 @@ class CurrentWork:
         if row is None or json.loads(row[0]) != binding or row[1:] != (digest(binding),'failed','failed'):
             raise AdmissionError('qualification_archive_pool_not_terminal_failed')
         archived = dict(issue=issue,record=record,kind='confinement-prelaunch-refusal',
-            next_policy=new_policy,worker_start_sha256=file_sha(marker_path))
+            next_policy=new_policy,worker_start_sha256=file_sha(marker_path),
+            result_observation=dict(origin='existing-owner-receipt-cache' if cached is not None
+                else 'current-owner-custody-observation',result=observed_ref,
+                checked_by_owner_pid=os.getpid(),checked_at=time.time()))
         self.state.setdefault('qualification_refusal_history',[]).append(archived)
         del self.state['intake'][issue]
         children.pop(str(directory),None)

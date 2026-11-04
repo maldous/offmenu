@@ -111,6 +111,8 @@ class QualificationAdmissionTests(unittest.TestCase):
         original_ref=copy.deepcopy(self.record['qualification_result'])
         self.record['qualification_result']['sha256']='0'*64
         with self.assertRaisesRegex(capacity.AdmissionError,'archive_binding'):archive(self.issue.identifier)
+        with self.assertRaisesRegex(capacity.AdmissionError,'archive_binding'):
+            archive(self.issue.identifier,observed_result_ref={k:original_ref[k] for k in ('path','sha256')})
         self.record['qualification_result']=original_ref
         raw=(directory/'result.json').read_bytes()
         started=dict(result,child_started=True);checkpoint(directory/'result.json',started)
@@ -130,9 +132,26 @@ class QualificationAdmissionTests(unittest.TestCase):
             archived=archive(self.issue.identifier)
         self.assertIs(archived['record'],self.record)
         self.assertEqual(archived['record']['qualification_result'],original_ref)
+        self.assertEqual(archived['result_observation']['origin'],'existing-owner-receipt-cache')
         self.assertNotIn(self.issue.identifier,self.current.state['intake'])
         self.assertEqual((directory/'result.json').read_bytes(),raw)
         self.assertEqual(capacity.Pool(self.policy['symphony']['pool_path'],self.policy).status()[0]['status'],'failed')
+        # Missing historical cache remains missing. A new explicit exact owner
+        # custody observation can qualify the already-existing genuine receipt.
+        uncached=copy.deepcopy(self.record);uncached.pop('qualification_result')
+        self.current.state['intake'][self.issue.identifier]=uncached
+        with self.assertRaisesRegex(capacity.AdmissionError,'archive_binding'):archive(self.issue.identifier)
+        operator_ref={k:original_ref[k] for k in ('path','sha256')}
+        with self.assertRaisesRegex(capacity.AdmissionError,'archive_binding'):
+            archive(self.issue.identifier,observed_result_ref=dict(operator_ref,sha256='0'*64))
+        with patch.object(capacity.Pool,'finish',side_effect=AssertionError('already terminal; no finish')), \
+             patch.object(capacity.Pool,'admit',side_effect=AssertionError('normal poll owns new admission')):
+            observed=archive(self.issue.identifier,observed_result_ref=operator_ref)
+        self.assertNotIn('qualification_result',observed['record'])
+        self.assertEqual(observed['result_observation']['origin'],'current-owner-custody-observation')
+        self.assertEqual(observed['result_observation']['result'],operator_ref)
+        self.assertEqual(archived['record']['qualification_result'],original_ref)
+        self.assertEqual((directory/'result.json').read_bytes(),raw)
 
     def test_root_protocol_refusal_releases_exact_binding_then_archives_for_new_policy(self):
         self.reference='owner-policy:'+'a'*64+':'+self.issue.identifier
