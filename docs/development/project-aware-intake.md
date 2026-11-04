@@ -18,7 +18,9 @@ The existing protected owner can admit the two already supported exact project
 pairs in one current coordinator. Stokowski 1.1.0 supplies native
 `ServiceConfig.projects`, per-project polling and one shared concurrency pool.
 `CurrentWork`, its owner, catalog history, coordinator root lock, resource pool
-and global eight-agent ceiling remain shared. This is source capability; only
+and configured global pool remain shared. The Foo-local ceiling is 64, with
+eight durable workers separate; both are upper limits, not occupancy quotas.
+This is source capability; only
 the integration owner may seal configuration and activate it.
 
 The optional root-sealed `current.json.project_routes` is a list of one or two
@@ -140,9 +142,12 @@ Other reader refusals propagate without repair. Both source APIs return the same
 six fields: `source_checkout`, `base`, `branch`, `tree`, `evidence` and
 `acquisition_ref`. The compiler maps those into its task contract. 129 owns
 acquisition and its proof reader; no compiler-specific clone or source queue is
-added. Root's sealed descriptor supplies the repository, develop branch, private
+added. Root's sealed descriptor supplies the repository, develop branch, approved
 origin, source repository, accepted seed head/tree and accepted-fact path using
-the acquisition module's supported field names.
+the acquisition module's supported field names. The origin/custody descriptor
+does not require private repository visibility: OffMenu has public-source intent,
+while credentials, private operational/household data and restricted bodies keep
+their existing rights and private custody.
 
 The manifest, handoff, qualification request and admission source bind this task
 head/branch, while control module hashes, capacity policy and provider code stay
@@ -283,3 +288,17 @@ and protected publisher must agree on repository/project/owner and original
 operation identity. The current source still hardcodes OffMenu in several of
 those shared paths. The [multi-project verification gap](delivery-architecture.md#multi-project-verification-gap)
 therefore remains explicit even when a two-route or repeated-unit fixture passes.
+
+CQ's first [UIF-179](https://linear.app/maldous/issue/UIF-179) handover is a read-only
+analyzer-version assessment. Qualify its actual source/input/output, executor,
+privacy and owner-review path; do not require a Go build, GitHub mutation or
+future coding/release receipts for that unit. A finite Root-pinned unit is not
+the reusable admission/refill end state. Keep that remaining CQ gap independent
+of legitimate OffMenu restoration and unrelated eligible work.
+
+After verified service handover, ordinary unit selection, admission, execution
+and continuation belong to the platform and existing owners, not Morgan/Gateway
+manual scheduling or per-unit policy/state/publisher intervention. Their normal
+user interface is [service start, stop and report](stokowski-current-service.md#supervisory-interface-after-verified-handover).
+Existing change control and current authorized migration still apply; this adds
+no blanket pause or another approval before every already-admitted unit.

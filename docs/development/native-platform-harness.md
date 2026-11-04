@@ -4,6 +4,23 @@ This maintained guide implements the source decision in ADR 0009 and
 `config/delivery-release-policy.json`. Source adoption and runtime readiness are
 separate. UIF-120 owns the outcome; UIF-121–130 divide the reviewed implementation.
 
+## Lifecycle and handover
+
+Deliver the intended end state first and fix actual failures forward. After
+verified handover, Morgan/Gateway and the normal assistant interface supervise
+through user-directed **START SERVICE**, **STOP SERVICE** and **REPORT ON SERVICE**;
+the [service lifecycle](stokowski-current-service.md) defines their boundary.
+These are not standing start/stop permissions or a routine manual dispatch,
+coding, policy/state-editing or publisher workflow. Current authorized restoration
+continues separately; normal BAU is not established by this source guide.
+
+Acceptance needs actual ordinary intake, admitted coding or qualification,
+independent review, publication/authorized outcome, a genuine successor/refill
+and supported recovery without manual pokes, under exact permissions. Preserve
+integrity, original unknown operations and denied-action holds. Recovery custody
+is retained; repeated fallback/reversal is not the delivery strategy. The 64
+Foo-local ceiling and separate eight durable ceiling are upper limits, not quotas.
+
 ## General framework and qualified project bindings
 
 UIF is the general delivery harness for subprojects, including OffMenu and
@@ -41,6 +58,13 @@ This clarification does not admit CircularQuay, extend rights or alter runtime
 policy. It proceeds independently of the current OffMenu adoption cut. Further
 implementation needs a bounded unit with actual second-project inputs, exact
 owner and source/profile/publication contracts, followed by independent review.
+
+The independently accepted `cb2e20f49` identity/source/routing component adds an
+explicit CQ assessment context without rewriting v1 handoffs. It is a source
+component, not installed or continuous multi-project delivery evidence. The first
+CQ unit is read-only [UIF-179](https://linear.app/maldous/issue/UIF-179); full Go
+validation and publisher mutation support are independent later capabilities.
+Finite per-unit Root binding still leaves a reusable CQ admission/BAU gap.
 
 The [subproject contracts](delivery-architecture.md#subproject-contracts) describe
 OffMenu and CircularQuay purposes, repositories, toolchains and authority/privacy
@@ -102,3 +126,13 @@ All component workers use already installed dependencies and bounded affected
 checks. They preserve other workers' edits, old runtime/catalog files and all
 uncertain effects. The root retains the sole Linear mutation, integration,
 publication and activation role; available capacity never grants extra authority.
+
+## Public source and private evidence
+
+OffMenu's intended repository visibility is public, as explicitly directed by the
+human owner. This guide changes no visibility setting. An older private-origin
+instruction does not override that public-source intent. Only authorized,
+reviewed source and permitted documentation may follow the publication route;
+credentials, private operational records, household/customer information,
+restricted raw datasets and unapproved source bodies remain out of Git and public
+reports. Public source grants no production deployment or main/tag permission.
