@@ -1066,12 +1066,20 @@ async def owner_policy_candidate(current, client, issue, route):
         coding = None
     dependencies = sorted(n['issue']['id'] for n in remote.get('inverseRelations',{}).get('nodes',[])
                           if n['type']=='blocks')
+    if (remote.get('id')==issue.id and remote.get('identifier')==issue.identifier
+        and remote.get('project',{}).get('id')==route['project_id']
+        and remote.get('state',{}).get('name') in ('Done','Canceled','Cancelled')):
+        current.qualification_disposition(issue.identifier,'tracker-terminal-preserved',
+            'Keep terminal tracker history; do not requeue a Done or Canceled issue.')
+        raise AdmissionError('owner_policy_tracker_terminal')
     if (remote.get('id') != issue.id or remote.get('identifier') != issue.identifier
         or remote.get('project',{}).get('id') != route['project_id']
         or remote.get('state',{}).get('name') not in (
             discovery['states'] if discovery is not None else ('Todo','In Progress'))
         or remote.get('delegate') is not None
         or any(n['issue']['state']['name']!='Done' for n in remote['inverseRelations']['nodes'] if n['type']=='blocks')):
+        current.qualification_disposition(issue.identifier,'prerequisite-or-tracker-terminal',
+            'Existing owner must resolve authoritative state, delegation or dependencies; Done/Canceled work is not requeued.')
         raise AdmissionError('owner_policy_tracker_binding')
     for entry in current.entries.values():
         if entry['issue_id'] in dependencies and not current._reconciled_unit(entry['issue']):
@@ -1086,6 +1094,9 @@ async def owner_policy_candidate(current, client, issue, route):
             or selected_class is None and w['selection_label'] and w['selection_label'] not in
                 [v['name'] for v in remote.get('labels',{}).get('nodes',[])]):
             raise AdmissionError('owner_policy_contract_missing')
+        disposition=current.recover_qualification(issue.identifier)
+        if disposition is not None:
+            raise AdmissionError('owner_policy_recovery_'+disposition['kind'])
         if not current.state.get('intake',{}).get(issue.identifier,{}).get('qualification_intent'):
             current._qualification_readiness(issue.identifier,w['resources'])
         owner_policy_task_source(current.config,issue.identifier,route['project_id'],materialize=True,current=current)

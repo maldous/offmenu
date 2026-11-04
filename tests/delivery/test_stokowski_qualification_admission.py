@@ -32,6 +32,175 @@ REAL_POPEN=subprocess.Popen
 
 
 class QualificationAdmissionTests(unittest.TestCase):
+    def recovery_fixture(self, *, status='failed', envelope=True, prelaunch=False):
+        self.reference='owner-policy:'+'a'*64+':'+self.issue.identifier
+        selection=dict(identifier=self.issue.identifier,issue_id=self.issue.id,project_id=adapter.PROJECT,
+            assignee_id=None,dependencies=[],state='In Review',discovery_only=True,title='Fixture',description='Source only')
+        self.spec['prompt']='Root-sealed CONTROL head: '+'c'*40+'. Accepted TASK source head: '+self.spec['head']+'. Requested metadata: '+json.dumps(selection,sort_keys=True)
+        spec_path=Path(self.authority['qualification']['path']);checkpoint(spec_path,self.spec)
+        self.authority.update(issue_id=self.issue.id,project_id=adapter.PROJECT,
+            qualification=dict(path=str(spec_path),sha256=adapter.file_sha(spec_path)))
+        old_policy=dict(schema='offmenu-owner-policy-intake/1',owner=self.authority['owner'],
+            coordinator_runtime=str(self.runtime),source_head='c'*40,workclass=dict(resources=self.resources,
+                project_ids=[adapter.PROJECT],discovery=dict(states=['Todo','In Review'],assignee_ids=[],allow_unassigned=True)))
+        policy_raw=json.dumps(old_policy).encode()
+        old_ref=dict(path='/etc/offmenu-stokowski-current/fixture-policy.json',sha256=hashlib.sha256(policy_raw).hexdigest())
+        # Reference identity is derived from the sealed policy, never prose.
+        self.reference='owner-policy:'+old_ref['sha256']+':'+self.issue.identifier
+        self.record.update(reference=self.reference,issue_id=self.issue.id,selection=selection,owner_policy=old_ref)
+        self.current.config['owner_intake_policy']=old_ref
+        self.current._private_pin=MethodType(adapter.CurrentWork._private_pin,self.current)
+        pid=os.getpid()+100000
+        child=SimpleNamespace(pid=pid,poll=lambda:0,wait=Mock())
+        with patch.object(adapter.subprocess,'Popen',return_value=child),patch.object(capacity,'host_snapshot',return_value=self.host):
+            with self.assertRaisesRegex(capacity.AdmissionError,'qualification_proposal_pending'):
+                self.boundary(self.record,{'resources':self.resources},self.authority)
+        directory=Path(self.record['qualification_intent']['directory'])
+        reservation=self.record['qualification_intent']['reservation'];lease=reservation['lease']
+        checkpoint(directory/'worker-start.json',dict(lease=lease,pid=pid,parent_pid=os.getpid(),intent_sha256=reservation['intent_sha256']))
+        result=dict(status=status,origin='native-qualification',lease=lease,child_tree_gone=True,
+            session_id='fixture-session',turn_completed=True,exit_code=0,reason='qualification_output_schema',
+            requested_model=adapter.MODEL,resolved_model=None,resolution_status='unknown')
+        result.update(requested_effort='medium',provider_route='codex-chatgpt',authority='proposal-only',accepted_delivery=False)
+        core=dict(schema='offmenu-qualification-proposal/1',proposal='Discovery, never coding authority',missing_inputs=['Exact review contract'])
+        raw=dict(core,**{key:selection[key] for key in ('identifier','issue_id','project_id','assignee_id','dependencies')}) if envelope else core
+        if prelaunch:
+            result.update(child_started=False,error_type='ConfinementError',launch_classification='confinement-prelaunch-refusal',
+                reason='confinement_runtime_owner',exit_code=None)
+        else:
+            output=directory/'attempts'/'qualification'/'final-message.txt';output.parent.mkdir(parents=True)
+            checkpoint(output,raw)
+            (directory/'stdout.jsonl').write_text(json.dumps(dict(type='thread.started',thread_id='fixture-session'))+'\n'+
+                json.dumps(dict(type='turn.completed'))+'\n')
+        if status=='succeeded':
+            checkpoint(self.workspace/self.spec['output'],core)
+            result.update(output_sha256=adapter.file_sha(self.workspace/self.spec['output']),proposal=core)
+        checkpoint(directory/'result.json',result)
+        self.record['qualification_result']=dict(path=str(directory/'result.json'),sha256=adapter.file_sha(directory/'result.json'),record=result)
+        pool=capacity.Pool(self.policy['symphony']['pool_path'],self.policy)
+        if status!='uncertain':pool.finish(lease,True,'succeeded' if status=='succeeded' else 'failed')
+        return directory,policy_raw,core,pool
+
+    def test_versioned_discovery_migration_preserves_failed_originals_and_is_idempotent(self):
+        directory,policy_raw,core,pool=self.recovery_fixture()
+        originals={p:p.read_bytes() for p in (directory/'intent.json',directory/'worker-start.json',directory/'result.json',
+            directory/'stdout.jsonl',directory/'attempts/qualification/final-message.txt')}
+        with patch.object(adapter,'protected_owner_bytes',return_value=policy_raw), \
+             patch.object(capacity.Pool,'finish',side_effect=AssertionError('no Pool rewrite')), \
+             patch.object(capacity.Pool,'admit',side_effect=AssertionError('no model rerun')), \
+             patch.object(worker,'supervise',side_effect=AssertionError('no model')):
+            first=self.current.recover_qualification(self.issue.identifier)
+            self.assertEqual(first['kind'],'derived-discovery-only')
+            pin=self.record['qualification_derived'];derived=adapter.read_record(pin['path'])
+            stamp=Path(pin['path']).stat().st_mtime_ns
+            self.assertEqual(derived['core'],core);self.assertEqual(derived['original_status'],'failed')
+            self.assertEqual(self.current.recover_qualification(self.issue.identifier),first)
+            self.assertEqual(Path(pin['path']).stat().st_mtime_ns,stamp)
+            events=directory/'stdout.jsonl'
+            events.write_bytes(originals[events]+b'{"type":"thread.started","thread_id":"different-session"}\n')
+            self.assertEqual(self.current.recover_qualification(self.issue.identifier)['kind'],'unknown-effect')
+            events.write_bytes(originals[events])
+            raw_path=directory/'attempts/qualification/final-message.txt'
+            raw=adapter.read_record(raw_path);raw['unknown_permission']='anything';checkpoint(raw_path,raw)
+            self.assertEqual(self.current.recover_qualification(self.issue.identifier)['kind'],'unsupported-migration')
+            raw_path.write_bytes(originals[raw_path])
+            raw=adapter.read_record(raw_path);raw['issue_id']='different';checkpoint(raw_path,raw)
+            self.assertEqual(self.current.recover_qualification(self.issue.identifier)['kind'],'evidence-conflict')
+            raw_path.write_text('{"schema":"offmenu-qualification-proposal/1","schema":"duplicate"}')
+            self.assertEqual(self.current.recover_qualification(self.issue.identifier)['kind'],'unsupported-migration')
+            raw_path.write_bytes(originals[raw_path])
+        for path,raw in originals.items():self.assertEqual(path.read_bytes(),raw)
+        self.assertEqual(pool.status()[0]['status'],'failed')
+
+    def test_valid_three_field_history_is_not_migrated_or_requeued(self):
+        directory,policy_raw,core,pool=self.recovery_fixture(status='succeeded',envelope=False)
+        with patch.object(adapter,'protected_owner_bytes',return_value=policy_raw), \
+             patch.object(worker,'supervise',side_effect=AssertionError('no replay')):
+            self.assertEqual(self.current.recover_qualification(self.issue.identifier)['kind'],'valid-discovery-history')
+        self.assertNotIn('qualification_derived',self.record)
+        self.assertEqual(pool.status()[0]['status'],'finished')
+
+    def test_unknown_model_effect_remains_held(self):
+        directory,policy_raw,core,pool=self.recovery_fixture(status='uncertain')
+        with patch.object(adapter,'protected_owner_bytes',return_value=policy_raw):
+            self.assertEqual(self.current.recover_qualification(self.issue.identifier)['kind'],'unknown-effect')
+        self.assertEqual(pool.status()[0]['status'],'running')
+        self.assertNotIn('qualification_derived',self.record)
+
+    def test_failed_migration_isolated_from_next_eligible_normal_job_and_done_not_requeued(self):
+        directory,policy_raw,core,pool=self.recovery_fixture()
+        raw_path=directory/'attempts/qualification/final-message.txt'
+        raw=adapter.read_record(raw_path);raw['unsupported']=True;checkpoint(raw_path,raw)
+        self.current.config['owner_intake_policy']=dict(path='/etc/offmenu/new-policy.json',sha256='b'*64)
+        self.current.refresh=Mock();self.current.admitted_route=lambda route:dict(project_id=route)
+        self.current.defer=MethodType(adapter.CurrentWork.defer,self.current)
+        self.current._reconciled_unit=lambda issue:False
+        policy=dict(contracts={},coordinator_runtime=str(self.runtime),workclass=dict(assignee_id='fixture-owner',
+            project_ids=[adapter.PROJECT],selection_label='',resources=self.resources,allowed_files=['README.md'],
+            acceptance=['Source discovery only'],timeout_seconds=5,
+            discovery=dict(states=['Todo','In Review'],assignee_ids=[],allow_unassigned=True,read_files=['README.md'])))
+        fresh_issue=SimpleNamespace(id='00000000-0000-4000-8000-000000000942',identifier='UIF-942')
+        done=SimpleNamespace(id='00000000-0000-4000-8000-000000000943',identifier='UIF-943')
+        async def graphql(query,variables):
+            item={self.issue.id:self.issue,fresh_issue.id:fresh_issue,done.id:done}[variables['id']]
+            return {'issue':dict(id=item.id,identifier=item.identifier,title='Source',description='Discovery',
+                state={'name':'Done' if item is done else 'In Review'},project={'id':adapter.PROJECT},assignee=None,
+                delegate=None,labels={'nodes':[]},inverseRelations={'nodes':[]})}
+        client=SimpleNamespace(_graphql=graphql);spawned=Mock(return_value=SimpleNamespace(pid=os.getpid()+100001))
+        def launch(command,*args,**kwargs):
+            return spawned(command,*args,**kwargs) if command[0]==sys.executable and '-c' in command else REAL_POPEN(command,*args,**kwargs)
+        with patch.object(adapter,'protected_owner_bytes',return_value=policy_raw), \
+             patch.object(prepare,'owner_intake_policy',return_value=policy),patch.object(prepare,'owner_policy_permit'), \
+             patch.object(prepare,'owner_policy_task_source',return_value=dict(head=self.spec['head'],branch=self.spec['branch'],checkout=str(self.workspace))), \
+             patch.object(capacity,'host_snapshot',return_value=self.host),patch.object(adapter.subprocess,'Popen',side_effect=launch):
+            selected=asyncio.run(adapter.CurrentWork.candidates(self.current,client,[self.issue,done,fresh_issue],{'project_id':adapter.PROJECT}))
+        self.assertEqual(selected,[]);spawned.assert_called_once()
+        self.assertEqual(self.current.state['tasks'][self.issue.identifier]['qualification_disposition']['kind'],'unsupported-migration')
+        self.assertIn('qualification_intent',self.current.state['intake'][fresh_issue.identifier])
+        self.assertNotIn(done.identifier,self.current.state['intake'])
+        self.assertEqual(self.current.state['tasks'][done.identifier]['qualification_disposition']['kind'],'tracker-terminal-preserved')
+        self.current.defer('UIF-944','qualification_admission_deferred:capacity-sessions')
+        self.assertEqual(self.current.state['tasks']['UIF-944']['qualification_disposition']['kind'],'capacity-deferred')
+        self.assertEqual(sorted(r['status'] for r in pool.status()),['failed','running'])
+
+    def test_normal_poll_archives_proven_old_prelaunch_once_then_refills_fresh_identity(self):
+        directory,policy_raw,core,pool=self.recovery_fixture(prelaunch=True)
+        old_ref=self.reference;old_record=copy.deepcopy(self.record)
+        self.current.config['owner_intake_policy']=dict(path='/etc/offmenu/new-policy.json',sha256='b'*64)
+        policy=dict(contracts={},coordinator_runtime=str(self.runtime),workclass=dict(assignee_id='fixture-owner',
+            project_ids=[adapter.PROJECT],selection_label='',resources=self.resources,allowed_files=['README.md'],
+            acceptance=['Source discovery only'],timeout_seconds=5,
+            discovery=dict(states=['Todo','In Review'],assignee_ids=[],allow_unassigned=True,read_files=['README.md'])))
+        remote=dict(id=self.issue.id,identifier=self.issue.identifier,title='Fixture',description='Source only',
+            state={'name':'In Review'},project={'id':adapter.PROJECT},assignee=None,delegate=None,
+            labels={'nodes':[]},inverseRelations={'nodes':[]})
+        client=SimpleNamespace(_graphql=AsyncMock(return_value={'issue':remote}))
+        fresh=SimpleNamespace(pid=os.getpid()+100001,poll=lambda:None,wait=Mock())
+        spawned=Mock(return_value=fresh)
+        def launch(command,*args,**kwargs):
+            if command[0]==sys.executable and '-c' in command:
+                return spawned(command,*args,**kwargs)
+            return REAL_POPEN(command,*args,**kwargs)
+        with patch.object(adapter,'protected_owner_bytes',return_value=policy_raw), \
+             patch.object(prepare,'owner_intake_policy',return_value=policy),patch.object(prepare,'owner_policy_permit'), \
+             patch.object(prepare,'owner_policy_task_source',return_value=dict(head=self.spec['head'],branch=self.spec['branch'],checkout=str(self.workspace))), \
+             patch.object(capacity,'host_snapshot',return_value=self.host),patch.object(adapter.subprocess,'Popen',side_effect=launch):
+            with self.assertRaisesRegex(capacity.AdmissionError,'owner_policy_recovery_retry-backoff'):
+                asyncio.run(prepare.owner_policy_candidate(self.current,client,self.issue,{'project_id':adapter.PROJECT}))
+            spawned.assert_not_called()
+            retry=self.current.state['tasks'][self.issue.identifier]['qualification_retry']
+            with patch.object(adapter.time,'time',return_value=retry['not_before']+1):
+                with self.assertRaisesRegex(capacity.AdmissionError,'owner_policy_discovery_only'):
+                    asyncio.run(prepare.owner_policy_candidate(self.current,client,self.issue,{'project_id':adapter.PROJECT}))
+            spawned.assert_called_once()
+            self.assertEqual(self.current.state['qualification_refusal_history'][0]['record'],old_record)
+            new_record=self.current.state['intake'][self.issue.identifier]
+            self.assertNotEqual(new_record['reference'],old_ref)
+            self.assertEqual(sorted(r['status'] for r in pool.status()),['failed','running'])
+            with self.assertRaisesRegex(capacity.AdmissionError,'owner_policy_recovery_unknown-effect'):
+                asyncio.run(prepare.owner_policy_candidate(self.current,client,self.issue,{'project_id':adapter.PROJECT}))
+            spawned.assert_called_once()
+
     def test_default_acl_closure_changes_only_new_qualification_directories(self):
         # Real POSIX default ACL reproduces the host's 775 intermediates even
         # with umask077; no synthetic permission/UID metadata for this check.
@@ -375,6 +544,10 @@ class QualificationAdmissionTests(unittest.TestCase):
         self.current._qualification_readiness=MethodType(adapter.CurrentWork._qualification_readiness,self.current)
         self.current._drain_qualification_children=MethodType(adapter.CurrentWork._drain_qualification_children,self.current)
         self.current._qualification_boundary=MethodType(adapter.CurrentWork._qualification_boundary,self.current)
+        self.current.config.update(owner=self.authority['owner'],source_head='c'*40,runtime_root=str(self.root))
+        for name in ('qualification_disposition','_qualification_terminal_evidence','recover_qualification',
+                     'archive_qualification_confinement_refusal'):
+            setattr(self.current,name,MethodType(getattr(adapter.CurrentWork,name),self.current))
         self.current.observe=Mock()
         self.current.routes=[adapter.project_route(adapter.PROJECT)]
         self.boundary=MethodType(adapter.CurrentWork._qualification_boundary,self.current)
