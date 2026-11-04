@@ -621,3 +621,230 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(OSError):
                 await self.step()
         self.assertEqual(self.writes, [])
+
+
+class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
+    """Actual CurrentWork admission/gate/selected-packet readers and native client.
+
+    Only protected policy custody is synthetic; no parent gate is inferred from
+    a claimed issue UUID or a tracker query.
+    """
+    def setUp(self):
+        import copy
+        import test_stokowski_current_dispatch as fixtures
+        import native_harness_linear as linear
+        self.linear = linear
+        self.fixture = fixtures.CurrentDispatchTests(methodName='runTest')
+        self.fixture.setUp(); self.addCleanup(self.fixture.doCleanups)
+        self.parents = [self.fixture.bound_gate(321), self.fixture.bound_gate(322)]
+        self.current = self.fixture.current
+        self.owner = self.current.config['owner']
+        self.project = self.current.route['project_id']
+        self.team = planner_fixtures.TEAM
+        pin = 'tools/delivery/stokowski_adapter.py'
+        self.producer = dict(kind='code-test', source_path=pin,
+                            source_sha256=self.current.config['source_sha256'][pin])
+        self.grant = dict(parent_id=self.parents[0][0].id, project_id=self.project,
+            team_id=self.team, producer=self.producer, scope=[pin], rights='source-only-synthetic',
+            acceptance=['Independent focused validation and source review.'])
+        self.policy = {'new_work': {'version': 1, 'grants': [copy.deepcopy(self.grant)]}}
+        policy = patch('native_harness_linear._source_policy', side_effect=lambda current: self.policy)
+        policy.start(); self.addCleanup(policy.stop)
+        # Exercise the real selected-file reader. Protected owner identity is a
+        # fixture boundary, not a substitute for admission/context/gate checks.
+        def selected(identifier):
+            with patch.object(self.current, 'owner_custody', {'fixture': 'qualified owner'}):
+                return CurrentWork._native_harness_selection(self.current, identifier)
+        selection = patch.object(self.current, '_native_harness_selection', side_effect=selected)
+        selection.start(); self.addCleanup(selection.stop)
+
+    async def asyncSetUp(self):
+        self.client = LinearClient(endpoint='https://linear.invalid/graphql', api_key='synthetic-test-only')
+        await self.client._client.aclose()
+        self.client._client = httpx.AsyncClient(transport=httpx.MockTransport(self.transport))
+        self.addAsyncCleanup(self.client.close)
+        self.adapter = NativeLinearAdapter(self.client)
+        self.nodes = []; self.calls = []; self.writes = []; self.native_parent = None
+
+    def pin(self, name, value):
+        import hashlib
+        path = self.current.runtime/name
+        self.fixture.write(path, value)
+        return {'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest()}
+
+    def select_parent(self, index, *, source_base=None):
+        import copy
+        from dataclasses import asdict
+        from types import SimpleNamespace
+        from stokowski_adapter import file_sha
+        self.issue, task_runtime, _, _ = self.parents[index]
+        unit = self.current.gate_binding(self.issue, observation=True)
+        manifest = json.loads((task_runtime/'manifest.json').read_text())
+        signal = {'path': str(task_runtime/'attempts'/self.issue.identifier/'receipt.json'),
+                  'sha256': unit['native_receipt_sha256']}
+        fixture = planner_fixtures.LinearDeliveryTests(); fixture.setUp()
+        source = {**fixture.handoff['source'], 'base': source_base or manifest['base_revision'], 'tree': 'f'*40}
+        self.proposal = dict(schema='offmenu-new-work-proposal/1', parent_id=self.issue.id,
+            **{key: self.grant[key] for key in ('project_id', 'team_id', 'producer', 'scope', 'rights', 'acceptance')},
+            title='Bounded finding from '+self.issue.identifier, behavior='Preserve the demonstrated native invariant.',
+            source=source, signal=signal, warrant='A distinct retained native result warrants this bounded work.')
+        ref = self.pin('proposal-'+fingerprint(self.proposal)+'.json', self.proposal)
+        handoff = {**copy.deepcopy(fixture.handoff), 'issue_id': self.issue.id, 'project_id': self.project,
+            'owner': self.owner, 'origin': {'kind': 'native-coding-v1', 'evidence': signal}, 'source': source,
+            'evidence': [signal, ref], 'attempt': {'id': 'synthetic-'+self.issue.identifier,
+                'lease_id': json.loads(Path(signal['path']).read_text())['lease'],
+                'admission': {'path': str(task_runtime/'current-admission.json'),
+                              'sha256': file_sha(task_runtime/'current-admission.json')}}}
+        request = dict(version=1, projects=[dict(id=self.project, name='OffMenu', team_id=self.team)],
+            outcomes=[dict(id=self.issue.id, identifier=self.issue.identifier, project_id=self.project,
+                team_id=self.team, state_type='started', blocked_by=[], pr_urls=[], milestone_ids=[])],
+            changes=[dict(handoff=handoff, pull_request={**{k:v for k,v in fixture.pr.items() if k != 'merge_commit'}, 'tree': 'f'*40,
+                         'merged': False, 'canonical_verified': False})], dependencies=[], effects=[], new_work=ref)
+        self.packet = dict(policy=fixture.policy, handoff=handoff, candidate=None, linear=request, release=None)
+        preliminary = Binding(self.issue.id, self.project, self.owner, fingerprint(self.packet),
+                              '0'*64, 'linear', fingerprint(unit))
+        actions = self.linear.plan_native_linear(self.current, preliminary, self.packet)['actions']
+        self.action = next(a for a in actions if a['kind'] == 'linear-ensure-issue')
+        self.bound = replace(preliminary, operation_id=self.action['action_id'])
+        self.selected = {'binding': asdict(self.bound), 'packet': self.pin('packet-'+self.bound.packet_sha256+'.json', self.packet),
+                         'context': {}}
+        selected_ref = self.pin('selection-'+self.bound.operation_id+'.json', self.selected)
+        self.current.config.setdefault('native_harness_boundaries', {})[self.issue.identifier] = selected_ref
+        self.fixture.write(self.current.config_path, self.current.config)
+        self.current.config_sha = file_sha(self.current.config_path)
+        self.current.state['config_sha256'] = self.current.config_sha
+        self.current.save()
+        self.current.guard()
+        return unit
+
+    def transport(self, request):
+        content = json.loads(request.content); self.calls.append(content)
+        if content['query'].startswith('mutation'):
+            disk = json.loads(self.current.state_path.read_text())
+            assert disk[STORE][self.bound.operation_id]['status'] == 'pending'
+            self.writes.append(content)
+            created = 'a30e157c-49d6-4e25-b53c-'+('%012d' % len(self.writes))
+            self.nodes.append(dict(id=created, identifier='UIF-'+str(900+len(self.writes)),
+                title=self.proposal['title'], description=self.linear.new_work_body(self.proposal),
+                project={'id': self.project}, team={'id': self.team}, parent={'id': self.issue.id}))
+            return httpx.Response(200, json={'data': {'issueCreate': {'success': True, 'issue': {'id': created}}}})
+        parent = self.native_parent or dict(id=self.issue.id, project={'id': self.project}, team={'id': self.team})
+        return httpx.Response(200, json={'data': {'issue': parent,
+            'issues': {'nodes': self.nodes, 'pageInfo': {'hasNextPage': False, 'endCursor': None}}}})
+
+    async def step(self):
+        return await self.adapter.step(self.current, self.bound, self.action)
+
+    async def test_v1_exact_parent_does_not_authorize_second_admitted_parent(self):
+        self.select_parent(0)
+        self.assertEqual((await self.step())['status'], 'verified')
+        other = self.parents[1][0]
+        self.assertEqual(self.current.gate_binding(other, observation=True)['issue_id'], other.id)
+        with self.assertRaisesRegex(LinearEffectHold, 'new_work_grant_scope'):
+            self.select_parent(1)
+        self.assertEqual(len(self.writes), 1)
+
+    def reusable(self):
+        import copy
+        grant = {key: value for key, value in self.grant.items() if key != 'parent_id'}
+        self.policy = {'new_work': {'version': 2, 'grants': [
+            {**copy.deepcopy(grant), 'parent_role': 'native-coding-v1'}]}}
+
+    async def test_one_v2_role_grant_serves_two_actual_admitted_selected_parents(self):
+        self.reusable()
+        grant_pin = fingerprint(self.policy)
+        for index in (0, 1):
+            unit = self.select_parent(index)
+            self.assertIs(type(self.current), CurrentWork)
+            self.assertEqual(unit['issue_id'], self.parents[index][0].id)
+            self.assertEqual(fingerprint(unit), self.bound.unit_sha256)
+            self.assertEqual((await self.step())['status'], 'verified')
+            self.assertEqual(fingerprint(self.policy), grant_pin)
+        self.assertEqual(len(self.writes), 2)
+        self.assertEqual({node['parent']['id'] for node in self.nodes},
+                         {parent[0].id for parent in self.parents})
+
+    async def test_v1_policy_and_action_bytes_stay_default_exact_parent(self):
+        import copy
+        original = copy.deepcopy(self.policy['new_work'])
+        self.assertEqual(self.linear.validate_new_work_policy(original), original)
+        self.select_parent(0)
+        body = {'version': 1, 'kind': 'linear-ensure-issue', 'issue_id': self.issue.id,
+                'project_id': self.project, 'proposal': self.proposal}
+        self.assertEqual(self.action, {**body, 'action_id': fingerprint(body)})
+        self.assertEqual(self.policy['new_work'], original)
+
+    async def test_v2_does_not_accept_parent_wildcards_or_other_roles(self):
+        self.reusable()
+        grant = self.policy['new_work']['grants'][0]
+        grant['parent_role'] = '*'
+        with self.assertRaisesRegex(LinearEffectHold, 'new_work_parent_role'):
+            self.select_parent(0)
+        grant['parent_role'] = 'reviewed-source-v1'
+        with self.assertRaisesRegex(LinearEffectHold, 'new_work_parent_role'):
+            self.select_parent(0)
+        grant['parent_role'] = 'native-coding-v1'; grant['parent_id'] = self.parents[0][0].id
+        with self.assertRaisesRegex(LinearEffectHold, 'new_work_grant_shape'):
+            self.select_parent(0)
+        self.assertEqual(self.calls, [])
+
+    async def test_v2_unselected_binding_and_unadmitted_parent_cannot_use_existing_issue(self):
+        self.reusable(); self.select_parent(0)
+        self.bound = replace(self.bound, unit_sha256='e'*64)
+        with self.assertRaisesRegex(LinearEffectHold, 'new_work_selected_binding'):
+            await self.step()
+        self.current.entries.pop(self.issue.identifier)
+        with self.assertRaisesRegex(LinearEffectHold, 'linear_current_issue_scope'):
+            await self.step()
+        self.assertEqual(self.calls, [])
+
+    async def test_v2_changed_native_unit_receipt_is_not_an_admitted_role(self):
+        self.reusable(); self.select_parent(0)
+        path = Path(self.proposal['signal']['path'])
+        receipt = json.loads(path.read_text()); receipt['extra'] = 'changed original bytes'
+        self.fixture.write(path, receipt)
+        from symphony_capacity import AdmissionError
+        with self.assertRaises((LinearEffectHold, AdmissionError)):
+            await self.step()
+        self.assertEqual(self.calls, [])
+
+    async def test_v2_actual_admission_source_base_must_match_not_just_proposal_text(self):
+        self.reusable()
+        with self.assertRaisesRegex(LinearEffectHold, 'new_work_native_parent_source'):
+            self.select_parent(0, source_base='e'*40)
+        self.assertEqual(self.calls, [])
+
+    async def test_v2_wrong_owner_and_foreign_grant_project_team_are_held(self):
+        self.reusable(); self.select_parent(0)
+        original = self.bound
+        self.bound = replace(original, owner='other-owner')
+        with self.assertRaisesRegex(LinearEffectHold, 'linear_owner_scope'):
+            await self.step()
+        self.bound = original
+        for key in ('project_id', 'team_id'):
+            value = self.grant[key]; self.grant[key] = SECOND
+            with self.subTest(key=key), self.assertRaises(LinearEffectHold):
+                self.select_parent(0)
+            self.grant[key] = value
+        self.assertEqual(self.calls, [])
+
+    async def test_v2_authoritative_parent_project_and_team_readback_required(self):
+        self.reusable(); self.select_parent(0)
+        for parent in (dict(id=SECOND, project={'id':self.project}, team={'id':self.team}),
+                       dict(id=self.issue.id, project={'id':SECOND}, team={'id':self.team}),
+                       dict(id=self.issue.id, project={'id':self.project}, team={'id':SECOND})):
+            self.native_parent = parent
+            with self.subTest(parent=parent), self.assertRaisesRegex(LinearEffectHold, 'new_work_native_parent'):
+                await self.step()
+        self.assertEqual(self.writes, [])
+
+    async def test_v2_producer_scope_and_rights_expansion_still_refuse(self):
+        import copy
+        self.reusable()
+        original = copy.deepcopy(self.grant)
+        for key, value in (('producer', {**self.producer, 'source_sha256':'e'*64}),
+                           ('scope', ['apps/web/src/index.js']), ('rights', 'production')):
+            self.grant = {**copy.deepcopy(original), key:value}
+            with self.subTest(key=key), self.assertRaises(LinearEffectHold):
+                self.select_parent(0)
+        self.assertEqual(self.calls, [])
