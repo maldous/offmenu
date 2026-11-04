@@ -73,8 +73,8 @@ establish continuous CQ BAU; that remaining reusable-admission gap does not gate
 unrelated OffMenu restoration.
 
 The [current A/B/C source interfaces](project-aware-intake.md#explicit-protected-assessment-context)
-keep accepted A/B components separate from C's pending independent review and
-from live admission. The first unit retains its original owner-selected
+keep scoped independently accepted A/B/C source components separate from live
+admission. The first unit retains its original owner-selected
 `74e17dd`/tree `b47d9026`, even when CQ's published product source advances.
 Readiness and private-clone isolation do not themselves establish an accepted
 assessment result or continuous service delivery.

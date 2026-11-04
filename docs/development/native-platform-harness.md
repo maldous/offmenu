@@ -67,8 +67,8 @@ validation and publisher mutation support are independent later capabilities.
 Finite per-unit Root binding still leaves a reusable CQ admission/BAU gap.
 
 The [explicit assessment-context contract](project-aware-intake.md#explicit-protected-assessment-context)
-records accepted A `cb2e20f49` and B `f9d52cb39`, plus the C `88072f223` consumer
-interface still under independent review. Protected policy selection, original
+records independently accepted A `cb2e20f49`, B `f9d52cb39` and C `16319b4aa` source
+interfaces. Protected policy selection, original
 source identity, private job branch and owner-reviewed assessment output remain
 distinct. These source milestones do not establish live CQ admission or BAU.
 

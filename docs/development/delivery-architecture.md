@@ -125,8 +125,8 @@ documents the qualified profiles. Neither a generic language runner nor a new
 project route proves the complete second-project path.
 
 The [A/B assessment-context extension](project-aware-intake.md#explicit-protected-assessment-context)
-now has scoped source acceptance; its paired C consumer `88072f223` remains under
-independent review. It carries protected original CQ source/unit authority into
+and its paired C consumer `16319b4aa` have scoped independent source acceptance.
+Actual project admission remains unproved. The extension carries protected original CQ source/unit authority into
 read-only qualification, with a separate derived private branch and output
 returned for CQ owner review. It does not convert assessment into coding,
 publication, accepted delivery or refill, and does not replace the current

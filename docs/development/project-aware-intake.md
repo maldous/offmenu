@@ -17,9 +17,9 @@ observe these identities without moving issues or creating execution authority.
 ## Explicit protected assessment context
 
 Source A `cb2e20f49` and source B `f9d52cb39` are independently accepted scoped
-components. Consumer C `88072f223` is under independent review at this document
-cut; its interface is described for coherent composition, not as accepted or
-live capability. Actual admission/execution and owner acceptance remain separate.
+components. Consumer C `16319b4aa` also has scoped independent source acceptance,
+including the protected owner provider-freshness correction. These interfaces
+remain distinct from actual admission/execution and owner acceptance.
 
 A provides `validate_project_binding(value)` and
 `validate_project_source(source, binding, *, project_id, role)`. The route and
