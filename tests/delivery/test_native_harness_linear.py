@@ -314,7 +314,6 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
     """Real LinearClient and CurrentWork.save; only the sealed policy is synthetic."""
     async def asyncSetUp(self):
         import copy
-        import hashlib
         import native_harness_linear as linear
         self.linear = linear
         self.temp = tempfile.TemporaryDirectory()
@@ -477,6 +476,9 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_verified_identity_and_full_content_cannot_silently_rebind(self):
         self.assertEqual((await self.step())['status'], 'verified')
+        self.mode = 'read-error'
+        self.assertEqual((await self.step())['status'], 'unknown')
+        self.reopen(); self.mode = 'normal'
         old = self.nodes[0]
         self.nodes = [{**old, 'id': '34ef9e1d-f5e8-42e8-abd7-e6459d4c668c'}]
         with self.assertRaisesRegex(LinearEffectHold, 'created_identity'):
@@ -539,6 +541,22 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(key=key), self.assertRaises(LinearEffectHold):
                 self.rebind()
             self.proposal[key] = original
+        self.assertEqual(self.calls, [])
+
+    async def test_missing_delegation_duplicate_grants_and_changed_producer_pin_refuse(self):
+        import copy
+        original = copy.deepcopy(self.policy)
+        self.policy.clear()
+        with self.assertRaisesRegex(LinearEffectHold, 'not_delegated'):
+            self.rebind()
+        self.policy.update(copy.deepcopy(original))
+        self.policy['new_work']['grants'] *= 2
+        with self.assertRaisesRegex(LinearEffectHold, 'grant_scope'):
+            self.rebind()
+        self.policy = original
+        self.source_pins['tools/delivery/native_harness_linear.py'] = '9'*64
+        with self.assertRaisesRegex(LinearEffectHold, 'producer_pin'):
+            self.rebind()
         self.assertEqual(self.calls, [])
 
     async def test_signal_and_selected_packet_hashes_are_rechecked_before_transport(self):
