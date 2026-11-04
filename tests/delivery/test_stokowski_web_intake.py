@@ -276,5 +276,183 @@ class WebRoleIntakeTests(unittest.TestCase):
                     current.postcoding_contract('UIF-150')
 
 
+class NestedQualificationLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        import os,sys,hashlib,importlib.util
+        from pathlib import Path
+        from test_stokowski_qualification_admission import QualificationAdmissionTests
+        import stokowski_prepare as prepare
+        self.f=QualificationAdmissionTests();self.f.setUp();self.addCleanup(self.f.doCleanups)
+        pair=os.environ.get('OFFMENU_PREPARE_SOURCE_PAIR')
+        if pair:
+            source=Path(pair);pin=os.environ.get('OFFMENU_PREPARE_SOURCE_PAIR_SHA256')
+            self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(),pin,'Exact actual126 source pairing required')
+            spec=importlib.util.spec_from_file_location('actual159_prepare_pair',source)
+            prepare=importlib.util.module_from_spec(spec);spec.loader.exec_module(prepare)
+        self.assertTrue(callable(getattr(prepare,'owner_policy_qualification_record',None)),
+            'Compose126actual resolver or provide its exact source pair; no stub/skip')
+        self.prepare=prepare
+        self.addCleanup(patch.stopall)
+        patch.dict(sys.modules,{'stokowski_prepare':prepare}).start()
+        f=self.f
+        self.policy=dict(contracts={},coordinator_runtime=str(f.runtime),web_intake={'version':1,'roles':{}})
+        self.policy_ref=dict(path=str(f.root/'protected-owner-policy.json'),sha256='a'*64)
+        f.current.config['owner_intake_policy']=self.policy_ref
+        patch.object(prepare,'owner_intake_policy',return_value=self.policy).start()  # Synthetic sealed-file boundary only.
+        self.original=dict(issue_id=f.issue.id,selection={'discovery_only':True},owner_policy={'sha256':'b'*64},
+            qualification_result={'status':'succeeded','missing_inputs':['Prior discovery']},reference='retained-discovery')
+        self.original_before=copy.deepcopy(self.original)
+        self.key=digest(dict(policy=self.policy_ref,web_intake=self.policy['web_intake']))
+        f.reference='owner-policy:'+self.policy_ref['sha256']+':'+f.issue.identifier+':web:'+self.key
+        f.record.update(reference=f.reference,owner_policy=self.policy_ref)
+        self.original['web_qualifications']={self.key:f.record}
+        f.current.state['intake'][f.issue.identifier]=self.original
+        f.current.save()
+
+    def reserve(self):
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import stokowski_adapter as adapter
+        import symphony_capacity as capacity
+        f=self.f;pid=os.getpid()+100000
+        self.child=SimpleNamespace(pid=pid,poll=lambda:0,wait=Mock(return_value=0))
+        with patch.object(adapter.subprocess,'Popen',return_value=self.child),patch.object(capacity,'host_snapshot',return_value=f.host):
+            with self.assertRaisesRegex(capacity.AdmissionError,'qualification_proposal_pending'):
+                f.boundary(f.record,{'resources':f.resources},f.authority)
+        return pid
+
+    def run_child(self, pid, *, uncertain=False):
+        import os
+        from pathlib import Path
+        from contextlib import nullcontext
+        import stokowski_adapter as adapter
+        import stokowski_worker as worker
+        import symphony_capacity as capacity
+        from symphony_workspace import checkpoint
+        f=self.f;directory=adapter.qualification_directory(f.workspace);parent_pid=os.getpid()
+        def supervise(command,prompt,workspace,environment,out,*args):
+            checkpoint(directory/'attempts/qualification/final-message.txt',dict(schema='offmenu-qualification-proposal/1',proposal='{}',missing_inputs=[]))
+            return dict(status='uncertain' if uncertain else 'succeeded',child_tree_gone=not uncertain,exit_code=0,turn_completed=True)
+        with patch.object(adapter,'CurrentWork',return_value=f.current),\
+             patch.object(adapter.os,'getpid',return_value=pid),patch.object(adapter.os,'getppid',return_value=parent_pid),\
+             patch.object(adapter.os,'sched_getaffinity',return_value=set(range(4))),patch.object(adapter.os,'sched_setaffinity'),\
+             patch('symphony_codex.isolated_codex_environment',side_effect=lambda *a:nullcontext({})),\
+             patch.object(worker,'codex_command',return_value=['synthetic-read-only']),\
+             patch.object(worker,'supervise',side_effect=supervise) as model,\
+             patch.object(capacity.Pool,'admit',side_effect=AssertionError('Reserved child cannot re-admit')):
+            result=adapter.qualification_child(f.runtime,f.reference)
+        return result,model.call_count
+
+    def assert_original_preserved(self):
+        self.assertEqual({k:v for k,v in self.original.items() if k!='web_qualifications'},self.original_before)
+
+    def test_actual_nested_resolver_initial_fresh_pid_wait_and_terminal_drain(self):
+        import asyncio
+        import stokowski_adapter as adapter
+        from pathlib import Path
+        f=self.f;pid=self.reserve()
+        # The PID is already atomically on disk; the child's captured state is
+        # intentionally earlier. Only a freshly read nested record can proceed.
+        del f.record['qualification_intent']['pid']
+        actual=self.prepare.owner_policy_qualification_record
+        with patch.object(self.prepare,'owner_policy_qualification_record',wraps=actual) as resolver,\
+             patch.object(adapter.time,'sleep'):
+            result,calls=self.run_child(pid)
+        self.assertEqual(result['status'],'succeeded');self.assertEqual(calls,1)
+        self.assertGreaterEqual(resolver.call_count,2)
+        self.assertIs(resolver.call_args_list[0].kwargs['state'],f.current.state)
+        self.assertIsNot(resolver.call_args_list[1].kwargs['state'],f.current.state)
+        self.assertNotIn('pid',f.record['qualification_intent'])
+        # Owner refresh supplies its already-persisted PID, never fabricates one.
+        fresh=adapter.read_record(f.current.state_path)
+        f.record['qualification_intent']=fresh['intake'][f.issue.identifier]['web_qualifications'][self.key]['qualification_intent']
+        f.current.stopping=True
+        asyncio.run(f.current._drain_qualification_children())
+        self.assertFalse(f.current._qualification_children)
+        self.assertEqual(f.record['qualification_result']['record']['lease'],result['lease'])
+        self.assert_original_preserved()
+
+    def test_stale_and_ambiguous_actual_resolver_fail_before_model(self):
+        import stokowski_adapter as adapter
+        f=self.f;pid=self.reserve()
+        original=f.record['owner_policy'];f.record['owner_policy']={'sha256':'stale'}
+        with self.assertRaisesRegex(adapter.AdmissionError,'owner_policy_qualification_identity'):self.run_child(pid)
+        f.record['owner_policy']=original
+        self.original['web_qualifications']['duplicate']=copy.deepcopy(f.record)
+        with self.assertRaisesRegex(adapter.AdmissionError,'owner_policy_qualification_identity'):self.run_child(pid)
+        self.assert_original_preserved()
+
+    def test_unknown_nested_result_retains_handle_and_denies_second_child(self):
+        import asyncio
+        import stokowski_adapter as adapter
+        f=self.f;pid=self.reserve();result,calls=self.run_child(pid,uncertain=True)
+        self.assertEqual(result['status'],'uncertain');self.assertEqual(calls,1)
+        with self.assertRaises((adapter.AdmissionError,FileExistsError)):self.run_child(pid)
+        f.current.stopping=True;asyncio.run(f.current._drain_qualification_children())
+        self.assertTrue(f.current._qualification_children)
+        self.assert_original_preserved()
+
+    def test_ordinary_reference_keeps_original_lookup_and_never_calls_resolver(self):
+        f=self.f
+        f.reference='owner/ordinary-fixture';f.record['reference']=f.reference
+        f.current.state['intake'][f.issue.identifier]=f.record;f.current.save()
+        pid=self.reserve()
+        actual=self.prepare.owner_policy_qualification_record
+        with patch.object(self.prepare,'owner_policy_qualification_record',wraps=actual) as resolver:
+            result,calls=self.run_child(pid)
+        self.assertEqual(result['status'],'succeeded');self.assertEqual(calls,1);resolver.assert_not_called()
+
+    def test_pid_wait_rejects_fresh_stale_generation_instead_of_captured_state(self):
+        import stokowski_adapter as adapter
+        from symphony_workspace import checkpoint
+        f=self.f;pid=self.reserve()
+        del f.record['qualification_intent']['pid']
+        fresh=adapter.read_record(f.current.state_path)
+        fresh['intake'][f.issue.identifier]['web_qualifications'][self.key]['owner_policy']={'sha256':'stale'}
+        checkpoint(f.current.state_path,fresh)
+        with patch.object(adapter.time,'sleep'):
+            with self.assertRaisesRegex(adapter.AdmissionError,'owner_policy_qualification_identity'):self.run_child(pid)
+        self.assert_original_preserved()
+
+    def test_uncoded_candidate_uses_actual_resolver_and_actual_preflight_for_current_generation(self):
+        import asyncio
+        import stokowski_adapter as adapter
+        from types import MethodType,SimpleNamespace
+        from unittest.mock import Mock,AsyncMock
+        f=self.f;c=f.current
+        c.route=adapter.project_route(adapter.PROJECT);c.admitted_route=lambda value:c.route
+        c.refresh=Mock();c._intake_ref=lambda route:None
+        c.entries={f.issue.identifier:{'issue_id':f.issue.id}}
+        c.state['tasks'][f.issue.identifier]={}
+        c.context=Mock(return_value=(f.runtime,{'project_id':adapter.PROJECT,'tasks':{f.issue.identifier:{}}},None))
+        c.defer=Mock();issue=SimpleNamespace(identifier=f.issue.identifier,id=f.issue.id,state='Todo')
+        client=SimpleNamespace(_graphql=AsyncMock(return_value={'issue':dict(id=issue.id,identifier=issue.identifier,
+            project={'id':adapter.PROJECT},state={'name':'Todo'})}))
+        actual=self.prepare.owner_policy_qualification_record
+        preflight=self.prepare.owner_policy_delivery_preflight
+        with patch.object(self.prepare,'owner_policy_qualification_record',wraps=actual) as resolver,\
+             patch.object(self.prepare,'owner_policy_contract',return_value={}) as contract,\
+             patch.object(self.prepare,'owner_policy_delivery_preflight',wraps=preflight) as tail:
+            # Actual141preflight refuses the fixture's unpinned operations module;
+            # this is proof of the real preflight call, never mocked admission.
+            self.assertEqual(asyncio.run(adapter.CurrentWork.candidates(c,client,[issue])),[])
+            resolver.assert_called_once();contract.assert_called_once();tail.assert_called_once()
+            c.context.assert_not_called()
+            self.assertIn('source',c.defer.call_args.args[1])
+            for mode in ('stale','ambiguous','missing-current'):
+                saved=copy.deepcopy(self.original['web_qualifications'])
+                if mode=='stale':self.original['web_qualifications'][self.key]['owner_policy']={'sha256':'stale'}
+                elif mode=='ambiguous':self.original['web_qualifications']['duplicate']=copy.deepcopy(f.record)
+                else:self.original['web_qualifications']={'old-generation':copy.deepcopy(f.record)}
+                contract.reset_mock();tail.reset_mock()
+                with self.subTest(mode=mode):
+                    self.assertEqual(asyncio.run(adapter.CurrentWork.candidates(c,client,[issue])),[])
+                    contract.assert_not_called();tail.assert_not_called()
+                    self.assertEqual(c.defer.call_args.args[1],'AdmissionError: owner_policy_qualification_identity')
+                self.original['web_qualifications']=saved
+        self.assert_original_preserved()
+
+
 if __name__ == '__main__':
     unittest.main()

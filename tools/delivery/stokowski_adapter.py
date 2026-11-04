@@ -1440,7 +1440,9 @@ class CurrentWork:
                     pending=True
                     continue
                 child.wait()
-                records=[r for r in self.state.get('intake',{}).values()
+                generations=[r for original in self.state.get('intake',{}).values()
+                    for r in (original,*original.get('web_qualifications',{}).values())]
+                records=[r for r in generations
                     if r.get('qualification_intent',{}).get('directory')==directory]
                 if len(records)!=1:
                     continue
@@ -4569,6 +4571,30 @@ class CurrentWork:
                     # The next refresh validates and adopts the published
                     # generation. This pass still holds the retired entry.
                     continue
+                # The141 preflight caller also covers a fresh web generation;
+                # its original discovery record may intentionally predate this policy.
+                retained=self.state['tasks'].get(issue.identifier,{})
+                if ('owner_intake_policy' in self.config and not any(k in retained for k in
+                    ('dispatch-intent.json','intent.json','receipt.json'))):
+                    from stokowski_prepare import owner_intake_policy, owner_policy_contract, owner_policy_delivery_preflight
+                    policy=owner_intake_policy(self.config)
+                    intake=self.state.get('intake',{}).get(issue.identifier,{})
+                    if 'web_intake' in policy:
+                        key=digest(dict(policy=self.config['owner_intake_policy'],web_intake=policy['web_intake']))
+                        nested=intake.get('web_qualifications',{}).get(key)
+                        if (nested is None and intake.get('web_qualifications')
+                            and intake.get('owner_policy')!=self.config['owner_intake_policy']):
+                            raise AdmissionError('owner_policy_qualification_identity')
+                        if nested is not None:
+                            reference='owner-policy:'+self.config['owner_intake_policy']['sha256']+':'+issue.identifier+':web:'+key
+                            if nested.get('reference')!=reference:
+                                raise AdmissionError('owner_policy_qualification_identity')
+                            from stokowski_prepare import owner_policy_qualification_record
+                            intake=owner_policy_qualification_record(self.config,reference,state=self.state)
+                    if (issue.identifier in policy['contracts'] or intake.get('owner_policy')==self.config['owner_intake_policy']):
+                        contract=owner_policy_contract(self.config,policy,issue.identifier)
+                        coding=policy.get('workclass',{}).get('coding') if issue.identifier not in policy['contracts'] else None
+                        owner_policy_delivery_preflight(self,policy,issue.identifier,contract,coding=coding)
                 _, selected_manifest, _ = self.context(issue.identifier)
                 if selected_manifest['project_id'] != route['project_id']:
                     raise AdmissionError('current_selected_project')
@@ -5374,7 +5400,11 @@ def qualification_child(runtime, reference):
         or not directory.is_dir() or (workspace/spec['output']).exists()
         or (runtime/'cancel.json').exists()):
         raise AdmissionError('qualification_spec_or_cancellation')
-    parent_record = current.state.get('intake', {}).get(authority['issue'], {})
+    if reference.startswith('owner-policy:'):
+        from stokowski_prepare import owner_policy_qualification_record
+        parent_record=owner_policy_qualification_record(current.config,reference,state=current.state)
+    else:
+        parent_record = current.state.get('intake', {}).get(authority['issue'], {})
     if (parent_record.get('authority') != authority
         or parent_record.get('qualification_intent', {}).get('spec') != authority['qualification']):
         raise AdmissionError('qualification_owner_intent')
@@ -5394,7 +5424,11 @@ def qualification_child(runtime, reference):
         deadline = time.monotonic()+5
         while 'pid' not in parent_intent and time.monotonic()<deadline:
             time.sleep(.01)
-            parent_record = read_record(current.state_path).get('intake',{}).get(authority['issue'],{})
+            fresh=read_record(current.state_path)
+            if reference.startswith('owner-policy:'):
+                parent_record=owner_policy_qualification_record(current.config,reference,state=fresh)
+            else:
+                parent_record = fresh.get('intake',{}).get(authority['issue'],{})
             if parent_record.get('authority')!=authority:
                 raise AdmissionError('qualification_owner_intent')
             parent_intent = parent_record.get('qualification_intent',{})
