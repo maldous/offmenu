@@ -4,7 +4,7 @@ import copy
 import json
 import subprocess
 import sys
-from types import SimpleNamespace
+from types import SimpleNamespace, MethodType
 from pathlib import Path
 import time
 import tempfile
@@ -13,12 +13,20 @@ from unittest.mock import patch
 
 import stokowski_adapter as adapter
 import stokowski_prepare as prepare
-from symphony_capacity import AdmissionError, digest, Pool, host_snapshot
+from symphony_capacity import AdmissionError, digest, Pool
 from stokowski.models import Issue
 import test_stokowski_current_dispatch as fixtures
 
 
 class OwnerPolicyIntakeTests(unittest.TestCase):
+    @staticmethod
+    def bind_candidate_owner(current):
+        # Keep the fake's filesystem/model seams, but use the real current
+        # recovery and disposition contract exercised by normal candidate intake.
+        current.root=Path(current.config['runtime_root'])
+        for name in ('recover_qualification','qualification_disposition','_qualification_terminal_evidence'):
+            setattr(current,name,MethodType(getattr(adapter.CurrentWork,name),current))
+
     def test_discovery_record_cannot_promote_through_contract_accessor(self):
         with tempfile.TemporaryDirectory() as directory:
             runtime=Path(directory)
@@ -61,6 +69,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 raise AdmissionError('qualification_proposal_pending')
             current._qualification_boundary=boundary
             current._qualification_readiness=lambda *args,**kwargs:None
+            self.bind_candidate_owner(current)
             remote=dict(id=issue.id,identifier=issue.identifier,project={'id':adapter.PROJECT},
                 assignee={'id':owner},delegate=None,state={'name':'Review'},title='Synthetic review',
                 description='Observe only',inverseRelations={'nodes':[]},labels={'nodes':[]})
@@ -107,7 +116,9 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 self.assertEqual(prior,weak);remote['delegate']=None
                 current.state['intake'][issue.identifier]=copy.deepcopy(weak)
                 client.after_read=lambda:setattr(current,'stopping',True)
-                with self.assertRaisesRegex(AdmissionError,'owner_policy_current_required'):run()
+                # Recovery now checks this freshly observed stop before the
+                # later metadata-conversion guard; the record must still stay exact.
+                with self.assertRaisesRegex(AdmissionError,'qualification_recovery_owner_required'):run()
                 self.assertEqual(current.state['intake'][issue.identifier],weak)
                 current.stopping=False;client.after_read=None
                 # The same weak observation cannot be converted on coding route.
@@ -139,6 +150,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 raise AdmissionError('qualification_proposal_pending')
             current._qualification_boundary=boundary
             current._qualification_readiness=lambda *args,**kwargs:None
+            self.bind_candidate_owner(current)
             remote={}
             class Client:
                 async def _graphql(self,*args):return dict(issue=copy.deepcopy(remote))
@@ -185,6 +197,15 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         fixture = fixtures.CurrentDispatchTests('runTest')
         fixture.setUp()
         self.addCleanup(fixture.doCleanups)
+        fixture.root.chmod(0o700)  # Match the existing private qualification anchor contract.
+        original_fixture_git=fixture.git_read
+        def fixture_git(argv,**kwargs):
+            # CurrentWork's sealed source reader adds exact-directory trust;
+            # normalize that argv shape for this existing synthetic Git seam.
+            if argv[:4]==['git','-c','safe.directory='+str(fixture.source),'-C']:
+                argv=['git',*argv[3:]]
+            return original_fixture_git(argv,**kwargs)
+        fixture.git.side_effect=fixture_git
         native = fixture.native_harness_fixture()
         current = fixture.current
         protected = fixture.temp/'sealed'
@@ -198,6 +219,11 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         proof_path = fixture.root/'fresh-provider.json'
         fixture.write(proof_path, dict(route='codex-chatgpt',available=True,
             checked_at=time.time(),requested_model=adapter.MODEL,session_ceiling=8))
+        # Host/provider observations are synthetic at both the early readiness
+        # check and the model seam's real Pool admission, never live entitlement.
+        current._qualification_provider_proof=json.loads(proof_path.read_bytes())
+        host=dict(cpu_millis=31000,available_memory_bytes=60*1024**3,available_disk_bytes=200*1024**3)
+        self.enterContext(patch('symphony_capacity.host_snapshot',return_value=host))
         resources = dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912)
         matthew='00000000-0000-4000-8000-000000000901'
         team='00000000-0000-4000-8000-000000000902'
@@ -351,13 +377,13 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
         launches=[]
         def qualification(record, delegated, authority):
             spec=current._private_pin(authority['qualification']);workspace=Path(spec['workspace'])
-            directory=workspace/'qualification-runtime';directory.mkdir()
+            directory=adapter.qualification_directory(workspace);directory.mkdir(parents=True)
             record['qualification_intent']=dict(spec=authority['qualification'],directory=str(directory))
             binding=dict(branch=spec['branch'],head=spec['head'],owner=current.config['owner'],
                 write_roots=[spec['output']],resources=spec['resources'],task_sha256=digest(spec))
             lease='qualification-'+digest(dict(runtime=str(current.runtime),reference=record['reference']))[:48]
             pool=Pool(fixture.policy['symphony']['pool_path'],fixture.policy)
-            pool.admit(lease,binding,json.loads(proof_path.read_bytes()),host_snapshot(workspace))
+            pool.admit(lease,binding,json.loads(proof_path.read_bytes()),host)
             fixture.write(directory/'intent.json',dict(lease=lease,binding=binding))
             proposal=dict(schema='offmenu-owner-policy-plan/1',issue_id=second.id,source_head=spec['head'],
                 rights='source-only-synthetic',scope=contract(second,[])['scope'],input_paths=[],
@@ -480,7 +506,7 @@ class OwnerPolicyIntakeTests(unittest.TestCase):
                 # Retained owner intent must hold before any Popen. The child
                 # similarly stops at missing owner intent after its name guard.
                 for active_spec,active_authority in ((modern,modern_authority),(legacy_spec,legacy_authority)):
-                    workspace=Path(active_spec['workspace']);(workspace/'qualification-runtime').mkdir(parents=True)
+                    workspace=Path(active_spec['workspace']);adapter.qualification_directory(workspace).mkdir(parents=True)
                     with patch.object(adapter.subprocess,'Popen',side_effect=AssertionError('No provider launch')):
                         with self.assertRaisesRegex(AdmissionError,'qualification_proposal_requires_owner_handoff'):
                             adapter.CurrentWork._qualification_boundary(current,{'qualification_intent':True},
