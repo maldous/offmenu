@@ -1,0 +1,188 @@
+"""Synthetic role/proof boundaries; no provider, tracker, or live state."""
+import copy
+import json
+import unittest
+from unittest.mock import patch
+
+import stokowski_web_intake as web
+from symphony_capacity import digest
+
+
+class WebRoleIntakeTests(unittest.TestCase):
+    def setUp(self):
+        self.project='ce60c1ab-a732-4a71-8471-14c9dc393886'
+        self.team='53f584e7-70a1-4b1e-b982-b815210e47d4'
+        self.issue='00000000-0000-4000-8000-000000000150'
+        self.files=['apps/web/src/example.js','tests/web/example.test.mjs']
+        self.resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=16777216)
+        self.producer=dict(kind='agent',source_path='tools/delivery/stokowski_worker.py',source_sha256='a'*64)
+        self.role=dict(project_id=self.project,team_id=self.team,allowed_files=self.files,
+            test_paths=[self.files[1]],tap_tests=2,resources=self.resources,timeout_seconds=300,
+            acceptance=['Independent exact-source validation and review'],rights='source-only-synthetic',producer=self.producer)
+        self.policy=dict(version=1,roles={'web-example':self.role})
+        self.selection=dict(identifier='UIF-150',issue_id=self.issue,project_id=self.project,assignee_id=None,
+            dependencies=[],state='Todo',source_outcome=dict(team_id=self.team,full_issue_contract=False))
+        self.source=dict(repository='maldous/offmenu',head='b'*40,tree='c'*40,branch='feature/task-source',
+            checkout='/synthetic/private/source',accepted=dict(branch='develop',head='b'*40,tree='c'*40,evidence={'path':'/synthetic/fact','sha256':'d'*64}),
+            ref=dict(path='/synthetic/acquisition.json',sha256='e'*64))
+        self.plan=dict(schema='offmenu-owner-web-plan/1',issue_id=self.issue,source_head='b'*40,rights='source-only-synthetic',
+            scope=self.files,input_paths=[],purpose='Synthetic behavior',behavior='Keep exact source identity.',test_paths=[self.files[1]])
+        spec=dict(head='b'*40,branch=self.source['branch'],output='proposal.json',resources=self.resources)
+        binding=dict(head='b'*40,branch=self.source['branch'],owner='fixture',write_roots=['proposal.json'],resources=self.resources,task_sha256=digest(spec))
+        output=dict(schema='offmenu-qualification-proposal/1',missing_inputs=[],proposal=json.dumps(self.plan))
+        authority=dict(schema='offmenu-intake-authority/1',decision='qualification-only',owner='fixture',
+            issue='UIF-150',issue_id=self.issue,project_id=self.project,source_head='b'*40,dependencies=[],
+            accepted_scope=self.files,acceptance=self.role['acceptance'])
+        self.proof=dict(spec=spec,authority=authority,intent=dict(lease='original-qualified-lease',binding=binding),output=output,
+            pool=dict(id='original-qualified-lease',binding=binding,fingerprint=digest(binding),status='finished',outcome='succeeded'),
+            result=dict(origin='native-qualification',status='succeeded',exit_code=0,child_tree_gone=True,turn_completed=True,
+                authority='proposal-only',lease='original-qualified-lease',proposal=output))
+
+    def derive(self, **changes):
+        data=dict(policy=self.policy,identifier='UIF-150',selection=self.selection,source=self.source,plan=self.plan,qualification=self.proof)
+        data.update(changes)
+        return web.derive_contract(**data)
+
+    def test_qualified_product_role_derives_contract_and_profile_without_issue_root_grant(self):
+        before=copy.deepcopy((self.policy,self.selection,self.source,self.plan,self.proof))
+        result=self.derive()
+        self.assertEqual(result['contract']['scope'],self.files)
+        self.assertEqual(result['contract']['validation_targets'],[])
+        self.assertFalse(result['contract']['source_outcome']['full_issue_contract'])
+        self.assertEqual(result['javascript_profile']['output_paths'],self.files)
+        self.assertEqual(result['javascript_profile']['tap_tests'],2)
+        self.assertEqual(before,(self.policy,self.selection,self.source,self.plan,self.proof))
+        # A subsequent distinct, really qualified issue uses the SAME role.
+        new_id='00000000-0000-4000-8000-000000000151'
+        selection=dict(self.selection,identifier='UIF-151',issue_id=new_id)
+        plan=dict(self.plan,issue_id=new_id)
+        proof=copy.deepcopy(self.proof);proof['authority'].update(issue='UIF-151',issue_id=new_id)
+        proof['output']['proposal']=json.dumps(plan);proof['result']['proposal']=proof['output']
+        second=self.derive(identifier='UIF-151',selection=selection,plan=plan,qualification=proof)
+        self.assertEqual(second['role_sha256'],result['role_sha256'])
+        self.assertEqual(second['javascript_profile']['issue_id'],new_id)
+
+    def test_issue_role_text_or_name_does_not_supply_authority(self):
+        for plan in [dict(self.plan,role='web-example'),dict(self.plan,scope=['apps/web/src/foreign.js']),
+                     dict(self.plan,test_paths=['tests/web/foreign.test.mjs']),dict(self.plan,argv=['/bin/node','-e','foreign'])]:
+            with self.subTest(plan=plan),self.assertRaises(web.WebIntakeHold):self.derive(plan=plan)
+        with self.assertRaises(web.WebIntakeHold):self.derive(policy=dict(version=1,roles={}))
+        duplicate=copy.deepcopy(self.policy);duplicate['roles']['overlap']=copy.deepcopy(self.role)
+        with self.assertRaises(web.WebIntakeHold):self.derive(policy=duplicate)
+
+    def test_original_unknown_cancelled_or_unfinished_proof_is_not_replayed(self):
+        for changes in [dict(status='unknown'),dict(status='cancelled'),dict(exit_code=1),dict(child_tree_gone=False),dict(turn_completed=False),dict(lease='new-lease')]:
+            proof=copy.deepcopy(self.proof);proof['result'].update(changes)
+            with self.subTest(changes=changes),self.assertRaises(web.WebIntakeHold):self.derive(qualification=proof)
+        proof=copy.deepcopy(self.proof);proof['pool']['status']='uncertain'
+        with self.assertRaises(web.WebIntakeHold):self.derive(qualification=proof)
+        proof=copy.deepcopy(self.proof);proof['output']['missing_inputs']=['unqualified input']
+        with self.assertRaises(web.WebIntakeHold):self.derive(qualification=proof)
+        proof=copy.deepcopy(self.proof)
+        proof['output']['proposal']=proof['output']['proposal'].replace('{','{"schema":"untrusted-duplicate",',1)
+        with self.assertRaisesRegex(web.WebIntakeHold,'web_duplicate_proposal_key'):self.derive(qualification=proof)
+
+    def test_source_control_repair_and_stale_or_foreign_product_refuse(self):
+        for source in [dict(self.source,accepted=None),dict(self.source,head='0'*40),
+                       dict(self.source,repository='other/repository'),dict(self.source,ref=None)]:
+            with self.subTest(source=source),self.assertRaises(web.WebIntakeHold):self.derive(source=source)
+        for selection in [dict(self.selection,state='Done'),dict(self.selection,discovery_only=True),
+                          dict(self.selection,project_id='00000000-0000-4000-8000-000000000001')]:
+            with self.subTest(selection=selection),self.assertRaises(web.WebIntakeHold):self.derive(selection=selection)
+
+    def test_followup_uses_same_protected_project_producer_scope_and_criteria(self):
+        candidate=dict(scope=[self.files[0]],rights='source-only-synthetic',acceptance=self.role['acceptance'],warrant='Actual distinct source finding')
+        selected=web.constrain_followup(self.policy,self.project,self.team,candidate,self.producer)
+        self.assertEqual(selected['role_sha256'],self.derive()['role_sha256'])
+        for change in [dict(scope=['apps/web/src/foreign.js']),dict(rights='network'),dict(acceptance=[]),dict(warrant='')]:
+            with self.subTest(change=change),self.assertRaises(web.WebIntakeHold):
+                web.constrain_followup(self.policy,self.project,self.team,dict(candidate,**change),self.producer)
+        with self.assertRaises(web.WebIntakeHold):
+            web.constrain_followup(self.policy,self.project,self.team,candidate,dict(self.producer,source_sha256='0'*64))
+
+    def test_existing_refill_excludes_retained_unknown_and_selects_independent_child(self):
+        import stokowski_refill as refill
+        from pathlib import Path
+        import time
+        policy=json.loads(Path(refill.__file__).with_name('capacity-policy.json').read_bytes())
+        provider=dict(route='codex-chatgpt',available=True,checked_at=time.time(),session_ceiling=64)
+        host=dict(cpu_millis=64000,available_memory_bytes=10**12,available_disk_bytes=10**12)
+        task=dict(allowed_paths=self.files,resources=self.resources)
+        other=dict(allowed_paths=['apps/web/src/independent.js'],resources=self.resources)
+        manifest=dict(tasks={'UIF-150':task,'UIF-151':other})
+        rows=[dict(id='original-unknown-lease',status='uncertain',binding=dict(write_roots=self.files,resources=self.resources))]
+        with patch.object(refill,'observed_host_accounting',return_value=True):
+            result=refill.ready_refill(manifest,provider,rows,host,policy,retained={'UIF-150'})
+        self.assertEqual(result['issue'],'UIF-151');self.assertFalse(result['dispatch']);self.assertTrue(result['provisional'])
+        self.assertEqual(rows[0]['status'],'uncertain')
+
+    def test_actual_new_work_callsite_constrains_signal_after_parent_proofs(self):
+        """Actual signal/refs/callsite, synthetic accepted-parent proof boundaries.
+
+        Composed owner qualification and publisher effects belong to their
+        separate integration checks; these mocks do not claim that acceptance.
+        """
+        import hashlib
+        from pathlib import Path
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import native_harness_runtime as runtime
+        import stokowski_adapter as adapter
+        import stokowski_prepare as prepare
+        root=Path(tempfile.mkdtemp(prefix='web-role-callsite-')).resolve()
+        self.addCleanup(__import__('shutil').rmtree,root)
+        identifier='UIF-150';directory=root/'attempts'/identifier;directory.mkdir(parents=True)
+        def record(path,value):
+            path.parent.mkdir(parents=True,exist_ok=True);path.write_text(json.dumps(value))
+            return dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+        source=Path(web.__file__).resolve().parents[2]
+        producer=dict(kind='agent',source_path='tools/delivery/stokowski_worker.py',
+            source_sha256=adapter.file_sha(source/'tools/delivery/stokowski_worker.py'))
+        role=copy.deepcopy(self.role);role['producer']=producer
+        owner_policy=dict(web_intake=dict(version=1,roles={'web-example':role}))
+        candidate=dict(title='Distinct observed JS gap',behavior='Repair only the identified source behavior',scope=[self.files[0]],
+            rights='source-only-synthetic',acceptance=role['acceptance'],warrant='Observed directly affected behavior')
+        final=record(directory/'final-message.txt',dict(schema='offmenu-agent-final/1',summary='Completed parent',new_work=candidate))
+        manifest={'tasks':{identifier:{}}};request={'prompt':'Original approved task'}
+        record(root/'manifest.json',manifest);record(root/'requests'/('UIF-150.json'),request)
+        signal=record(directory/'new-work-signal.json',dict(schema='offmenu-worker-new-work/1',issue=identifier,
+            project_id=self.project,lease='original-lease',binding_sha256='1'*64,task_source_head='b'*40,
+            request_sha256=digest(request),manifest_sha256=adapter.file_sha(root/'manifest.json'),worker=producer,
+            final_message=final,candidate=candidate))
+        author=record(directory/'receipt.json',dict(new_work_signal=signal,lease='original-lease',binding_sha256='1'*64,
+            source_head='b'*40,performance_observation=dict(provenance=dict(worker_sha256=producer['source_sha256']))))
+        handoff=dict(origin=dict(kind='native-coding-v1',evidence=author),source={'head':'c'*40})
+        packet=dict(handoff=handoff,policy={},linear=dict(projects=[dict(id=self.project,team_id=self.team)],changes=[]))
+        packet_ref=record(root/'parent-packet.json',packet)
+        bound=dict(issue_id=self.issue,project_id=self.project,owner='fixture',packet_sha256=runtime.fingerprint(packet),
+            operation_id='2'*64,phase='integration',unit_sha256='3'*64)
+        primary=dict(binding=bound,packet=packet_ref,context={'native_runtime':str(root)})
+        record(root/'review.json',{})
+        task=dict(native_harness=dict(projection=dict(effect=dict(operation_id=bound['operation_id'],status='verified',child_tree_gone=True))))
+        current=SimpleNamespace(state={'tasks':{identifier:task}},config=dict(source_sha256={
+            producer['source_path']:producer['source_sha256'],'tools/delivery/stokowski_web_intake.py':adapter.file_sha(Path(web.__file__))},
+            owner_intake_policy={'path':'/synthetic/policy','sha256':'f'*64}),
+            private=lambda p:Path(p),context=lambda *a,**k:(root,manifest,None),_completed_native_evidence=Mock(),
+            unit_review_path=lambda _:root/'review.json',_check_unit_review=lambda _:{'same':'unit'},
+            gate_binding=lambda *a,**k:{'same':'unit'},postcoding_contract=Mock(return_value=({}, {}, {'javascript_profile':{}})))
+        with patch.object(adapter,'SOURCE',source),patch.object(runtime,'validate_handoff',return_value=handoff),\
+             patch.object(runtime,'review_coverage'),patch.object(runtime,'native_journal_acceptance') as journal,\
+             patch.object(prepare,'owner_intake_policy',return_value=owner_policy):
+            result=runtime._new_work_inputs(current,identifier,primary)
+            self.assertEqual(result['proposal']['scope'],candidate['scope'])
+            self.assertNotIn('role',result['proposal'])
+            current._completed_native_evidence.assert_called_once();journal.assert_called_once()
+            self.assertNotIn('native_new_work',task)
+            role['allowed_files']=['tests/web/example.test.mjs']
+            with self.assertRaisesRegex(runtime.RuntimeHold,'web_followup_unique_role'):
+                runtime._new_work_inputs(current,identifier,primary)
+            current.postcoding_contract.reset_mock()
+            task['native_harness']['projection']['effect']['status']='unknown'
+            with self.assertRaisesRegex(runtime.RuntimeHold,'new_work_parent_not_accepted'):
+                runtime._new_work_inputs(current,identifier,primary)
+            current.postcoding_contract.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
