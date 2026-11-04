@@ -66,8 +66,11 @@ def milestone_body(action):
 def _work_semantics(proposal):
     # Repeated producer signals for the same outcome reuse the native issue.
     # Original provenance stays in that issue; every signal keeps its own action.
-    return {key: proposal[key] for key in ('parent_id', 'project_id', 'team_id',
-            'title', 'behavior', 'scope', 'rights', 'acceptance')}
+    semantic = {key: proposal[key] for key in ('parent_id', 'project_id', 'team_id',
+                'title', 'behavior', 'scope', 'rights')}
+    # Grant membership treats criteria as a set. The native marker and sibling
+    # comparison must use that same meaning, including for retained actions.
+    return {**semantic, 'acceptance': sorted(proposal['acceptance'])}
 
 
 def new_work_body(proposal):
@@ -461,6 +464,7 @@ class NativeLinearAdapter:
                              else MUTATIONS[action['kind']])
         selection = 'success issue { id }' if action['kind'] == 'linear-ensure-issue' else 'success'
         query = f'mutation NativeMetadataWrite($input: {input_type}) {{ {field}(input: $input) {{ {selection} }} }}'
+        created_evidence = None
         try:
             result = await self.client._graphql(query, {'input': payload})
             success = result.get(field, {}).get('success') if type(result) is dict else None
@@ -471,12 +475,17 @@ class NativeLinearAdapter:
             elif action['kind'] == 'linear-ensure-issue':
                 created_id = result[field].get('issue', {}).get('id')
                 uuid(created_id)
-                self._save(current, bound, action, 'pending', {'created_id': created_id})
+                created_evidence = {'created_id': created_id,
+                                    'native_body_sha256': fingerprint(payload['description'])}
+                self._save(current, bound, action, 'pending', created_evidence)
         except httpx.HTTPStatusError as error:
             status = 'denied' if error.response.status_code in (401, 403) else 'unknown'
             self._save(current, bound, action, status)
         except Exception:
-            self._save(current, bound, action, 'unknown')
+            # A receipt-save failure after a validated provider UUID must not
+            # discard that identity before readback. If this save also fails,
+            # propagate the storage error instead of proceeding to verification.
+            self._save(current, bound, action, 'unknown', created_evidence)
         return await self.observe(current, binding, action)
 
 

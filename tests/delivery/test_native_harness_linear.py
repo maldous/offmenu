@@ -513,6 +513,51 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.step())['status'], 'verified')
         self.assertEqual(len(self.writes), 1)
 
+    async def test_acceptance_reordering_cannot_repeat_unknown_creation(self):
+        import copy
+        self.proposal['acceptance'].append('Retain uncertain creation evidence.')
+        self.rebind()
+        first_id = self.bound.operation_id
+        self.mode = 'unknown-no-effect'
+        self.assertEqual((await self.step())['status'], 'unknown')
+        original = copy.deepcopy(json.loads(self.path.read_text())[STORE][first_id])
+        first_body = self.linear.new_work_body(self.proposal)
+        self.reopen(); self.mode = 'normal'
+        self.proposal['acceptance'] = list(reversed(self.proposal['acceptance']))
+        self.rebind()
+        self.assertNotEqual(first_id, self.bound.operation_id)
+        self.assertEqual((await self.step())['status'], 'unknown')
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.linear.new_work_body(self.proposal), first_body)
+        self.assertEqual(json.loads(self.path.read_text())[STORE][first_id], original)
+
+    async def test_post_effect_save_failure_retains_returned_uuid_before_readback(self):
+        mismatched = self.node('34ef9e1d-f5e8-42e8-abd7-e6459d4c668c')
+        original_save = self.current.save
+        saves = 0
+
+        def fail_only_receipt_save():
+            nonlocal saves
+            saves += 1
+            if saves == 2:  # Intent is durable; only the post-effect save fails.
+                raise OSError('synthetic post-effect receipt save failure')
+            original_save()
+
+        with patch.object(self.current, 'save', side_effect=fail_only_receipt_save), \
+             patch.object(self, 'node', return_value=mismatched):
+            with self.assertRaisesRegex(LinearEffectHold, 'new_work_created_identity'):
+                await self.step()
+        record = json.loads(self.path.read_text())[STORE][self.bound.operation_id]
+        self.assertEqual(record['status'], 'unknown')
+        self.assertEqual(record['evidence']['created_id'], self.created_id)
+        self.assertEqual(record['evidence']['native_body_sha256'],
+                         fingerprint(self.linear.new_work_body(self.proposal)))
+        self.assertEqual(len(self.writes), 1)
+        self.reopen()
+        with self.assertRaisesRegex(LinearEffectHold, 'new_work_created_identity'):
+            await self.step()
+        self.assertEqual(len(self.writes), 1)
+
     async def test_denial_and_removed_verified_issue_do_not_create_again(self):
         self.mode = 'denied'
         self.assertEqual((await self.step())['status'], 'denied')
