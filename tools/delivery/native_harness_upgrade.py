@@ -20,6 +20,7 @@ import time
 
 from native_harness_adoption import TARGETS, fields, require, sha, identifier
 from native_harness_contract import fingerprint
+from contract_impact import assess_contract_impact, require_contract_alignment, project_contract_record
 import protected_owner_install as protected
 
 
@@ -46,6 +47,69 @@ class OwnerAdmission:
     lock_custody_sha256: str | None = None
     publisher_config_custody_sha256: str | None = None
     public_ca_pins_sha256: str | None = None
+    contract_alignment_sha256: str | None = None
+
+
+@dataclass(frozen=True)
+class ContractAlignment:
+    """Owner-selected consumed metadata and alignment, not worker authority."""
+    request: dict
+    receipt: dict
+
+
+def contract_alignment_guard(alignment, expected_sha256, plan, host):
+    """Fresh exact selected metadata pins at every existing mutation boundary.
+
+    Reuse adoption's bounded no-follow evidence reader. The owner selects only
+    safe metadata outside replaced closures; credential/body paths are never
+    discovered or inferred. Historical receipts keep their original readers.
+    """
+    require(type(alignment) is ContractAlignment, 'contract_alignment_required')
+    sha(expected_sha256)
+    require(upgrade_digest(asdict(alignment)) == expected_sha256,
+            'contract_alignment_admission')
+    request = alignment.request
+    assessment = assess_contract_impact(request)
+    require(request['before_source'] == plan['legacy_snapshot']['source_head']
+            and request['after_source'] == plan['request']['target']['source_head'],
+            'contract_alignment_source')
+    from native_harness_adoption import Evidence
+    evidence, observed, projected_bytes = Evidence(host.root), {}, 0
+    selected = [row for row in request['records'] if row['kind'] == 'current']
+    # Check unknowns before opening any selected metadata.
+    require(all(row['classification'] != 'unknown' for row in assessment['rows']
+                if not row['immutable']), 'contract_alignment_unknown')
+    for row in selected:
+        ref = dict(row['reference'])
+        path = ref['path']
+        require(path.startswith('/') and all(path != target and not path.startswith(target + '/')
+                for target in TARGETS.values()), 'contract_metadata_scope')
+        resolution = alignment.receipt.get('resolutions', {}).get(row['id'])
+        if resolution is not None:
+            ref['sha256'] = resolution['after_sha256']
+        if 'pointer' in ref:
+            # Same no-follow traversal as adoption Evidence, with a selected
+            # record digest instead of a whole volatile coordinator-file pin.
+            parts = protected.relative(path[1:]).parts
+            fd = os.open(host.root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                for part in parts[:-1]:
+                    child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+                    os.close(fd); fd = child
+                raw = protected.regular(parts[-1], 4*1024*1024, dir_fd=fd)
+            finally:
+                os.close(fd)
+            projected_bytes += len(raw)
+            require(projected_bytes + evidence.total <= 64*1024*1024, 'contract_metadata_bound')
+            selected_value = project_contract_record(protected.record(raw), ref['pointer'])
+            observed[row['id']] = fingerprint(selected_value)
+            require(observed[row['id']] == ref['sha256'], 'contract_record_drift')
+        else:
+            evidence.raw(dict(path=path[1:], sha256=ref['sha256']))
+            observed[row['id']] = ref['sha256']
+        require(projected_bytes + evidence.total <= 64*1024*1024, 'contract_metadata_bound')
+    return require_contract_alignment(request, alignment.receipt,
+        phase='adoption', record_ids=[row['id'] for row in selected], observed=observed)
 
 
 @dataclass(frozen=True)
@@ -724,11 +788,12 @@ def mutation_guard(host, plan, observation, admission):
     host.verify_locks()
     require(fresh(host._publisher_custody.observed_at, now), 'publisher_custody_stale')
     host.verify_publisher_custody()
+    contract_alignment_guard(host._contract_alignment, admission.contract_alignment_sha256, plan, host)
     host.check_mutation_time()  # Final pure gate AFTER all guard I/O.
 
 
 def execute(plan_bytes, upgrade, *, admission, quiescence, lock_custody=None,
-            publisher_config_custody=None, public_ca_pins=None, host=None):
+            publisher_config_custody=None, public_ca_pins=None, contract_alignment=None, host=None):
     """One admitted attempt; never start services, retire legacy or auto-rollback.
 
     All staged slots already exist, sealed by the owner. Four old directories
@@ -741,11 +806,19 @@ def execute(plan_bytes, upgrade, *, admission, quiescence, lock_custody=None,
     upgrade = protected.record(protected.encoded(upgrade))
     now = time.time()
     plan = qualify(plan_bytes, upgrade, admission, now)
+    require(type(contract_alignment) is ContractAlignment, 'contract_alignment_required')
+    contract_alignment = ContractAlignment(protected.record(protected.encoded(contract_alignment.request)),
+        protected.record(protected.encoded(contract_alignment.receipt)))
+    sha(admission.contract_alignment_sha256)
+    require(upgrade_digest(asdict(contract_alignment)) == admission.contract_alignment_sha256,
+            'contract_alignment_admission')
     host = host or Host()
     qualify_lock_custody(lock_custody, admission, plan, quiescence, host, now)
     qualify_publisher_custody(publisher_config_custody,
                               admission.publisher_config_custody_sha256, host, now)
     qualify_public_ca_pins(public_ca_pins, admission.public_ca_pins_sha256, upgrade)
+    alignment_binding = contract_alignment_guard(contract_alignment, admission.contract_alignment_sha256, plan, host)
+    host._contract_alignment = contract_alignment
     operation = upgrade['operation_id']
     receipt = STATE + '/native-upgrade-' + operation + '.intent.json'
     result_path = STATE + '/native-upgrade-' + operation + '.installed.json'
@@ -771,6 +844,9 @@ def execute(plan_bytes, upgrade, *, admission, quiescence, lock_custody=None,
             lock_custody_sha256=admission.lock_custody_sha256,
             publisher_config_custody_sha256=admission.publisher_config_custody_sha256,
             public_ca_pins_sha256=admission.public_ca_pins_sha256,
+            contract_alignment_sha256=admission.contract_alignment_sha256,
+            contract_alignment=alignment_binding,
+            contract_alignment_material=asdict(contract_alignment),
             host_scope='synthetic' if host.synthetic else 'production',
             runtime_path=plan['legacy_snapshot']['runtime_path'])
         # Old-closure fence precedes the operation fence. A crash between them
@@ -859,6 +935,19 @@ def observe(upgrade, *, publisher_config_custody=None, public_ca_pins=None, host
             except (OSError, ValueError):
                 axes[name] = 'unknown-or-mismatch'
         results[role] = axes
+    alignment_ok = None  # Existing intents keep their original readers.
+    if intent_ok and 'contract_alignment_sha256' in intent:
+        alignment_ok = False
+        try:
+            material = intent['contract_alignment_material']
+            alignment = ContractAlignment(material['request'], material['receipt'])
+            source_plan = dict(legacy_snapshot=dict(source_head=alignment.request['before_source']),
+                request=dict(target=dict(source_head=alignment.request['after_source'])))
+            binding = contract_alignment_guard(alignment, intent['contract_alignment_sha256'], source_plan, host)
+            require(binding == intent['contract_alignment'], 'contract_alignment_receipt')
+            alignment_ok = True
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
     if publisher_ok:
         try:
             with host.publisher_config(publisher_config_custody):
@@ -871,9 +960,10 @@ def observe(upgrade, *, publisher_config_custody=None, public_ca_pins=None, host
         legacy_receipts_verified=receipts_ok,
         publisher_custody_verified=publisher_ok,
         public_ca_selection_verified=public_ca_ok,
+        contract_alignment_verified=alignment_ok,
         publisher_observed_at=time.time() if publisher_ok else None,
         old_custody_coverage='directory-root-identity-only; publisher-old-config-file-hash',
-        installed_verified=intent_ok and receipts_ok and publisher_ok and public_ca_ok and all(row['installed'] == 'verified' for row in results.values()),
+        installed_verified=intent_ok and receipts_ok and publisher_ok and public_ca_ok and alignment_ok is not False and all(row['installed'] == 'verified' for row in results.values()),
         rollback_verified=intent_ok and publisher_ok and public_ca_ok and all(
             row['rollback'] == ('verified' if role == 'publisher_config' else 'retained-identity')
             for role,row in results.items()),

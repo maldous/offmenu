@@ -14,6 +14,22 @@ from unittest.mock import patch, mock_open
 import native_harness_upgrade as upgrade
 import protected_owner_install as protected
 import test_native_harness_adoption as preflight_tests
+from contract_impact import AXES, assess_contract_impact, require_contract_alignment
+from native_harness_contract import fingerprint
+
+
+def impact_request(reference, before='1'*40, after='b'*40, phase='admission'):
+    values = {key: {'version': 1} for key in AXES}
+    return dict(version=1, kind='consumed-contract-impact-v1', before_source=before,
+        after_source=after, contracts={'native-v1':dict(before='1'*64, after='2'*64,
+            axes=sorted(AXES))}, records=[dict(id='catalog-uif-142', issue='UIF-142',
+            owner='root-owner', kind='current', phase=phase, reference=reference,
+            consumes={'native-v1':'1'*64}, current=values, required=copy.deepcopy(values))])
+
+
+def alignment_receipt(request):
+    return dict(version=1, kind='consumed-contract-alignment-v1',
+        assessment_sha256=fingerprint(assess_contract_impact(request)), resolutions={})
 
 
 class FixtureHost(upgrade.Host):
@@ -145,6 +161,17 @@ class UpgradeTests(unittest.TestCase):
             '8'*64, time.time(), 0, True, ())
         self.refresh_custody()
         self.refresh_publisher_custody()
+        metadata = self.root/'private/contract-input.json'
+        metadata.write_bytes(b'{"existing_current_metadata":true}\n')
+        self.contract_metadata = metadata
+        request = impact_request(dict(path='/private/contract-input.json', sha256=protected.sha(metadata.read_bytes())), phase='adoption')
+        self.alignment = upgrade.ContractAlignment(request, alignment_receipt(request))
+        self.repin_alignment()
+
+    def repin_alignment(self):
+        from dataclasses import asdict
+        self.admission = replace(self.admission,
+            contract_alignment_sha256=upgrade.upgrade_digest(asdict(self.alignment)))
 
     def refresh_publisher_custody(self):
         from dataclasses import asdict
@@ -225,7 +252,8 @@ class UpgradeTests(unittest.TestCase):
 
     def execute(self, **kwargs):
         args = dict(admission=self.admission, quiescence=self.quiet,
-                    lock_custody=self.custody, publisher_config_custody=self.pub_custody, host=self.host)
+                    lock_custody=self.custody, publisher_config_custody=self.pub_custody,
+                    contract_alignment=self.alignment, host=self.host)
         args.update(kwargs)
         if hasattr(self,'public_ca_pins') and 'public_ca_pins' not in args:
             args['public_ca_pins']=self.public_ca_pins
@@ -1150,6 +1178,141 @@ class UpgradeTests(unittest.TestCase):
         file.chmod(0o644);file.write_bytes(b'new corrupt staged source');file.chmod(0o444)
         with self.assertRaises(ValueError):self.execute()
         self.assertEqual(self.host.moves,0)
+
+
+class ContractImpactTests(unittest.TestCase):
+    def setUp(self):
+        self.request = impact_request(dict(path='/private/current.json', sha256='3'*64))
+
+    def test_changed_contract_requires_exact_transformation_and_validator_readback(self):
+        record = self.request['records'][0]
+        record['required']['validation'] = dict(profile='delivery-javascript-focused', tap_tests=1)
+        assessment = assess_contract_impact(self.request)
+        row = assessment['rows'][0]
+        self.assertEqual(row['classification'], 'needs-current-record-update')
+        self.assertEqual(row['transformations'], [dict(field='validation', old={'version':1},
+            value=record['required']['validation'])])
+        receipt = alignment_receipt(self.request)
+        with self.assertRaises(ValueError):
+            require_contract_alignment(self.request, receipt, phase='admission', record_ids=[record['id']], observed={record['id']:'4'*64})
+        receipt['resolutions'][record['id']] = dict(before_sha256='3'*64, after_sha256='4'*64,
+            owner=record['owner'], values=record['required'],
+            validator='CurrentWork.validation_binding', evidence_sha256='5'*64)
+        accepted = require_contract_alignment(self.request, receipt,
+            phase='admission', record_ids=[record['id']], observed={record['id']:'4'*64})
+        self.assertEqual(accepted['records'], {record['id']:'4'*64})
+        for field, value in (('before_sha256','0'*64), ('owner','foreign-owner'),
+                             ('values',record['current']), ('after_sha256','0'*64)):
+            bad = copy.deepcopy(receipt); bad['resolutions'][record['id']][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                require_contract_alignment(self.request, bad, phase='admission', record_ids=[record['id']], observed={record['id']:'4'*64})
+        with self.assertRaisesRegex(ValueError, 'contract_alignment_phase'):
+            require_contract_alignment(self.request, receipt, phase='publication', record_ids=[record['id']], observed={record['id']:'4'*64})
+
+    def test_unknown_unit_does_not_block_other_selected_consumer_or_rewrite_history(self):
+        unknown = copy.deepcopy(self.request['records'][0]); unknown.update(id='unknown-uif-155', issue='UIF-155')
+        unknown['required']['source'] = None
+        history = copy.deepcopy(unknown); history.update(id='old-uif-102', issue='UIF-102', kind='immutable-history')
+        self.request['records'] += [unknown, history]
+        rows = assess_contract_impact(self.request)['rows']
+        self.assertEqual([row['classification'] for row in rows], ['unaffected','unknown','unaffected'])
+        self.assertEqual(rows[2]['transformations'], [])
+        receipt = alignment_receipt(self.request)
+        require_contract_alignment(self.request, receipt, phase='admission', record_ids=['catalog-uif-142'], observed={'catalog-uif-142':'3'*64})
+        with self.assertRaisesRegex(ValueError, 'contract_alignment_unknown'):
+            require_contract_alignment(self.request, receipt, phase='admission', record_ids=['unknown-uif-155'], observed={'unknown-uif-155':'3'*64})
+        with self.assertRaisesRegex(ValueError, 'current_consumer_required'):
+            require_contract_alignment(self.request, receipt, phase='admission', record_ids=['old-uif-102'], observed={'old-uif-102':'3'*64})
+
+    def test_stale_contract_assessment_and_unknown_consumed_pin_fail_closed(self):
+        receipt = alignment_receipt(self.request)
+        self.request['after_source'] = 'c'*40
+        with self.assertRaisesRegex(ValueError, 'contract_alignment_binding'):
+            require_contract_alignment(self.request, receipt, phase='admission', record_ids=['catalog-uif-142'], observed={'catalog-uif-142':'3'*64})
+        self.request['records'][0]['consumes']['native-v1'] = '9'*64
+        self.assertEqual(assess_contract_impact(self.request)['rows'][0]['classification'], 'unknown')
+
+
+class ContractAlignmentUpgradeTests(unittest.TestCase):
+    setUp = UpgradeTests.setUp
+    execute = UpgradeTests.execute
+    refresh_custody = UpgradeTests.refresh_custody
+    repin_custody = UpgradeTests.repin_custody
+    refresh_publisher_custody = UpgradeTests.refresh_publisher_custody
+    repin_alignment = UpgradeTests.repin_alignment
+
+    def use_selected_record(self):
+        data = dict(selected=dict(value=1), unrelated_heartbeat=1)
+        self.contract_metadata.write_bytes(protected.encoded(data))
+        ref = self.alignment.request['records'][0]['reference']
+        ref.update(sha256=fingerprint(data['selected']), pointer=['selected'],
+            snapshot_sha256=protected.sha(self.contract_metadata.read_bytes()))
+        self.alignment = upgrade.ContractAlignment(self.alignment.request, alignment_receipt(self.alignment.request))
+        self.repin_alignment()
+
+    def test_unrelated_polling_does_not_invalidate_consumed_record_alignment(self):
+        self.use_selected_record()
+        self.contract_metadata.write_bytes(protected.encoded(dict(selected=dict(value=1), unrelated_heartbeat=999)))
+        self.assertTrue(self.execute()['installed_verified'])
+
+    def test_selected_record_drift_still_holds_with_same_other_fields(self):
+        self.use_selected_record()
+        self.contract_metadata.write_bytes(protected.encoded(dict(selected=dict(value=2), unrelated_heartbeat=1)))
+        with self.assertRaisesRegex(ValueError, 'contract_record_drift'):
+            self.execute()
+        self.assertEqual(self.host.moves, 0)
+
+    def test_original_upgrade_observation_rechecks_alignment_without_replaying(self):
+        self.use_selected_record()
+        result = self.execute()
+        self.assertTrue(result['contract_alignment_verified'])
+        moves = self.host.moves
+        self.contract_metadata.write_bytes(protected.encoded(dict(selected=dict(value=2))))
+        observed = upgrade.observe(self.manifest, host=self.host, publisher_config_custody=self.pub_custody)
+        self.assertFalse(observed['contract_alignment_verified'])
+        self.assertFalse(observed['installed_verified'])
+        self.assertEqual(self.host.moves, moves)
+        with self.assertRaisesRegex(ValueError, 'evidence_pin|contract_record_drift'):
+            self.execute()
+
+    def test_legacy_upgrade_intent_keeps_original_observation_reader(self):
+        self.execute()
+        intent_path = self.root/(upgrade.STATE+'/native-upgrade-'+self.operation+'.intent.json')[1:]
+        intent = json.loads(intent_path.read_bytes())
+        for key in ('contract_alignment_sha256','contract_alignment','contract_alignment_material'):
+            del intent[key]
+        fence = self.root/(upgrade.STATE+'/native-upgrade-from-'+upgrade.upgrade_digest(self.manifest['old'])+'.intent.json')[1:]
+        for path in (intent_path, fence):
+            path.chmod(0o600); path.write_bytes(protected.encoded(intent))
+        self.contract_metadata.write_bytes(b'changed later metadata')
+        observed = upgrade.observe(self.manifest, host=self.host, publisher_config_custody=self.pub_custody)
+        self.assertIsNone(observed['contract_alignment_verified'])
+        self.assertTrue(observed['installed_verified'])
+    def test_alignment_missing_or_unadmitted_rejects_before_metadata_or_host_access(self):
+        with patch.object(upgrade.os, 'open', side_effect=AssertionError('no access before admission')):
+            with self.assertRaisesRegex(ValueError, 'contract_alignment_required'):
+                self.execute(contract_alignment=None)
+            with self.assertRaisesRegex(ValueError, 'contract_alignment_admission'):
+                self.execute(admission=replace(self.admission, contract_alignment_sha256='0'*64))
+        self.assertEqual(self.host.moves, 0)
+
+    def test_current_record_drift_rejects_before_upgrade_intent_or_moves(self):
+        self.contract_metadata.write_bytes(b'changed current metadata')
+        with self.assertRaisesRegex(ValueError, 'evidence_pin'):
+            self.execute()
+        self.assertEqual(self.host.moves, 0)
+        self.assertFalse((self.root/(upgrade.STATE+'/native-upgrade-'+self.operation+'.intent.json')[1:]).exists())
+
+    def test_current_record_drift_after_preflight_is_rechecked_at_mutation_boundary(self):
+        original = self.host.verify_role
+        def change_after_check(*args):
+            result = original(*args)
+            self.contract_metadata.write_bytes(b'concurrent metadata change')
+            return result
+        with patch.object(self.host, 'verify_role', side_effect=change_after_check):
+            with self.assertRaisesRegex(ValueError, 'evidence_pin'):
+                self.execute()
+        self.assertEqual(self.host.moves, 0)
 
 
 class ProcessBindingTests(unittest.TestCase):
