@@ -41,6 +41,43 @@ def fixture():
     return config, envelope
 
 
+def javascript_fixture():
+    """Sealed synthetic policy plus original native admission, no host effects."""
+    c,_=fixture();b=c['binding'];b.update(version=2,validation_operation_key='4'*64,
+        outputs={'apps/web/src/focused.js':'5'*64},policy_sha256='6'*64,capacity_policy_sha256='7'*64)
+    c['sourceHead']='8'*40
+    js=dict(issue_id=b['issue_id'],project_id=b['project_id'],
+        source=dict(repository='maldous/offmenu',head=b['base'],tree='9'*40,branch='bugfix/original-source'),
+        scope=['apps/web/src/focused.js'],input_paths=['tests/web/focused.test.mjs'],
+        test_paths=['tests/web/focused.test.mjs'],output_paths=['apps/web/src/focused.js'],tap_tests=1)
+    policy=dict(version=1,kind='native-source-publication-policy-v1',owner=c['logicalOwner'],
+        project_ids=[b['project_id']],controller_runtime='/home/user/src/offmenu/.delivery/stokowski/synthetic',
+        source_head=c['sourceHead'],source_sha256={'tools/delivery/native_publisher_invocation.py':'a'*64},
+        owner_python_sha256='b'*64,profiles={'delivery-javascript-focused':{'allowed_paths':js['output_paths']}},
+        automatic_integration_enabled=True,javascript_validation=dict(version=1,contracts={'UIF-142':js}))
+    c['native_policy']=policy;b['policy_sha256']=module.fingerprint(policy)
+    native=dict(path='/private/original-native.json',sha256='a'*64)
+    receipt=dict(path='/private/original-validation.json',sha256='b'*64)
+    review=dict(head=b['head'],base=b['base'],outputs=b['outputs'],independent=True,verdict='accept',findings=[],
+        evidence_id='original-independent-review',reviewer='independent-reviewer',author=b['owner'],
+        evidence_source=dict(path='/private/original-review.json',sha256='c'*64),model='unknown',provider='unknown',
+        requested_model='fixture',requested_provider='fixture',resolution_status='unknown',resolved_model=None)
+    review['evidence_sha256']=module.fingerprint(review)
+    c['snapshot'].update(publisher_owner=b['owner'],source_tree=b['tree'],source_clean=True,
+        policy_sha256=b['policy_sha256'],capacity_policy_sha256=b['capacity_policy_sha256'],publication_triggers_actions=False,
+        unresolved_findings=[],review=review,native_receipt_source=native,validation_receipt_source=receipt,
+        validation=dict(operation_key=b['validation_operation_key'],status='succeeded',head=b['head'],base=b['base'],
+            outputs=b['outputs'],capacity_policy_sha256=b['capacity_policy_sha256'],child_tree_gone=True,reconcile_required=False))
+    c['integration_admission']=dict(version=1,kind='native-source-reviewed-integration-v1',
+        binding_sha256=module.fingerprint(b),unit_sha256=c['snapshot']['native_runtime']['unit_sha256'],
+        review_sha256=review['evidence_source']['sha256'],permission_sha256=module.fingerprint(policy),automatic_integration_enabled=True,
+        native_origin=dict(version=1,kind='native-v1',profile='delivery-javascript-focused',
+            source_sha256=module.fingerprint(c['snapshot']['native_runtime']['source']),
+            packet_sha256=c['snapshot']['native_runtime']['packet_sha256'],validation_operation_key=b['validation_operation_key'],
+            outputs=b['outputs'],native_receipt=native,validation_receipt=receipt,javascript_profile=copy.deepcopy(js)))
+    return c
+
+
 def response(inner):
     return dict(version=1, kind='native-publisher-response-v1', phase='integration', status='ready',
                 request_sha256=module.fingerprint(inner),
@@ -138,6 +175,33 @@ class InvocationTests(unittest.TestCase):
         self.host = SyntheticHost(self.temp.name)
         self.host.prepare()
         self.config, self.envelope = fixture()
+
+    def test_javascript_policy_and_publication_require_exact_sealed_association(self):
+        c=javascript_fixture();before=copy.deepcopy(c)
+        self.assertEqual(module.javascript_publication(c),c['native_policy']['javascript_validation']['contracts']['UIF-142'])
+        self.assertEqual(c,before)
+        n=c['snapshot']['native_runtime']
+        inner=dict(version=1,mode='observe',operation_id=module.fingerprint(c['binding']),
+            **{k:n[k] for k in ('issue_id','project_id','owner','unit_sha256','packet_sha256')},
+            source_sha256=module.fingerprint(n['source']))
+        self.assertEqual(module.derived_config(before,c,inner),c)
+        forged=copy.deepcopy(c)
+        forged['native_policy']['javascript_validation']['contracts']['UIF-142']['tap_tests']=2
+        forged['integration_admission']['native_origin']['javascript_profile']['tap_tests']=2
+        with self.assertRaisesRegex(module.InvocationHold,'native_prepare_template'):
+            module.derived_config(before,forged,inner)
+        for change in (
+            lambda c:c['native_policy'].pop('javascript_validation'),
+            lambda c:c['native_policy']['profiles']['delivery-javascript-focused']['allowed_paths'].append('apps/web/src/foreign.js'),
+            lambda c:c['integration_admission']['native_origin']['javascript_profile'].update(tap_tests=2),
+            lambda c:c['binding'].update(base='0'*40),
+            lambda c:c['binding']['outputs'].update({'apps/web/src/foreign.js':'f'*64}),
+            lambda c:c['snapshot']['native_runtime'].update(issue_id='00000000-0000-0000-0000-000000000001'),
+            lambda c:c['native_policy']['javascript_validation']['contracts']['UIF-142'].update(test_paths=['tests/web/*.mjs']),
+        ):
+            candidate=copy.deepcopy(before);change(candidate)
+            with self.subTest(change=change),self.assertRaises((module.InvocationHold,KeyError)):
+                module.javascript_publication(candidate)
 
     def invoke(self, envelope=None):
         return module._invoke(module.wire(envelope or self.envelope), self.host)

@@ -10,7 +10,7 @@ import {fileURLToPath} from 'node:url';
 import {createRepositoryGitHubAppAdapter} from '../../tools/delivery/github-app-adapter.mjs';
 import {advanceIntegration,advanceRelease} from '../../tools/delivery/integration-gateway.mjs';
 import {fingerprint,validateConfig,protectedRead,loadProtectedConfig,loadProtectedKey,
-  qualifyCandidate,canonicalPublication,publicationStep,integrationStep,releaseStep,
+  qualifyNativePolicy,qualifyIntegrationAdmission,qualifyJavascriptPublication,qualifyCandidate,canonicalPublication,publicationStep,integrationStep,releaseStep,
   parseNativeRequest,qualifyNativeRequest,nativeJournalStatus,nativePublisherRequest} from '../../tools/delivery/github-app-publisher.mjs';
 
 // Synthetic identities, credentials, objects and transport ONLY. Fixed host paths
@@ -567,4 +567,26 @@ test('native integration reconciles a consumed unknown merge by GET even when lo
     adapterFactory:repositoryFactory(net.http),qualify:async()=>{qualified++;throw Error('SYNTHETIC-SOURCE-DRIFT');}});
   assert.equal(result.status,'verified');assert.equal(qualified,1,'GET-only recovery must not requalify or replay');
   assert.equal(net.calls.filter(c=>c.method==='PUT').length,1);
+});
+
+
+test('sealed JavaScript source admission rejects payload-only profile and unknown terminal proof',async()=>{
+  const python=process.env.OFFMENU_DELIVERY_TEST_PYTHON || fileURLToPath(new URL('../../.venv-delivery/bin/python',import.meta.url));
+  const {stdout}=await promisify(execFile)(python,['-B','-c',
+    'import json; from test_native_publisher_invocation import javascript_fixture; print(json.dumps(javascript_fixture()))'],
+    {cwd:resolve('.'),env:{PATH:'/usr/bin:/bin',PYTHONPATH:resolve('tools/delivery')+':'+resolve('tests/delivery'),LANG:'C.UTF-8'}});
+  const c=JSON.parse(stdout),before=clone(c);
+  assert.equal(qualifyNativePolicy(c),c.native_policy);
+  assert.deepEqual(qualifyJavascriptPublication(c),c.integration_admission.native_origin.javascript_profile);
+  assert.equal(qualifyIntegrationAdmission(c),c.integration_admission);assert.deepEqual(c,before);
+  for(const change of [
+    c=>delete c.native_policy.javascript_validation,
+    c=>c.native_policy.profiles['delivery-javascript-focused'].allowed_paths.push('apps/web/src/foreign.js'),
+    c=>c.integration_admission.native_origin.javascript_profile.tap_tests=2,
+    c=>c.snapshot.native_runtime.issue_id='00000000-0000-0000-0000-000000000001',
+    c=>c.binding.outputs['apps/web/src/foreign.js']='f'.repeat(64),
+    c=>c.snapshot.validation.status='unknown',
+    c=>c.snapshot.validation.child_tree_gone=false,
+    c=>c.snapshot.review.independent=false,
+  ]) {const value=clone(before);change(value);assert.throws(()=>qualifyIntegrationAdmission(value));}
 });

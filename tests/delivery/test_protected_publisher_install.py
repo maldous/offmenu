@@ -159,6 +159,19 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(self.local(p.STATE + '/' + p.RECEIPT).exists())
         self.assertFalse(self.local(p.TARGET).exists())
 
+    def test_javascript_native_admission_rechecks_sealed_profile_and_terminal_state(self):
+        from test_native_publisher_invocation import javascript_fixture,module as invocation
+        c=javascript_fixture();p._native_source_admission(c)
+        for change in (
+            lambda c:c['integration_admission']['native_origin'].pop('javascript_profile'),
+            lambda c:c['integration_admission']['native_origin']['javascript_profile'].update(tap_tests=2),
+            lambda c:c['snapshot']['validation'].update(status='unknown'),
+            lambda c:c['snapshot']['validation'].update(child_tree_gone=False),
+            lambda c:c['snapshot']['review'].update(independent=False),
+        ):
+            value=copy.deepcopy(c);change(value)
+            with self.subTest(change=change),self.assertRaises((p.InstallError,invocation.InvocationHold)):p._native_source_admission(value)
+
     def test_install_exact_captured_bytes_modes_empty_claim_and_no_replay(self):
         before = {path: self.local(p.VENV+'/'+path).read_bytes() for path in self.dependency_pins}
         manifest = self.prepared()
