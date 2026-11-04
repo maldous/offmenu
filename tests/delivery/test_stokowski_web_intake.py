@@ -220,8 +220,11 @@ class WebRoleIntakeTests(unittest.TestCase):
             native_root=root/'runtime';native_root.mkdir()
             admission_path=native_root/'current-admission.json'
             admission_path.write_text(json.dumps({'synthetic':'original coding admission'}))
-            proof_path=native_root/'qualification.json';proof_path.write_text(json.dumps(self.proof))
-            details=dict(derived,qualification_refs=[dict(path=str(proof_path),sha256=adapter.file_sha(proof_path))],
+            qualification_refs={}
+            for key in ('spec','authority','intent','result','output'):
+                proof_path=native_root/(key+'.json');proof_path.write_text(json.dumps(self.proof[key]))
+                qualification_refs[key]=dict(path=str(proof_path),sha256=adapter.file_sha(proof_path))
+            details=dict(derived,qualification_refs=qualification_refs,
                 admission=dict(path=str(admission_path),sha256=adapter.file_sha(admission_path)))
             current=adapter.CurrentWork.__new__(adapter.CurrentWork)
             current.root=root
@@ -250,6 +253,20 @@ class WebRoleIntakeTests(unittest.TestCase):
                 with self.assertRaisesRegex(adapter.AdmissionError,'postcoding_web_intake_admission'):
                     current.postcoding_contract('UIF-150')
                 details['admission']=original_admission
+                original_refs=details['qualification_refs']
+                details['qualification_refs']=dict(original_refs,pool={'path':'/future/pool.json','sha256':'0'*64})
+                with self.assertRaisesRegex(adapter.AdmissionError,'postcoding_web_intake_reader_binding'):
+                    current.postcoding_contract('UIF-150')
+                details['qualification_refs']=copy.deepcopy(original_refs)
+                details['qualification_refs']['output']['sha256']='0'*64
+                with self.assertRaisesRegex(adapter.AdmissionError,'postcoding_web_intake_provenance'):
+                    current.postcoding_contract('UIF-150')
+                details['qualification_refs']=original_refs
+                output_path=Path(original_refs['output']['path']);original_output=output_path.read_bytes()
+                output_path.unlink()
+                with self.assertRaisesRegex(adapter.AdmissionError,'postcoding_web_intake_provenance'):
+                    current.postcoding_contract('UIF-150')
+                output_path.write_bytes(original_output)
                 self.source['accepted']=None
                 with self.assertRaisesRegex(adapter.AdmissionError,'postcoding_web_intake_association'):
                     current.postcoding_contract('UIF-150')

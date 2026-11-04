@@ -3077,8 +3077,19 @@ class CurrentWork:
                 if (not isinstance(details,dict) or set(details) != {'contract','javascript_profile','role',
                     'role_sha256','qualification_sha256','source_ref','qualification_refs','admission'}
                     or details['contract'] != contract
+                    or not isinstance(details['qualification_refs'],dict)
+                    or set(details['qualification_refs']) != {'spec','authority','intent','result','output'}
                     or not isinstance(details['admission'],dict) or set(details['admission']) != {'path','sha256'}):
                     raise AdmissionError('postcoding_web_intake_reader_binding')
+                for reference in details['qualification_refs'].values():
+                    if not isinstance(reference,dict) or set(reference) != {'path','sha256'}:
+                        raise AdmissionError('postcoding_web_intake_provenance')
+                    try:
+                        matches=reference['sha256'] == file_sha(self.private(reference['path']))
+                    except (OSError,TypeError,ValueError):
+                        raise AdmissionError('postcoding_web_intake_provenance') from None
+                    if not matches:
+                        raise AdmissionError('postcoding_web_intake_provenance')
                 web_admission=details['admission']
                 value=details['javascript_profile']
                 source=prepare.owner_policy_task_source(self.config,issue,contract['project_id'])
