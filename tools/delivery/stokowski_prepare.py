@@ -521,6 +521,9 @@ def owner_policy_task_source(config, identifier, project_id, *, materialize=Fals
         or not isinstance(accepted,dict) or set(accepted)!={'branch','head','tree','evidence'}
         or accepted['branch']!='develop' or any(accepted[k]!=selected[k] for k in ('head','tree'))):
         raise AdmissionError('owner_policy_task_source_binding')
+    if identifier in policy.get('javascript_validation',{}).get('contracts',{}):
+        owner_policy_javascript_profile(config,policy,identifier,policy['contracts'][identifier],selected,
+            candidate_root=selected['checkout'])
     return selected
 
 
@@ -577,12 +580,45 @@ def _coding_source_comparison(config, source, allowed):
     return comparisons
 
 
+def owner_policy_javascript_profile(config, policy, identifier, contract, source, *, candidate_root=None):
+    """Verified optional JS association, never a second policy/source reader."""
+    from symphony_capacity import AdmissionError
+    associations=policy.get('javascript_validation')
+    if associations is None:
+        return None
+    import stokowski_operations as operations
+    name='tools/delivery/stokowski_operations.py'
+    if (Path(operations.__file__).resolve()!=SOURCE/name
+        or config['source_sha256'].get(name)!=file_sha(SOURCE/name)
+        or not callable(getattr(operations,'javascript_profile',None))
+        or not callable(getattr(operations,'validate_javascript_profile',None))):
+        raise AdmissionError('owner_policy_javascript_helper_missing_or_unpinned')
+    try:
+        value=operations.javascript_profile(policy,identifier,contract,source,candidate_root=candidate_root)
+        expected=associations.get('contracts',{}).get(identifier)
+        if value is None:
+            if expected is not None: raise AdmissionError('owner_policy_javascript_profile_missing')
+            return None
+        operations.validate_javascript_profile(value)
+        if value!=expected:
+            raise AdmissionError('owner_policy_javascript_profile_drift')
+        return value
+    except operations.OperationError as error:
+        raise AdmissionError('owner_policy_javascript_profile: '+str(error)) from error
+
+
 def owner_policy_validation_targets(config, identifier, *, candidate_root=None):
     """Safe unittest IDs, never commands. AST inspection never imports a test."""
     from symphony_capacity import AdmissionError
     import ast
     policy=owner_intake_policy(config)
     contract=owner_policy_contract(config,policy,identifier)
+    association=policy.get('javascript_validation',{}).get('contracts',{}).get(identifier)
+    if association is not None:
+        profile=owner_policy_javascript_profile(config,policy,identifier,contract,association['source'],
+            candidate_root=candidate_root)
+        if profile is None: raise AdmissionError('owner_policy_javascript_profile_missing')
+        return []  # Explicit verified JS profile only; never Python validation success.
     coding=owner_policy_coding_class(config,policy,identifier)
     allowed=set(coding['allowed_files']) if coding else OWNER_CODE_FILES
     targets=contract.get('validation_targets')
@@ -613,13 +649,17 @@ def owner_policy_task_contract(config, identifier):
     """129/122 postcoding accessor; returns data, never a dispatch command."""
     policy=owner_intake_policy(config)
     contract=owner_policy_contract(config,policy,identifier)
-    return dict(schema='offmenu-owner-policy-task/1',issue=identifier,
+    source=owner_policy_task_source(config,identifier,contract['project_id'])
+    result=dict(schema='offmenu-owner-policy-task/1',issue=identifier,
         issue_id=contract['issue_id'],project_id=contract['project_id'],owner=config['owner'],
-        control_source_head=config['source_head'],
-        task_source=owner_policy_task_source(config,identifier,contract['project_id']),
+        control_source_head=config['source_head'],task_source=source,
         scope=list(contract['scope']),acceptance=list(contract['acceptance']),
         validation_targets=owner_policy_validation_targets(config,identifier),
         resources=dict(contract['resources']))
+    profile=owner_policy_javascript_profile(config,policy,identifier,contract,source)
+    if profile is not None:
+        result.update(validation_profile='delivery-javascript-focused',javascript_profile=profile)
+    return result
 
 
 def owner_policy_authority(config, reference):
@@ -838,7 +878,7 @@ def owner_intake_policy(config, *, creating=False):
             result[k] = v
         return result
     policy = json.loads(raw, object_pairs_hook=unique)
-    require(set(policy) - {'workclass','project_source','new_work','legacy_metadata','task_source_roles'} == {'schema','owner','source_head','source_branch','coordinator_runtime',
+    require(set(policy) - {'workclass','project_source','new_work','legacy_metadata','task_source_roles','javascript_validation'} == {'schema','owner','source_head','source_branch','coordinator_runtime',
         'expires_at','resource_ceiling','provider_requirements','installation','contracts'}
         and policy['schema'] == 'offmenu-owner-policy-intake/1'
         and policy['owner'] == config['owner'] and policy['source_head'] == config['source_head']
@@ -850,6 +890,15 @@ def owner_intake_policy(config, *, creating=False):
     if 'task_source_roles' in policy:
         from stokowski_source import validate_task_source_roles
         validate_task_source_roles(policy['task_source_roles'],policy['contracts'])
+    if 'javascript_validation' in policy:
+        associations=policy['javascript_validation']
+        require(type(associations) is dict and set(associations)=={'version','contracts'}
+            and type(associations['version']) is int and associations['version']==1
+            and type(associations['contracts']) is dict and 1<=len(associations['contracts'])<=32)
+        for identifier,association in associations['contracts'].items():
+            require(identifier in policy['contracts'] and type(association) is dict and 'source' in association)
+            require(owner_policy_javascript_profile(config,policy,identifier,policy['contracts'][identifier],
+                association['source']) is not None)
     if 'legacy_metadata' in policy:
         from native_harness_runtime import validate_legacy_metadata_policy
         try:
@@ -1016,10 +1065,15 @@ def owner_policy_artifacts(config, name, before):
         prompt = coding_prompt(prompt)
     request_ref = blob(directory/'request.json', dict(prompt=prompt,timeout_seconds=c['timeout_seconds']))
     requirements_ref = blob(directory/'provider-requirements.json', policy['provider_requirements'])
-    blob(directory/'task-contract.json',dict(schema='offmenu-owner-policy-task/1',issue=name,
+    task_contract=dict(schema='offmenu-owner-policy-task/1',issue=name,
         issue_id=c['issue_id'],project_id=c['project_id'],control_source_head=config['source_head'],
         task_source=task_source,scope=c['scope'],acceptance=c['acceptance'],
-        validation_targets=c.get('validation_targets'),resources=c['resources']))
+        validation_targets=c.get('validation_targets'),resources=c['resources'])
+    profile=owner_policy_javascript_profile(config,policy,name,c,task_source,candidate_root=checkout)
+    if profile is not None:
+        task_contract.update(validation_targets=[],validation_profile='delivery-javascript-focused',
+            javascript_profile=profile)
+    blob(directory/'task-contract.json',task_contract)
     installation_ref = policy['installation']
     installation_path = Path(installation_ref['path'])
     if file_sha(installation_path) != installation_ref['sha256']:
