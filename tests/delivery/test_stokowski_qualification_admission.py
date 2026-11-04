@@ -85,6 +85,11 @@ class QualificationAdmissionTests(unittest.TestCase):
         with self.assertRaisesRegex(capacity.AdmissionError,'positive_protocol_proof'):apply(wrong)
         proof=reaped
         with self.assertRaisesRegex(capacity.AdmissionError,'fresh_policy_required'):apply(proof,True)
+        arbitrary=copy.deepcopy(proof)
+        arbitrary['protocol']['faithful_startup_only_reproduction']='ModuleNotFoundError: unrelated'
+        with self.assertRaisesRegex(capacity.AdmissionError,'positive_protocol_proof'):apply(arbitrary)
+        proof['protocol']['faithful_startup_only_reproduction']='ModuleNotFoundError: offmenu'
+        with self.assertRaisesRegex(capacity.AdmissionError,'fresh_policy_required'):apply(proof,True)
         self.assertEqual(pool.status()[0]['status'],'running')
         receipt=apply(proof)
         self.assertTrue(receipt['no_model_proven']);self.assertEqual(pool.status()[0]['status'],'failed')

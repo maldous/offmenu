@@ -1061,6 +1061,7 @@ class CurrentWork:
         protocol = dict(exclusive_start_before_any_model=True, no_marker_deletion_path=True,
             original_artifact_custody_continuous=True, original_process_tree_gone=True,
             faithful_startup_only_reproduction='ModuleNotFoundError: offmenu.delivery')
+        protocol_missing_package = dict(protocol,faithful_startup_only_reproduction='ModuleNotFoundError: offmenu')
         terminal = proof.get('terminal')
         known_exit = terminal == dict(origin='original-owned-supervisor',exit_code=1,
             pid=expected['pid'],parent_pid=expected['parent_pid'])
@@ -1075,7 +1076,7 @@ class CurrentWork:
                 sanitized_environment=True,native_config_import_unconditional=True,
                 immutable_launch_closure_qualified=True))
         if (proof.get('schema') != 'offmenu-root-qualification-startup-refusal/1'
-            or proof.get('original') != expected or proof.get('protocol') != protocol
+            or proof.get('original') != expected or proof.get('protocol') not in (protocol,protocol_missing_package)
             or not (known_exit or reaped_import_refusal)
             or proof.get('launch_source') != dict(head='9e74240154d5b8aad4e15169c36ba7b5016a11bd',
                 adapter_sha256='e47ad336017fbc9a4b66cdfef24929f54f62ef6b3b308eedc2a1685bc1ac7142')
