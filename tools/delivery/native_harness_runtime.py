@@ -548,7 +548,7 @@ def _legacy_metadata_material(current, identifier, *, creating=False):
     def git(*args):
         return subprocess.run(['git','-c','safe.directory='+str(repo),'-C',str(repo),
             '-c','core.fsmonitor=false',*args],check=True,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
-            env={k:v for k,v in os.environ.items() if not k.startswith('GIT_')}).stdout
+            timeout=10,env={k:v for k,v in os.environ.items() if not k.startswith('GIT_')}).stdout
     require(git('rev-parse',source['head']+'^{tree}').decode().strip()==source['tree']
         and git('rev-parse',merge+'^{tree}').decode().strip()==source['tree']
         and git('rev-parse',origin['accepted_head']+'^{tree}').decode().strip()==origin['accepted_tree']
