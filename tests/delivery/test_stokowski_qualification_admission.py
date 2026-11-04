@@ -745,6 +745,31 @@ class QualificationAdmissionTests(unittest.TestCase):
             self.assertFalse(self.current._qualification_children)
             spawn.assert_called_once();provider.assert_called_once()
 
+    def test_explicit_host_pressure_terminals_reap_exact_failed_lease_without_replay(self):
+        for status in ('host_memory_pressure','host_disk_pressure','host_observation_incomplete'):
+            with self.subTest(status=status):
+                f=QualificationAdmissionTests('runTest');f.setUp();self.addCleanup(f.doCleanups)
+                child=SimpleNamespace(pid=os.getpid()+100000,poll=lambda:None,wait=Mock())
+                with patch.object(capacity,'host_snapshot',return_value=f.host), \
+                     patch.object(symphony_launch,'provider_proof',return_value=f.proof), \
+                     patch.object(adapter.subprocess,'Popen',return_value=child) as launch:
+                    with self.assertRaisesRegex(capacity.AdmissionError,'qualification_proposal_pending'):
+                        f.boundary(f.record,{'resources':f.resources},f.authority)
+                    directory=adapter.qualification_directory(f.workspace)
+                    before=(directory/'intent.json').read_bytes();lease=json.loads(before)['lease']
+                    result=dict(status=status,origin='native-qualification',lease=lease,child_tree_gone=True)
+                    checkpoint(directory/'result.json',result)
+                    pool=capacity.Pool(f.policy['symphony']['pool_path'],f.policy);pool.finish(lease,True,'failed')
+                    child.poll=lambda:0
+                    with self.assertRaisesRegex(capacity.AdmissionError,'retained intent forbids replay'):
+                        f.boundary(f.record,{'resources':f.resources},f.authority)
+                    self.assertFalse(f.current._qualification_children)
+                    self.assertEqual((directory/'intent.json').read_bytes(),before)
+                    self.assertEqual(f.record['qualification_result']['record'],result)
+                    self.assertEqual([(r['status'],r['outcome']) for r in pool.status()],[('failed','failed')])
+                    launch.assert_called_once()
+
+
     def test_legacy_child_keeps_unknown_lease_and_never_replays_model(self):
         directory=self.workspace/'qualification-runtime';directory.mkdir(mode=0o700)
         self.record['qualification_intent']=dict(spec=self.authority['qualification'],directory=str(directory))

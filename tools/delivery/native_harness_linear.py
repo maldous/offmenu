@@ -254,6 +254,7 @@ class NativeLinearAdapter:
         from stokowski.linear import LinearClient
         require(isinstance(client, LinearClient), 'linear_native_client_required')
         self.client = client
+        self.legacy_teams = {}
 
     def _validate(self, current, binding, action):
         require(is_dataclass(binding) and not isinstance(binding, type)
@@ -277,10 +278,14 @@ class NativeLinearAdapter:
                 'linear_action_scope')
         require(not current.read_only and not current.stopping, 'linear_owner_stopped')
         current.guard()
+        native_issue=any(entry.get('issue_id')==bound['issue_id'] for entry in current.entries.values())
         require(current.config['owner'] == current.state['owner'] == bound['owner']
-                and current.route['project_id'] == bound['project_id'], 'linear_owner_scope')
-        require(any(entry.get('issue_id') == bound['issue_id'] for entry in current.entries.values()),
-                'linear_current_issue_scope')
+                and (current.route['project_id']==bound['project_id'] or not native_issue
+                     and any(r['project_id']==bound['project_id'] for r in current.routes)), 'linear_owner_scope')
+        if not native_issue:
+            require(action['kind']=='linear-record-source-milestone','linear_current_issue_scope')
+            unit=current._native_harness_module().legacy_metadata_admission(current,binding,action)
+            self.legacy_teams[bound['operation_id']]=unit['team_id']
         if action['kind'] == 'linear-link-pr':
             require(type(action['url']) is str and re.fullmatch(
                 r'https://github\.com/maldous/offmenu/pull/[1-9][0-9]*', action['url']), 'linear_pr_url')
@@ -336,8 +341,10 @@ class NativeLinearAdapter:
         if action['kind'] == 'linear-ensure-issue':
             return await self._work_readback(bound, action)
         field, selection = CONNECTIONS[action['kind']]
+        legacy_team=self.legacy_teams.get(bound['operation_id'])
         query = (f'query NativeMetadataRead($issueId: String!, $after: String) {{ '
                  f'issue(id: $issueId) {{ id project {{ id }} '
+                 + ('team { id } ' if legacy_team else '') +
                  f'{field}(first: {PAGE_SIZE}, after: $after) {{ '
                  f'nodes {{ {selection} }} pageInfo {{ hasNextPage endCursor }} }} }} }}')
         cursor, cursors, matches = None, set(), []
@@ -347,6 +354,8 @@ class NativeLinearAdapter:
             issue = data.get('issue') if type(data) is dict else None
             require(type(issue) is dict and issue.get('id') == bound['issue_id']
                     and issue.get('project', {}).get('id') == bound['project_id'], 'linear_readback_scope')
+            require(legacy_team is None or issue.get('team',{}).get('id')==legacy_team,
+                    'legacy_metadata_native_team')
             connection = issue.get(field)
             require(type(connection) is dict and type(connection.get('nodes')) is list
                     and len(connection['nodes']) <= PAGE_SIZE, 'linear_readback_shape')
@@ -456,7 +465,8 @@ class NativeLinearAdapter:
         try:
             evidence = await self._readback(bound, action)
         except Exception as error:
-            if action['kind'] == 'linear-ensure-issue' and isinstance(error, LinearEffectHold):
+            if isinstance(error, LinearEffectHold) and (action['kind']=='linear-ensure-issue'
+                    or bound['operation_id'] in self.legacy_teams):
                 raise  # Specific actionable owner hold, never absence permission.
             status = (previous['status'] if previous and previous['status'] in ('denied', 'failed')
                       else 'unknown')
@@ -499,6 +509,8 @@ class NativeLinearAdapter:
             return observed
         self._validate(current, binding, action)
         require(self._record(current, bound, action) is None, 'linear_concurrent_intent')
+        if not any(e.get('issue_id')==bound['issue_id'] for e in current.entries.values()):
+            current._native_harness_module().legacy_metadata_admission(current,binding,action,creating=True)
         native_body = native_body_digest = None
         if action['kind'] == 'linear-ensure-issue':
             native_body = new_work_body(action['proposal'])
