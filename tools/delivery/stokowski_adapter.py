@@ -986,7 +986,8 @@ class CurrentWork:
                         and result.get('lease')==lease and result.get('origin')=='native-qualification'
                         and result.get('child_tree_gone') is True
                         and result.get('status') in ('succeeded','failed','cancelled','timed_out',
-                            'process_budget','memory_budget','log_budget')
+                            'process_budget','memory_budget','log_budget',
+                            'host_memory_pressure','host_disk_pressure','host_observation_incomplete')
                         and row is not None and json.loads(row[0])==binding and row[1]==digest(binding)
                         and row[2:]==expected):
                         self._qualification_children.pop(str(directory),None)
