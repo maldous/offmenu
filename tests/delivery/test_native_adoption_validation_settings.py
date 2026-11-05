@@ -10,6 +10,170 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/delivery'))
 import native_adoption_validation_settings as settings
 
+
+def independent_evidence_fixture(test,graph):
+    """Real split Git store; ONLY its /tmp Root UID/ancestor custody is modeled.
+
+    These older direct-reader fixtures do not run graph loading. Give their
+    independent Git purpose the actual maintained sealer policy, rather than
+    turning their installed/source trees into evidence or mocking that policy.
+    """
+    import os,stat,types
+    from test_native_adoption_sealer import m
+    temp=tempfile.TemporaryDirectory(prefix='sdk-unit-evidence-',dir='/tmp');test.addCleanup(temp.cleanup)
+    namespace=Path(temp.name);destination=namespace/'repository'
+    ref=graph['package']['git_evidence'];value=settings.load(ref)
+    subprocess.run(['/usr/bin/git','clone','-q','--no-hardlinks',value['repository'],str(destination)],check=True)
+    for path in [namespace,*namespace.rglob('*')]:path.chmod(stat.S_IMODE(path.stat().st_mode)&~0o022)
+    raw=settings.wire(value|{'repository':str(destination)})
+    path=namespace/'git-evidence.json';path.write_bytes(raw)
+    graph['package']['git_evidence']=dict(path=str(path),sha256=settings.sha(raw))
+    # Direct-reader fixtures deepcopy their graphs; retain the actual function
+    # in a copyable carrier rather than placing a module in their data graph.
+    graph['approved']=types.SimpleNamespace(git=m.git)
+    original=os.fstat
+    def info(fd):
+        observed=original(fd);path=Path(os.readlink('/proc/self/fd/'+str(fd)))
+        if path==namespace or namespace in path.parents or path in namespace.parents:
+            fields={k:getattr(observed,k) for k in dir(observed) if k.startswith('st_')};fields['st_uid']=0
+            if path==Path('/tmp'):fields['st_mode']&=~0o022
+            return types.SimpleNamespace(**fields)
+        return observed
+    patcher=patch.object(os,'fstat',side_effect=info);patcher.start();test.addCleanup(patcher.stop)
+
+
+class ApprovedEvidenceGitBootstrapTests(unittest.TestCase):
+    """Actual isolated SDK -> approved sealer -> real split Git/index/imports.
+
+    Only /tmp Root ownership/ancestor custody is modeled. No graph loader,
+    parser, approved function, raw reader or Git subprocess is stubbed.
+    """
+    def setUp(self):
+        import os,stat,types
+        from contextlib import ExitStack
+        from test_native_adoption_sealer import SealerTests,m
+        self.assertTrue(sys.flags.isolated and sys.dont_write_bytecode,'Run pinned Python -I -B')
+        x=SealerTests('runTest');self.addCleanup(x.doCleanups);x.setUp();self.x=x;self.m=m
+        self.temp=tempfile.TemporaryDirectory(prefix='sdk-approved-',dir='/tmp');self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name);self.stage=self.root/'stage'
+        commit=x.commit
+        def actual_source_commit():
+            for name in ('tools/delivery/native_adoption_validation_settings.py','contracts/native-adoption-v1.schema.json'):
+                x.files[name]=(Path(__file__).resolve().parents[2]/name).read_bytes()
+            return commit()
+        x.commit=actual_source_commit
+        def reference(name,raw):
+            try:value=json.loads(raw)
+            except (ValueError,UnicodeDecodeError):value=None
+            if type(value) is dict and value.get('kind')=='native-adoption-source-package-v1':
+                value['locations']={key:str(self.stage/('source' if key=='prepared_source_root' else
+                    'runtime' if key=='prepared_runtime_root' else key))
+                    if key not in ('installed_source_root','installed_runtime_root') else path
+                    for key,path in value['locations'].items()}
+                value['locations']['artifact_root']=str(self.stage);raw=m.wire(value)
+            if type(value) is dict and value.get('kind')=='native-adoption-operation-v1':
+                value['artifact_namespace']={'root':str(self.root),'operation_directory':'stage'};raw=m.wire(value)
+            path=self.root/'records'/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw);path.chmod(0o444)
+            return dict(path=str(path),sha256=m.sha(raw))
+        x.ref=reference
+        self.opref,self.phref,*_=x.v1_fixture(web_intake=False)
+        self.op=settings.load(self.opref);self.package=settings.load(self.op['source_package'])
+        self.evidence=settings.load(self.package['git_evidence']);self.repository=Path(self.evidence['repository'])
+        self.source=Path(self.package['locations']['prepared_source_root']);self.source.mkdir(parents=True)
+        for name in self.package['files']:
+            path=self.source/name;path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes((Path(self.evidence['source_root'])/name).read_bytes());path.chmod(0o444)
+        for path in [self.root,*self.root.rglob('*')]:path.chmod(stat.S_IMODE(path.stat().st_mode)&~0o022)
+        self.denied=set();actual_fstat=os.fstat;actual_lstat=Path.lstat
+        def model(info,path):
+            if any(path==root or root in path.parents or path in root.parents for root in (self.root,x.evidence)):
+                fields={k:getattr(info,k) for k in dir(info) if k.startswith('st_')};fields['st_uid']=0
+                if path==Path('/tmp'):fields['st_mode']&=~0o022
+                if path in self.denied:fields['st_uid']=1000
+                return types.SimpleNamespace(**fields)
+            return info
+        self.stack=ExitStack();self.addCleanup(self.stack.close)
+        self.stack.enter_context(patch.object(os,'fstat',side_effect=lambda fd:model(
+            actual_fstat(fd),Path(os.readlink('/proc/self/fd/'+str(fd))))))
+        self.stack.enter_context(patch.object(Path,'lstat',lambda path,*a,**kw:model(actual_lstat(path,*a,**kw),path)))
+
+    def calls(self):
+        actual=subprocess.run;commands=[]
+        def observe(args,*a,**kw):
+            if args and args[0]=='/usr/bin/git':commands.append((args,kw))
+            return actual(args,*a,**kw)
+        return commands,patch.object(subprocess,'run',side_effect=observe)
+
+    def test_real_graph_positive_split_executes_only_qualified_closed_network_git(self):
+        commands,spy=self.calls()
+        with spy:graph=settings.load_v1_graph(self.opref,self.phref)
+        self.assertEqual(graph['approved'].__file__,str(self.source/settings.SEALER_MEMBER))
+        self.assertNotEqual(self.repository,Path(self.evidence['source_root']))
+        self.assertTrue(commands)
+        for args,kw in commands:
+            self.assertIn('protocol.allow=never',args)
+            self.assertEqual(kw['env']['GIT_NO_LAZY_FETCH'],'1')
+            self.assertEqual(kw['env']['GIT_CONFIG_GLOBAL'],'/dev/null')
+        # A later independent read requalifies the same exact physical store.
+        self.denied.add(self.repository);commands,spy=self.calls()
+        with spy,self.assertRaisesRegex(ValueError,'root_directory_custody'):
+            settings._evidence_git(graph,'rev-parse','HEAD')
+        self.assertEqual(commands,[])
+
+    def test_unqualified_owner_config_objects_and_alternates_refuse_before_any_git(self):
+        config=self.repository/'.git/config';original=config.read_bytes()
+        object_file=next(p for p in (self.repository/'.git/objects').rglob('*') if p.is_file())
+        alternate=self.repository/'.git/objects/info/alternates'
+        for case in ('owner','config','object-owner','object-write','alternate','symlink'):
+            mode=object_file.stat().st_mode
+            if case=='owner':self.denied.add(self.repository)
+            elif case=='config':config.write_bytes(original+b'\n[include]\npath = /not/qualified\n')
+            elif case=='object-owner':self.denied.add(object_file)
+            elif case=='object-write':object_file.chmod(0o664)
+            elif case=='alternate':alternate.write_text('/not/qualified\n')
+            else:(self.repository/'.git/unqualified-link').symlink_to(config)
+            commands,spy=self.calls()
+            try:
+                reason={'owner':'root_directory_custody','config':'git_config_subset',
+                    'object-owner':'root_git_file_custody','object-write':'root_git_file_custody',
+                    'alternate':'independent_git_store_required'}.get(case)
+                with self.subTest(case=case),spy:
+                    if reason:
+                        with self.assertRaisesRegex(ValueError,reason):settings.load_v1_graph(self.opref,self.phref)
+                    else:
+                        with self.assertRaises(OSError):settings.load_v1_graph(self.opref,self.phref)
+                self.assertEqual(commands,[],case)
+            finally:
+                self.denied.clear();config.write_bytes(original);object_file.chmod(mode)
+                if alternate.exists():alternate.unlink()
+                link=self.repository/'.git/unqualified-link'
+                if link.is_symlink():link.unlink()
+
+    def test_unapproved_source_or_mechanism_never_executes_maintained_code(self):
+        sealer=self.source/settings.SEALER_MEMBER;raw=sealer.read_bytes();sealer.chmod(0o644)
+        sealer.write_bytes(raw+b'\nraise AssertionError("unapproved execution")\n');sealer.chmod(0o444)
+        commands,spy=self.calls()
+        with spy,patch.object(settings.importlib.util,'spec_from_file_location',wraps=settings.importlib.util.spec_from_file_location) as loader:
+            with self.assertRaisesRegex(ValueError,'canonical_v1_source_bytes'):
+                settings.load_v1_graph(self.opref,self.phref)
+            self.assertEqual(commands,[]);loader.assert_not_called()
+        sealer.chmod(0o644);sealer.write_bytes(raw);sealer.chmod(0o444)
+        changed=dict(self.op,mechanism_pins=self.op['mechanism_pins']|{'sealer':'0'*64})
+        opref=self.x.ref('wrong-mechanism.json',self.m.wire(changed))
+        phase=settings.load(self.phref);phase['operation']=opref
+        phref=self.x.ref('wrong-mechanism-phase.json',self.m.wire(phase))
+        commands,spy=self.calls()
+        with spy,patch.object(settings.importlib.util,'spec_from_file_location',wraps=settings.importlib.util.spec_from_file_location) as loader:
+            with self.assertRaisesRegex(ValueError,'approved_mechanism_pins'):
+                settings.load_v1_graph(opref,phref)
+            self.assertEqual(commands,[]);loader.assert_not_called()
+
+    def test_actual_source_git_with_staged_alternates_keeps_its_distinct_purpose(self):
+        shared=self.root/'actual-staged-source'
+        subprocess.run(['/usr/bin/git','clone','-q','--shared',str(self.x.repo),str(shared)],check=True)
+        self.assertTrue((shared/'.git/objects/info/alternates').is_file())
+        self.assertEqual(settings.git(shared,'rev-parse','HEAD').decode().strip(),self.op['target']['head'])
+
 class CanonicalV1BoundaryTests(unittest.TestCase):
     """Actual synthetic files/Git; never sealed input or actor qualification."""
     def setUp(self):
@@ -138,17 +302,17 @@ class CanonicalV1BoundaryTests(unittest.TestCase):
             epoch = {'head': git('rev-parse', 'HEAD'), 'tree': git('rev-parse', 'HEAD^{tree}')}
             self.assertFalse((prepared / '.git').exists())
             before = {p: p.stat().st_mtime_ns for p in prepared.rglob('*.py')}
-            proof = settings.verify_source_bytes(prepared, repository, epoch, files, configured=files)
+            proof = settings.verify_source_bytes(prepared, repository, epoch, files, configured=files,git_reader=settings.git)
             self.assertFalse(proof['effects'])
             self.assertEqual(before, {p: p.stat().st_mtime_ns for p in prepared.rglob('*.py')})
             missing = dict(files); missing.pop(next(iter(settings.FIXED_SIBLINGS)))
             with self.assertRaisesRegex(ValueError, 'source_closure'):
-                settings.verify_source_bytes(prepared, repository, epoch, missing, configured={})
+                settings.verify_source_bytes(prepared, repository, epoch, missing, configured={},git_reader=settings.git)
             with self.assertRaisesRegex(ValueError, 'git_tree'):
-                settings.verify_source_bytes(prepared, repository, epoch | {'tree': 'f'*40}, files, configured={})
+                settings.verify_source_bytes(prepared, repository, epoch | {'tree': 'f'*40}, files, configured={},git_reader=settings.git)
             path = prepared / 'src/extra.py'; path.write_bytes(b'# changed\n')
             with self.assertRaisesRegex(ValueError, 'source_bytes'):
-                settings.verify_source_bytes(prepared, repository, epoch, files, configured={})
+                settings.verify_source_bytes(prepared, repository, epoch, files, configured={},git_reader=settings.git)
 
 class PublisherObservationBoundaryTests(unittest.TestCase):
     """Synthetic actor records; custody/schema are explicit unit-test seams.
@@ -367,6 +531,7 @@ class BootstrapProbeTests(unittest.TestCase):
             return {'record_fingerprint':settings.fp(value),'reader':'explicit-bootstrap-selection-seam'}
         selected_patcher=patch.object(settings,'measure_selection_observation',side_effect=selection_seam)
         selected_patcher.start();self.addCleanup(selected_patcher.stop)
+        independent_evidence_fixture(self,graph)
         return graph,python,prepared,runtime
 
     def test_prepared_runtime_measures_data_and_git_without_installed_apis(self):
@@ -494,6 +659,7 @@ class BaselinePersistedStateTests(unittest.TestCase):
             value=settings.root_record(ref)
             return dict(reference=ref,value=value,fingerprint=settings.fp(value),cut=None)
         stack.enter_context(patch.object(settings,'resolve_runtime_state',side_effect=state_seam))
+        independent_evidence_fixture(self,graph)
         return fixture,graph,save('operation.json',{}),source,state
 
     def test_original_reader_memory_is_observed_without_replacing_full_persisted_state(self):
@@ -676,6 +842,7 @@ class SelectedRecoveryObservationTests(unittest.TestCase):
         patcher=patch.object(actual,'protected_owner_tree');patcher.start();self.addCleanup(patcher.stop)
         patcher=patch.object(settings,'sealed');patcher.start();self.addCleanup(patcher.stop)
         current=actual.CurrentWork(runtime,read_only=True)
+        independent_evidence_fixture(self,graph)
         self.graph,self.cfg,self.current,self.values=graph,cfg,current,values
         self.before_state=runtime.joinpath('current-owner.json').read_bytes()
         # 901 tests exercise source-qualified observations and actual runtime
@@ -1066,6 +1233,7 @@ class QuiescentCutStateTests(unittest.TestCase):
             'installed_runtime_root':str(runtime),'installed_source_root':str(repo)},
             git_evidence=self.save('git.json',{'repository':str(repo),'source_root':str(repo)}),
             **{k:self.save(k+'.json',{'source':'synthetic'}) for k in ('static_manifest','git_index','import_closure')})
+        evidence_holder={'package':package};independent_evidence_fixture(self,evidence_holder)
         op=dict(operation_id='a'*64,owner=cfg['owner'],baseline=baseline,target=target,
             current_facts=self.save('current-facts.json',current),target_proposal=self.save('proposal.json',proposal),
             source_package=self.save('package.json',package),mechanism_pins={'operator':self.operator_pin,'assets':'e'*64},
@@ -1127,6 +1295,7 @@ class QuiescentCutStateTests(unittest.TestCase):
         self.cut=cut;self.kernel=kernel;self.proof=dict(version=1,kind='native-adoption-kernel-proof-v1',operation=opref,
             phase='before',actor_uid=0,observed_at=self.stamp,locks=locks,inflight=0,children_gone=True,selected_lease_evidence=leases)
         graph=dict(schema=self.schema,operation_ref=opref,operation=op,header=header,proposal=proposal,package=package,
+            approved=evidence_holder['approved'],
             current=current,phase={'proofs':{}})
         self.graph=graph;self.refresh();return graph,F,T0,Q,TQ
 

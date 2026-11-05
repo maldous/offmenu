@@ -307,7 +307,21 @@ def verify_whole_v1_header(header, before_state, target_state, before_selections
          'canonical_v1_whole_history_effects_preserved')
     return {'selected_identifiers': names, 'whole_state_verified': True, 'effects': False}
 
-def verify_source_bytes(root, repository, epoch, files, *, configured):
+def _sealed_source_bytes(root, files, *, configured):
+    """Authenticate maintained source as sealed DATA, without executing Git."""
+    root=canonical_v1_path(str(root))
+    need(type(files) is dict and 0<len(files)<=4096 and FIXED_SIBLINGS<=set(files)
+         and type(configured) is dict and set(configured)<=set(files),'canonical_v1_source_closure')
+    for name,pin in files.items():
+        need(type(name) is str and not name.startswith('/') and '\\' not in name
+             and all(part not in ('','.','..') for part in name.split('/'))
+             and type(pin) is str and re.fullmatch('[0-9a-f]{64}',pin),'canonical_v1_source_pin')
+        sealed(root/name)
+        need(sha(read(root/name,allow_empty=True))==pin,'canonical_v1_source_bytes')
+    need(all(files[name]==pin for name,pin in configured.items()),'canonical_v1_configured_source')
+
+
+def verify_source_bytes(root, repository, epoch, files, *, configured, git_reader):
     """Qualify physical bytes against exact Git objects without a prepared .git.
 
     Independent Git provenance, source scope and fixed sibling closure are
@@ -321,16 +335,16 @@ def verify_source_bytes(root, repository, epoch, files, *, configured):
          and FIXED_SIBLINGS <= set(files)
          and type(configured) is dict and set(configured) <= set(files),
          'canonical_v1_source_closure')
-    need(git(repository, 'rev-parse', epoch['head'] + '^{tree}').decode().strip() == epoch['tree'],
+    need(git_reader(str(repository), 'rev-parse', epoch['head'] + '^{tree}').decode().strip() == epoch['tree'],
          'canonical_v1_git_tree')
     for name, pin in files.items():
         need(type(name) is str and not name.startswith('/')
              and all(part not in ('', '.', '..') for part in name.split('/'))
              and type(pin) is str and re.fullmatch('[0-9a-f]{64}', pin),
              'canonical_v1_source_pin')
-        need(git(repository, 'ls-tree', epoch['head'], '--', name).split()[:2]
+        need(git_reader(str(repository), 'ls-tree', epoch['head'], '--', name).split()[:2]
              in ([b'100644', b'blob'], [b'100755', b'blob']), 'canonical_v1_regular_blob')
-        need(sha(git(repository, 'show', epoch['head'] + ':' + name)) == pin
+        need(sha(git_reader(str(repository), 'show', epoch['head'] + ':' + name)) == pin
              and sha(read(root / name,allow_empty=True)) == pin, 'canonical_v1_source_bytes')
     need(all(files[name] == pin for name, pin in configured.items()), 'canonical_v1_configured_source')
     return {'source': epoch, 'files': len(files), 'effects': False}
@@ -431,7 +445,7 @@ def load_v1_graph(operation_reference, phase_reference):
     evidence = root_record(package['git_evidence'])
     need(evidence['kind'] == 'native-adoption-git-evidence-v1'
          and evidence['source'] == operation['target'], 'source_package_git_evidence')
-    verify_source_bytes(root, evidence['repository'], operation['target'], package['files'], configured={})
+    _sealed_source_bytes(root,package['files'],configured={})
     for name in (SCHEMA_MEMBER, SEALER_MEMBER):
         need(name in package['files'], 'approved_contract_source_missing')
         sealed(root / name)
@@ -447,17 +461,29 @@ def load_v1_graph(operation_reference, phase_reference):
     local_refs(schema)
     for value, name in ((operation, 'operation'), (phase, 'phasePayload'), (package, 'sourcePackage')):
         schema_value(value, name, schema)
+    schema_value(evidence,'gitEvidence',schema)
     accepted = schema_value(root_record(operation['source_acceptance']), 'sourceAcceptance', schema)
     need(accepted['decision'] == 'accepted-source-only' and accepted['source'] == operation['target']
          and accepted['owner'] == operation['owner'] and accepted['project_scope'] == operation['project_scope']
          and accepted['source_package'] == operation['source_package']
          and accepted['source_manifest_sha256'] == package['static_manifest']['sha256'], 'accepted_source_scope')
     root_bytes(accepted['author_result']); root_bytes(accepted['independent_review'])
-    need(package['files'][SEALER_MEMBER] == operation['mechanism_pins']['sealer'], 'approved_sealer_pin')
+    members={key:'tools/delivery/native_adoption_'+name+'.py' for key,name in (
+        ('assets','assets'),('publisher_observer','publisher_observer'),
+        ('consumer_validator','consumer_validator'),('validation_settings','validation_settings'),
+        ('operator','operator'),('sealer','sealer'))}
+    members.update(upgrade='tools/delivery/native_harness_upgrade.py',contract_impact='tools/delivery/contract_impact.py')
+    need(all(package['files'].get(path)==operation['mechanism_pins'][key] for key,path in members.items()),
+         'approved_mechanism_pins')
     need(sha(read(Path(__file__).resolve())) == operation['mechanism_pins']['validation_settings'],
          'actual_settings_mechanism_pin')
     spec = importlib.util.spec_from_file_location('_approved_native_adoption_sealer', root / SEALER_MEMBER)
     approved = importlib.util.module_from_spec(spec); spec.loader.exec_module(approved)
+    # Only now is maintained code authenticated by sealed bytes, the approved
+    # source acceptance and exact mechanism pins. Its evidence Git boundary
+    # qualifies the physical repository/config/object store BEFORE each spawn.
+    verify_source_bytes(root,evidence['repository'],operation['target'],package['files'],
+        configured={},git_reader=approved.git)
     # The same approved, stdlib-only source used by Root performs the finite
     # authority/source/template/header joins. It executes no effect here.
     current = approved.bound_record(operation['current_facts'], 'native-adoption-current-facts-v1', operation)
@@ -479,6 +505,12 @@ def load_v1_graph(operation_reference, phase_reference):
         typed=typed, header=header, approved=approved)
     fresh(current, result)
     return result
+
+
+def _evidence_git(graph,*args):
+    """Independent evidence uses the exact approved sealer policy, every read."""
+    repository=root_record(graph['package']['git_evidence'])['repository']
+    return graph['approved'].git(repository,*args)
 
 
 def same_operation(value, graph):
@@ -591,7 +623,7 @@ def _cut_operator(graph):
     need(graph['package']['files'].get(member)==pin,'cut_operator_mechanism_pin')
     raw=_cut_public(dict(path=str(root/member),sha256=pin))
     repository=root_record(graph['package']['git_evidence'])['repository']
-    need(sha(git(repository,'show',graph['operation']['target']['head']+':'+member))==sha(raw),
+    need(sha(_evidence_git(graph,'show',graph['operation']['target']['head']+':'+member))==sha(raw),
          'cut_operator_source_revision')
     name='_approved_cut_operator_'+fp(dict(path=str(root),sha256=pin))
     if name not in sys.modules:
@@ -837,13 +869,13 @@ def _validated_quiescent_cut(graph):
     verify_whole_v1_header(header,initial,target,before,after,invariants=invariants)
     configuration=_cut_record(header['current_configuration'])
     repository=root_record(graph['package']['git_evidence'])['repository'];baseline=op['baseline']
-    need(git(repository,'rev-parse',baseline['head']+'^{tree}').decode().strip()==baseline['tree']
+    need(_evidence_git(graph,'rev-parse',baseline['head']+'^{tree}').decode().strip()==baseline['tree']
          and configuration['source_head']==baseline['head'],'cut_original_source_epoch')
-    source_bytes={name:git(repository,'show',baseline['head']+':'+name)
+    source_bytes={name:_evidence_git(graph,'show',baseline['head']+':'+name)
         for name in ('tools/delivery/stokowski_adapter.py','tools/delivery/symphony_workspace.py')}
     for name,raw in source_bytes.items():
         need(configuration['source_sha256'].get(name)==sha(raw)
-             and git(repository,'ls-tree',baseline['head'],'--',name).split()[:2]
+             and _evidence_git(graph,'ls-tree',baseline['head'],'--',name).split()[:2]
                  in ([b'100644',b'blob'],[b'100755',b'blob']), 'cut_actual_baseline_source_pin')
     operator=_cut_operator(graph)
     operator.qualify_stop_sources(configuration['source_sha256'],source_bytes)
@@ -1018,7 +1050,7 @@ def probe_python(operation_reference, phase_reference):
         isolation_flags=['-I','-B'],dependency_pins=measured_dependencies(prefix),runtime_root=str(runtime))
 
 
-def measured_imports(root, repository, source, configured):
+def measured_imports(root, repository, source, configured, *, git_reader):
     """Verify existing controller Python sources against independent Git objects.
 
     Nothing is imported until all materialized local Python files and configured
@@ -1027,10 +1059,10 @@ def measured_imports(root, repository, source, configured):
     """
     root=canonical_v1_path(str(root));repository=canonical_v1_path(str(repository))
     exact_epoch(source)
-    need(git(repository,'rev-parse',source['head']+'^{tree}').decode().strip()==source['tree'],
+    need(git_reader(str(repository),'rev-parse',source['head']+'^{tree}').decode().strip()==source['tree'],
          'actual_probe_git_tree')
     names=set(configured)
-    inventory=git(repository,'ls-tree','-r','--name-only',source['head']).decode().splitlines()
+    inventory=git_reader(str(repository),'ls-tree','-r','--name-only',source['head']).decode().splitlines()
     need(len(inventory)<=65536,'bounded_git_inventory')
     for name in inventory:
         if (name.endswith('.py') and name.startswith(('tools/delivery/','src/offmenu/'))
@@ -1041,10 +1073,10 @@ def measured_imports(root, repository, source, configured):
         need(type(name) is str and not name.startswith('/') and '\\' not in name
              and all(part not in ('','.','..') for part in name.split('/')), 'relative_probe_import')
         path=root/name;sealed(path)
-        need(git(repository,'ls-tree',source['head'],'--',name).split()[:2]
+        need(git_reader(str(repository),'ls-tree',source['head'],'--',name).split()[:2]
              in ([b'100644',b'blob'],[b'100755',b'blob']),'regular_probe_git_blob')
         raw=read(path,allow_empty=True);pin=sha(raw)
-        need(pin==sha(git(repository,'show',source['head']+':'+name)), 'actual_probe_import_bytes')
+        need(pin==sha(git_reader(str(repository),'show',source['head']+':'+name)), 'actual_probe_import_bytes')
         if name in configured:need(pin==configured[name],'actual_probe_configured_pin')
         pins[name]=pin
     return pins
@@ -1184,13 +1216,13 @@ def observe_original_native_metadata(current,selected,original_unit,graph):
              and all(part not in ('','.','..') for part in source_name.split('/'))
              and type(pin) is str and re.fullmatch('[0-9a-f]{64}',pin),
              'original_native_reader_source_map')
-        need(git(repository,'ls-tree',facts['source']['head'],'--',source_name).split()[:2]
+        need(_evidence_git(graph,'ls-tree',facts['source']['head'],'--',source_name).split()[:2]
              in ([b'100644',b'blob'],[b'100755',b'blob'])
-             and sha(git(repository,'show',facts['source']['head']+':'+source_name))==pin,
+             and sha(_evidence_git(graph,'show',facts['source']['head']+':'+source_name))==pin,
              'original_native_reader_code_pin')
-    original_code=git(repository,'show',facts['source']['head']+':'+relative)
+    original_code=_evidence_git(graph,'show',facts['source']['head']+':'+relative)
     need(sha(original_code)==before_cfg['source_sha256'][relative],'original_native_reader_code_pin')
-    target_code=git(repository,'show',graph['operation']['target']['head']+':'+relative)
+    target_code=_evidence_git(graph,'show',graph['operation']['target']['head']+':'+relative)
     def receipt_reader(raw):
         cls=next((node for node in ast.parse(raw).body
                   if isinstance(node,ast.ClassDef) and node.name=='CurrentWork'),None)
@@ -1408,12 +1440,12 @@ def _context_controller_provenance(graph,pending,configuration):
          and original['owner']==configuration['owner']
          and original['runtime_root']==configuration['runtime_root'], 'selection_original_controller_provenance')
     repository=root_record(graph['package']['git_evidence'])['repository']
-    need(git(repository,'rev-parse',epoch['head']+'^{tree}').decode().strip()==epoch['tree'],
+    need(_evidence_git(graph,'rev-parse',epoch['head']+'^{tree}').decode().strip()==epoch['tree'],
          'selection_original_controller_git')
     for name,pin in original['source_sha256'].items():
         need(type(name) is str and not name.startswith('/') and '\\' not in name
              and all(part not in ('','.','..') for part in name.split('/'))
-             and sha(git(repository,'show',epoch['head']+':'+name))==pin,'selection_original_controller_git')
+             and sha(_evidence_git(graph,'show',epoch['head']+':'+name))==pin,'selection_original_controller_git')
 
 
 def measure_selection_observation(graph,stage,configuration,identifier,selected,current=None):
@@ -1558,7 +1590,7 @@ def measure_runtime(graph,stage,operation_reference):
     need(expected['source_head']==source['head'],'probe_configuration_source')
     need(runtime.is_dir() and python['runtime_root']==str(runtime),'actual_probe_python_runtime_join')
     repository=root_record(graph['package']['git_evidence'])['repository']
-    pins=measured_imports(root,repository,source,expected['source_sha256'])
+    pins=measured_imports(root,repository,source,expected['source_sha256'],git_reader=graph['approved'].git)
     state_reference=resolved['reference'];expected_state=resolved['value']
     if prepared:
         need(not (root/'.git').exists(),'prepared_probe_byte_only_source')
@@ -1636,10 +1668,11 @@ def main(argv=None):
 
 def git(repository, *args):
     result = subprocess.run(['/usr/bin/git', '-c', 'safe.directory=' + str(repository),
-        '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-C', str(repository), *args],
+        '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', '-C', str(repository), *args],
         capture_output=True, check=True, timeout=15,
         env={'PATH': '/usr/bin:/bin', 'LANG': 'C.UTF-8', 'GIT_CONFIG_NOSYSTEM': '1',
-             'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_NO_REPLACE_OBJECTS': '1'})
+             'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_NO_REPLACE_OBJECTS': '1',
+             'GIT_NO_LAZY_FETCH': '1', 'GIT_TERMINAL_PROMPT': '0', 'GIT_OPTIONAL_LOCKS': '0'})
     need(len(result.stdout) <= 16777216, 'bounded_git')
     return result.stdout
 
