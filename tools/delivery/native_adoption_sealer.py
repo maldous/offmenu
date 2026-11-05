@@ -251,10 +251,39 @@ def runtime_record(ref, name):
     return value
 
 
-def typed_inputs(op,current,proposal):
+def current_payloads(op,current,*,fresh=True):
+    """Resolve only directly authorised V1 facts; observed bytes stay opaque."""
+    payloads={}
+    required={'version','kind','payload_type','source','observed_at','observed','authorised_payload',
+              'canonical_requirements','authority','observed_semantics_fingerprint','authorised_semantics_fingerprint'}
+    for key in ('configuration','policy','review_template','state','selection'):
+        fact=load_root(current[key])
+        need(type(fact) is dict and set(fact)==required and type(fact['version']) is int
+             and fact['version']==1 and fact['kind']=='native-adoption-runtime-facts-v1'
+             and fact['payload_type']==key.replace('_','-') and fact['source']==op['baseline'], 'runtime_fact_type_source')
+        need(fact['authority']==current['authority']
+             and fact['canonical_requirements'] in current['provenance']['requirements']
+             and fact['observed'] in current['provenance']['current_observations'], 'runtime_fact_provenance')
+        for name in ('observed_semantics_fingerprint','authorised_semantics_fingerprint'):
+            need(type(fact[name]) is str and re.fullmatch('[0-9a-f]{64}',fact[name]),'runtime_fact_semantics_pin')
+        observed=datetime.fromisoformat(fact['observed_at'])
+        need(observed.tzinfo is not None,'runtime_fact_observation_time')
+        if fresh:
+            age=(datetime.now(timezone.utc)-observed).total_seconds();policy=current['proof_freshness']
+            need(-policy['max_future_skew_seconds']<=age<=policy['max_age_seconds'],'runtime_fact_stale')
+        # These are opaque evidence/authority bytes. Never parse installed bytes
+        # or infer authorised semantics from their content or either fingerprint.
+        for name in ('observed','canonical_requirements','authority'):
+            read_ref(metadata_reference(fact[name]),sealed=True)
+        payloads[key]=metadata_reference(fact['authorised_payload'])
+    return payloads
+
+
+def typed_inputs(op,current,proposal,*,fresh=True):
     """Check actual V1 runtime payloads as approved DATA; never install or convert."""
+    before_refs=current_payloads(op,current,fresh=fresh)
     values={}
-    for label,parent in (('before',current),('target',proposal)):
+    for label,parent in (('before',before_refs),('target',proposal)):
         cfg=runtime_record(parent['configuration'],'runtimeConfiguration')
         policy=runtime_record(parent['policy'],'runtimePolicy')
         template=runtime_record(parent['review_template'],'runtimeReviewTemplate')
@@ -333,23 +362,40 @@ def typed_inputs(op,current,proposal):
         need(type(proposal[key]) is str and re.fullmatch('[0-9a-f]{64}',proposal[key]),'preservation_fingerprint')
     header=bound_record(proposal['selected_header'],'native-adoption-selected-header-v1',op)
     need(header['baseline']==op['baseline'] and header['target']==op['target']
-         and header['current_state']==current['state'] and header['current_configuration']==current['configuration']
-         and header['current_selection']==current['selection']
+         and header['current_state']==before_refs['state'] and header['current_configuration']==before_refs['configuration']
+         and header['current_selection']==before_refs['selection']
          and header['target_state']==proposal['target_state'] and header['target_selection']==proposal['target_selection']
          and header['header_only'] is True and header['no_history_or_effect_changes'] is True,'selected_header_scope')
-    state=load_root(current['state']);afterstate=load_root(proposal['target_state'])
-    selections=load_root(current['selection']);afterselections=load_root(proposal['target_selection'])
+    state=load_root(before_refs['state']);afterstate=load_root(proposal['target_state'])
+    selections=load_root(before_refs['selection']);afterselections=load_root(proposal['target_selection'])
     need(type(state) is dict and type(state.get('tasks')) is dict and type(afterstate) is dict
          and type(afterstate.get('tasks')) is dict and type(selections) is dict and set(selections)==set(afterselections), 'complete_state_selection')
     ids=header['selected_identifiers'];rows=header['rows']
     need(type(ids) is list and ids and len(ids)==len(set(ids)) and len(rows)==len(ids)
          and {r['identifier'] for r in rows}==set(ids) and set(ids)==set(selections),'selected_identifiers')
     originals={u['identifier']:u for u in current['original_units']}
+    need(len(originals)==len(current['original_units']) and set(ids)<=set(originals),'original_unit_identifiers')
     for row in rows:
         ident=row['identifier'];before=selections[ident];after=afterselections[ident];unit=originals[ident]
+        need(type(unit) is dict and set(unit)=={'version','kind','identifier','project_id','role','generation',
+             'original_qualification','original_attempt','identityRef','sourceRef'} and type(unit['version']) is int
+             and unit['version']==1 and unit['kind']=='native-adoption-original-unit-v1', 'original_unit_fields')
+        projects={p['project_id']:p for p in op['project_scope']['projects']}
+        need(unit['project_id'] in projects and unit['role'] in projects[unit['project_id']]['roles'],'original_unit_project_role')
+        identity=load_root(unit['identityRef'])
+        need(type(identity) is dict and set(identity)=={'version','kind','category','fingerprint','evidence','reader'}
+             and type(identity['version']) is int and identity['version']==1
+             and identity['kind']=='native-adoption-unit-identity-v1'
+             and type(identity['fingerprint']) is str and re.fullmatch('[0-9a-f]{64}',identity['fingerprint'])
+             and (identity['category'],identity['reader']) in (('native-unit','CurrentWork.gate_binding'),
+                 ('retained-intake','stokowski_prepare.owner_policy_web_intake')),'original_unit_identity')
+        need((unit['generation'] is None if identity['category']=='native-unit' else
+             type(unit['generation']) is str and re.fullmatch('[0-9a-f]{64}',unit['generation'])), 'original_generation_category')
+        for ref in (identity['evidence'],unit['sourceRef'],unit['original_qualification'],unit['original_attempt']):
+            read_ref(metadata_reference(ref),sealed=True)
         need(set(row)=={'identifier','before_fingerprint','after_fingerprint','invariant_identity','invariant_source','invariant_generation'}
              and row['before_fingerprint']==fingerprint(before) and row['after_fingerprint']==fingerprint(after)
-             and row['invariant_identity']==unit['identity'] and row['invariant_source']==unit['source']['sha256']
+             and row['invariant_identity']==identity['fingerprint'] and row['invariant_source']==unit['sourceRef']['sha256']
              and row['invariant_generation']==unit['generation'],'selected_header_invariants')
         expected=copy_json(before)
         ctx=expected.get('context',{}).get('pending_unit_review')
@@ -358,7 +404,7 @@ def typed_inputs(op,current,proposal):
             ctx.update(source_head=nc['source_head'],source_sha256=nc['source_sha256'])
         need(after==expected,'selection_nonheader_changed')
     epochs={selections[i]['binding'].get('operation_id') for i in ids}
-    whole_header(state,afterstate,header,current['configuration'],proposal['configuration'],ids,epochs)
+    whole_header(state,afterstate,header,before_refs['configuration'],proposal['configuration'],ids,epochs)
     metadata_reference(header['review'])
     return values
 
@@ -424,6 +470,8 @@ def _prepare(operation_ref, phase_ref):
     need(set(current['provenance'])=={'requirements','current_observations','construction','retained_fact_fingerprint','intent_nonce'}
          and all(type(current['provenance'][k]) is str and re.fullmatch('[0-9a-f]{64}',current['provenance'][k])
                  for k in ('intent_nonce','retained_fact_fingerprint')),'current_intent_provenance')
+    need(op['operation_id']==fingerprint({k:op[k] for k in ('owner','project_scope','baseline','target')} |
+         {'intent_nonce':current['provenance']['intent_nonce']}),'operation_intent_identity')
     freshness=current['proof_freshness']
     need(type(freshness) is dict and set(freshness)=={'max_age_seconds','max_future_skew_seconds','authority'}
          and type(freshness['max_age_seconds']) is int and freshness['max_age_seconds']>0
@@ -452,7 +500,7 @@ def _prepare(operation_ref, phase_ref):
                 *current['provenance']['requirements'],*current['provenance']['current_observations']]:
         metadata_reference(ref)
     code,pins=package_sources(package,op['target'],op['project_scope']['repository'],objects_only=ph['phase']=='reconcile')
-    typed_inputs(op,current,proposal)
+    typed_inputs(op,current,proposal,fresh=ph['phase']!='reconcile')
     read_ref({'path':os.path.abspath(__file__),'sha256':op['mechanism_pins']['sealer']})
     locations=package['locations']
     need(type(locations) is dict and set(locations)=={'prepared_source_root','installed_source_root','prepared_runtime_root',
@@ -552,8 +600,6 @@ def source_bytes(index, expected, head, tree, *, repository=None, objects_only=F
     fd=directory(repository);os.close(fd)
     need(git(repository,'rev-parse','--show-toplevel').decode().strip()==repository
          and git(repository,'rev-parse',head+'^{tree}').decode().strip()==tree,'actual_source_epoch')
-    if not objects_only:
-        need(git(repository,'rev-parse','HEAD').decode().strip()==head,'actual_source_HEAD')
     need(type(index['files']) is dict and set(index['files'])==set(expected),'closed_source_closure')
     inventory=set(git(repository,'ls-tree','-r','--name-only',head).decode().splitlines())
     raws={}

@@ -584,18 +584,21 @@ prerequisites**. Missing final source H, current authority or source acceptance
 means no sealed operation instance, never dummy/null future facts.
 
 The source contract is the frozen canonical V1 schema at
-`06412c6beac0e24a2b7809dcbf742a49df1580d5`, SHA256
-`bbebc956239fcc2f8da20c2d8ecd809d97c625aa9c142d6ddf36764082131886`.
+`c6151660af98d80da03454cb9cce55b423b9994a`, SHA256
+`0727d5732ce3348869bc03b54f949c4234fac6f6db0d5e2ba7ae183e6d559ca6`.
 Its fifteen operation fields are `version`, `kind`, `operation_id`, `owner`,
 `project_scope`, `baseline`, `target`, `current_facts`, `target_proposal`,
 `source_package`, `source_acceptance`, `impact`, `alignment`, `mechanism_pins`
 and `artifact_namespace`. Operation identity is Root-issued intent identity,
-separate from the raw operation-file hash. The sealer does not create it.
+separate from the raw operation-file hash. The sealer verifies its canonical
+owner/project-scope/baseline/target/intent-nonce fingerprint and does not create it.
 Source/schema acceptance and actual actor interoperability remain independent.
 
-Current facts and proposals are V1 adoption records. Their configuration,
-policy, template, state and selection refs resolve to **complete actual runtime
-payload shapes**, not reduced adoption envelopes to install as runtime state.
+Current facts resolve five typed `runtimeFacts` records. Each binds opaque observed
+bytes, authoritative requirements and authority, and a separate complete authorised
+V1 payload. Observed bytes are never parsed or converted. Selected-header current
+refs bind the authorised full payloads. Only target-proposal actual payload refs
+identify files eligible for installation; fact declarations are not installable.
 CurrentConfig keeps its actual version1 fields; policy retains
 `offmenu-owner-policy-intake/1` authority/resource/provider/installation/contract
 fields; current role-based `new_work.version` is1 and the full generic template
@@ -616,7 +619,9 @@ its original before evidence without requiring a new live observation.
 The package closes its file-pin map, static manifest, Git evidence/index and
 import closure. Those exact V1 descriptor bodies and `locations` come from the
 schema. Root-approved Git repository/source roots are checked against actual
-immutable head/tree/blobs/modes and stable physical source bytes. Baseline Git
+immutable target objects/tree/blobs/modes and stable physical source bytes. The
+independent evidence repository HEAD may remain at another epoch; installed HEAD
+qualification remains with the actual installed-phase actors. Baseline Git
 and current source pins are verified; the target cannot drop consumed pins.
 Local/relative Python imports, package initializers/static aliases and literal
 JavaScript imports are checked without executing source. Missing dependencies,
@@ -647,7 +652,10 @@ pins. Full comparison preserves ordered grants, web-role/profile associations,
 resource/provider/permission fields and unknown data except the qualified source
 pins. Current and target full state/selection bytes bind the selected header.
 Exact identifier sets, before/after fingerprints and original identity/source/
-generation invariants are checked. Only the reviewed bounded header pointers
+generation invariants are checked through canonical `identityRef`/`sourceRef`
+records. Native-unit generation is null; retained-intake generation retains its
+original SHA. Root semantic fingerprint assertions remain authority data; the
+sealer does not execute the original identity readers or qualify their results. Only the reviewed bounded header pointers
 may differ; restoring those values must reproduce the complete original state,
 including history, effects and unknowns. Retention fingerprints are reviewed
 intent data, not substitutes for these comparisons. Full actual seven-consumer

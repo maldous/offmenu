@@ -153,7 +153,7 @@ class SealerTests(unittest.TestCase):
             import_closure=imports,git_evidence=git,git_index=gi,fixed_siblings=m.FIXED_SIBLINGS,locations=locations)
         tp=put(prefix+'package',package)
         unit={'identifier':'UNIT-1','project_id':scope['projects'][0]['project_id'],'role':'native-coding-v1',
-            'identity':'a'*64,'source':ev,'generation':'b'*64,'original_qualification':ev,'original_attempt':ev}
+            'version':1,'kind':'native-adoption-original-unit-v1','identityRef':put(prefix+'identity',rec('native-adoption-unit-identity-v1',category='native-unit',fingerprint='a'*64,evidence=ev,reader='CurrentWork.gate_binding')),'sourceRef':ev,'generation':None,'original_qualification':ev,'original_attempt':ev}
         def selected(ep,pinmap):
             return {'binding':{'operation_id':'c'*64,'unit':'original-unit'},'packet':ev,
                 'context':{'pending_unit_review':{'source_head':ep['head'],'source_sha256':pinmap},'unknown':[1,None]}}
@@ -202,11 +202,19 @@ class SealerTests(unittest.TestCase):
         consumers=[]
         for ident,role in m.SEMANTIC_ROLES:
             axes={k:{'qualified':'fixture'} for k in m.AXES};consumers.append({'id':ident,'role':role,'current':axes,'required':axes})
-        facts=rec('native-adoption-current-facts-v1',owner='fixture',observed_at=datetime.now(timezone.utc).isoformat(),project_scope=scope,
-            source=before,configuration=cfgref,policy=pref,review_template=tref,state=sr,selection=sel,
+        observed_at=datetime.now(timezone.utc).isoformat()
+        observed= self.ref(prefix+'opaque-observed',b'opaque installed bytes: not JSON\n')
+        payloads=dict(configuration=cfgref,policy=pref,review_template=tref,state=sr,selection=sel)
+        factrefs={key:put(prefix+'fact-'+key,rec('native-adoption-runtime-facts-v1',
+            payload_type=key.replace('_','-'),source=before,observed_at=observed_at,observed=observed,
+            authorised_payload=value,canonical_requirements=ev,authority=ev,
+            observed_semantics_fingerprint='e'*64,authorised_semantics_fingerprint='f'*64))
+            for key,value in payloads.items()}
+        facts=rec('native-adoption-current-facts-v1',owner='fixture',observed_at=observed_at,project_scope=scope,
+            source=before,**factrefs,
             original_units=[unit],semantic_consumers=consumers,authority=ev,
             proof_freshness={'max_age_seconds':300,'max_future_skew_seconds':5,'authority':ev},
-            provenance={'requirements':[ev],'current_observations':[ev],'construction':'direct-authoritative-v1',
+            provenance={'requirements':[ev],'current_observations':[observed],'construction':'direct-authoritative-v1',
                 'retained_fact_fingerprint':'d'*64,'intent_nonce':nonce})
         cf=put(prefix+'current-facts',facts)
         changes=[];masked=copy.deepcopy(state)
@@ -217,11 +225,11 @@ class SealerTests(unittest.TestCase):
         h=rec('native-adoption-selected-header-v1',owner='fixture',project_scope=scope,baseline=before,target=after,
             current_state=sr,current_configuration=cfgref,current_selection=sel,target_state=tsr,target_selection=tsel,
             selected_identifiers=['UNIT-1'],rows=[{'identifier':'UNIT-1','before_fingerprint':m.fingerprint(beforeselection['UNIT-1']),
-                'after_fingerprint':m.fingerprint(afterselection['UNIT-1']),'invariant_identity':unit['identity'],
-                'invariant_source':unit['source']['sha256'],'invariant_generation':unit['generation']}],
+                'after_fingerprint':m.fingerprint(afterselection['UNIT-1']),'invariant_identity':'a'*64,
+                'invariant_source':unit['sourceRef']['sha256'],'invariant_generation':unit['generation']}],
             whole_before_fingerprint=m.fingerprint(state),whole_after_fingerprint=m.fingerprint(afterstate),
             unchanged_projection_fingerprint=m.fingerprint(masked),allowed_header_changes=changes,header_only=True,no_history_or_effect_changes=True,review=ev)
-        hr=put(prefix+'selected-header',h);opid=m.fingerprint({'intent_nonce':nonce,'owner':'fixture','project_scope':scope})
+        hr=put(prefix+'selected-header',h);opid=m.fingerprint({'intent_nonce':nonce,'owner':'fixture','project_scope':scope,'baseline':before,'target':after})
         proposal=rec('native-adoption-target-proposal-v1',operation_id=opid,owner='fixture',project_scope=scope,
             baseline=before,target=after,current_facts=cf,configuration=nc,policy=npol,review_template=nt,publisher_patch=ev,
             selected_header=hr,target_state=tsr,target_selection=tsel,typed_changes=[],retained_grants_fingerprint='a'*64,
@@ -304,21 +312,56 @@ class SealerTests(unittest.TestCase):
             bad=copy.deepcopy(op);bad[key]='other' if key=='owner' else dict(op[key],repository='other/project')
             br=self.ref('bad-'+key,m.wire(bad));phase=self.ref('bad-phase-'+key,m.wire(dict(version=1,kind='native-adoption-phase-v1',operation=br,phase='seal',proofs={})))
             with self.assertRaises(m.Refused):self.prepare_v1(br,phase)
-        template=m.obj(m.read_ref(facts['review_template']));template['source_head']=op['target']['head']
-        Path(facts['review_template']['path']).write_bytes(m.wire(template))
+        template=m.obj(m.read_ref(m.obj(m.read_ref(facts['review_template']))['authorised_payload']));template['source_head']=op['target']['head']
+        Path(m.obj(m.read_ref(facts['review_template']))['authorised_payload']['path']).write_bytes(m.wire(template))
         with self.assertRaises(m.Refused):self.prepare_v1(ref,ph)
 
     def test_pure_before_target_template_policy_grant_and_unknown_semantics(self):
         ref,ph,op,facts,proposal=self.v1_fixture()
         read=lambda r:m.obj(m.read_ref(r))
-        for selected,change in [(facts['review_template'],lambda v:v.update(source_head=op['target']['head'])),
-                (facts['policy'],lambda v:v['delivery_tail'].update(review_template_sha256='0'*64)),
+        for selected,change in [(m.obj(m.read_ref(facts['review_template']))['authorised_payload'],lambda v:v.update(source_head=op['target']['head'])),
+                (m.obj(m.read_ref(facts['policy']))['authorised_payload'],lambda v:v['delivery_tail'].update(review_template_sha256='0'*64)),
                 (proposal['policy'],lambda v:v['new_work']['grants'].reverse()),
                 (proposal['policy'],lambda v:v['legacy_metadata'].update(unknown='changed')),
                 (proposal['review_template'],lambda v:v.update(source_sha256={}))]:
             value=copy.deepcopy(read(selected));change(value)
             with patch.object(m,'load_root',side_effect=lambda r:value if r==selected else read(r)):
                 with self.assertRaises(m.Refused):m.typed_inputs(op,facts,proposal)
+
+    def test_canonical_runtime_facts_opaque_observations_and_exact_authorised_joins(self):
+        ref,ph,op,facts,proposal=self.v1_fixture()
+        self.prepare_v1(ref,ph)
+        read=m.read_ref
+        with patch.object(m,'read_ref',side_effect=lambda ref,**kw:read(ref)):
+            for key,change in [('payload_type','policy'),('source',op['target']),
+                    ('authority',proposal['configuration']),('canonical_requirements',proposal['configuration']),
+                    ('observed',proposal['configuration']),('observed_at','2000-01-01T00:00:00+00:00'),
+                    ('authorised_payload',proposal['configuration'])]:
+                fact=m.obj(read(facts['configuration']));fact[key]=change
+                actual=m.load_root
+                with self.subTest(key=key),patch.object(m,'load_root',side_effect=lambda r:fact if r==facts['configuration'] else actual(r)):
+                    with self.assertRaises(m.Refused):m.typed_inputs(op,facts,proposal)
+            # A direct payload in CurrentFacts is not the canonical fact graph.
+            fact=m.obj(read(facts['configuration']));direct=m.obj(read(fact['authorised_payload']))
+            actual=m.load_root
+            with patch.object(m,'load_root',side_effect=lambda r:direct if r==facts['configuration'] else actual(r)):
+                with self.assertRaises(m.Refused):m.typed_inputs(op,facts,proposal)
+
+    def test_prepared_source_target_objects_and_bytes_do_not_require_repository_head(self):
+        baseline=self.epochs[-1];self.files['tools/delivery/helper.py']=b'# target bytes\n';target=self.commit()
+        prepared=self.base/'byte-only-prepared';prepared.mkdir()
+        refs={}
+        for name,raw in self.files.items():
+            p=prepared/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(raw)
+            refs[name]={'path':str(p),'sha256':m.sha(raw)}
+        self.run_git('checkout','-q',baseline['head'])
+        index=dict(**target,source_root=str(prepared),files=refs);pins={n:r['sha256'] for n,r in refs.items()}
+        self.assertFalse((prepared/'.git').exists())
+        self.assertEqual(self.run_git('rev-parse','HEAD'),baseline['head'])
+        self.assertEqual(len(m.source_bytes(index,pins,target['head'],target['tree'],repository=str(self.repo))),2)
+        with self.assertRaises(m.Refused):m.source_bytes(index,pins,target['head'],baseline['tree'],repository=str(self.repo))
+        Path(refs['tools/delivery/helper.py']['path']).write_bytes(b'# wrong physical target bytes\n')
+        with self.assertRaises(m.Refused):m.source_bytes(index,pins,target['head'],target['tree'],repository=str(self.repo))
 
     def test_create_only_v1_completed_reconcile_is_readonly_partial_unknown_no_replay(self):
         ref,ph,op,_,_=self.v1_fixture();_,_,target,outputs=self.prepare_v1(ref,ph)
