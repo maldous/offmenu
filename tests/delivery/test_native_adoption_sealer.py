@@ -140,7 +140,8 @@ class SealerTests(unittest.TestCase):
             with self.assertRaises(OSError):m.read_ref(dict(ref,path=str(alias)))
             with self.assertRaises(m.Refused):m.validate_output_names({'a':b'','a/b':b''})
 
-    def v1_fixture(self,*,selection_destination='configuration',
+    def v1_fixture(self,*,original_identity=('native-unit','CurrentWork.gate_binding'),
+                   selection_destination='configuration',
                    project_id='00000000-0000-4000-8000-000000000001',repository='fixture/control',
                    runtime_root='/var/lib/fixture',admitted_runtime=None,profile='fixture',
                    scope_file='tests/fixture.py',web_intake=True,selection_purpose='current-context-validation',original_context_source=None):
@@ -195,7 +196,7 @@ class SealerTests(unittest.TestCase):
             witness.write_bytes(raw);witness.chmod(0o444)
             original_refs.append(original);source_witnesses.append(dict(path=str(witness),sha256=m.sha(raw)))
         unit={'identifier':'UNIT-1','project_id':scope['projects'][0]['project_id'],'role':'native-coding-v1',
-            'version':1,'kind':'native-adoption-original-unit-v1','identityRef':put(prefix+'identity',rec('native-adoption-unit-identity-v1',category='native-unit',fingerprint='a'*64,evidence=ev,reader='CurrentWork.gate_binding')),'sourceRef':ev,'generation':None,'original_qualification':original_refs[0],'original_attempt':original_refs[1]}
+            'version':1,'kind':'native-adoption-original-unit-v1','identityRef':put(prefix+'identity',rec('native-adoption-unit-identity-v1',category=original_identity[0],fingerprint='a'*64,evidence=ev,reader=original_identity[1])),'sourceRef':ev,'generation':None if original_identity[0]=='native-unit' else '1'*64,'original_qualification':original_refs[0],'original_attempt':original_refs[1]}
         def selected(ep,pinmap):
             return {'binding':{'issue_id':'00000000-0000-4000-8000-000000000003','project_id':unit['project_id'],
                 'owner':'fixture','packet_sha256':'d'*64,'operation_id':'c'*64,'phase':'integration','unit_sha256':'a'*64},'packet':ev,
@@ -361,6 +362,24 @@ class SealerTests(unittest.TestCase):
             policy=m.obj(m.read_ref(proposal['policy']))
             self.assertEqual([g['acceptance'] for g in policy['new_work']['grants']],[['scope 0'],['scope 1'],['scope 2']])
             self.assertEqual(policy['legacy_metadata'],{'unknown':[1,None]})
+
+    def test_retained_identity_names_original_qualification_record_reader(self):
+        ref,ph,op,facts,proposal=self.v1_fixture(original_identity=(
+            'retained-intake','stokowski_prepare.owner_policy_qualification_record'))
+        loaded,_,_,outputs=self.prepare_v1(ref,ph)
+        self.assertEqual(loaded['current_facts'],op['current_facts'])
+        original=facts['original_units'][0]
+        self.assertEqual(original['generation'],'1'*64)
+        self.assertEqual(outputs['metadata/operation.json'],m.read_ref(ref))
+
+    def test_retained_identity_refuses_old_web_attribution_and_other_readers(self):
+        for reader in ('stokowski_prepare.owner_policy_web_intake',
+                       'stokowski_prepare._owner_qualification_proof',
+                       'CurrentWork.gate_binding'):
+            with self.subTest(reader=reader):
+                ref,ph,_,_,_=self.v1_fixture(original_identity=('retained-intake',reader))
+                with self.assertRaisesRegex(m.Refused,'original_unit_identity'):
+                    self.prepare_v1(ref,ph)
 
     def test_runtime_selection_raw_copy_uses_exact_closed_destination_ref(self):
         ref,ph,op,_,proposal=self.v1_fixture()
