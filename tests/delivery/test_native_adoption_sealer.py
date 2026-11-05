@@ -222,7 +222,7 @@ class SealerTests(unittest.TestCase):
                 'owner_intake_policy':dict(pref,path='/etc/fixture/policy-'+ep['head']+'.json'),
                 'native_review_template':dict(tref,path='/etc/fixture/template-'+ep['head']+'.json'),
                 'project_route':{'project_id':unit['project_id'],'project_slug':'fixture'},
-                'catalog_versions':{'inert':['preserve']}}
+                'catalog_versions':[]}
             if selection_destination=='configuration':
                 cfg['native_harness_boundaries']={'UNIT-1':dict(sref,path=runtime_root+'/selections/UNIT-1.json')}
             return put(prefix+label+'-cfg',cfg),pref,tref,cfg,policy,template,sref
