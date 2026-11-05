@@ -131,6 +131,8 @@ def projections(capture, sample, publisher, boundaries):
         recovery=dict(template_sha256=fp(template)))
     for slot, identifier in boundaries.items():
         out[slot] = selection_projection(selections[identifier])
+        out[slot]['recovery']['selected_readback'] = copy.deepcopy(
+            sample['selection_measurements'][identifier]['observation'])
     names = sorted(selections)
     epochs = state.get('native_harness_publisher_invocations', {})
     out[IDS[5]].update(schema=dict(selected_header_version=1), source=dict(config_sha256=state['config_sha256']),
@@ -138,7 +140,8 @@ def projections(capture, sample, publisher, boundaries):
         review_publication=dict(publication_selections={n: state['tasks'][n].get('native_publication', {}).get('selection') for n in names}),
         recovery=dict(whole_state_sha256=fp(state), selected_binding_sha256={n: fp(selections[n]['binding']) for n in names},
             epoch_selection_fingerprints={selections[n]['binding']['operation_id']:
-                epochs.get(selections[n]['binding']['operation_id'], {}).get('selection_sha256') for n in names}))
+                epochs.get(selections[n]['binding']['operation_id'], {}).get('selection_sha256') for n in names},
+            selected_readback={n: copy.deepcopy(sample['selection_measurements'][n]['observation']) for n in names}))
     view = publisher['public_view']
     out[IDS[6]].update(schema=dict(capabilities=view['schema']),
         source=dict(head=view['source']['head'], source_map_sha256=fp(view['source']['sha256']),
@@ -151,6 +154,16 @@ def projections(capture, sample, publisher, boundaries):
     if 'web_intake' in view:
         out[IDS[6]]['scope_permissions']['web_intake'] = view['web_intake']
     return out
+
+
+def _selection_witnesses(graph, sample, current, configuration):
+    """Remeasure through the shared grammar; a reader return is no admission."""
+    records, witnesses = sample['selected_records'], sample['selection_measurements']
+    need(set(witnesses) == set(records), 'exact_selected_measurement_scope')
+    for identifier, selected in records.items():
+        actual = settings.measure_selection_observation(
+            graph, sample['stage'], configuration, identifier, selected, current=current)
+        need(actual == witnesses[identifier], 'actual_selected_observation_drift')
 
 
 def _named_checks(graph, sample, current, capture, publisher, boundaries):
@@ -167,9 +180,13 @@ def _named_checks(graph, sample, current, capture, publisher, boundaries):
         need(current.read_only and current.config == cfg, 'actual_current_config')
         current.guard()
         need(prepare.owner_intake_policy(cfg) == policy, 'actual_owner_policy_reader')
-        need(current.postcoding_template(boundaries[IDS[3]]) == template, 'actual_generic_template_reader')
-        for identifier in sample['selected_records']:
-            current.context(identifier, review=True, observation=True)
+        # The generic template is current Root data. Its selected contract is
+        # separately gated: held original metadata cannot claim that it passed.
+        adapter.canonical_native_review_template(template, cfg)
+        identifier = boundaries[IDS[3]]
+        observation = sample['selection_measurements'][identifier]['observation']
+        if observation['purpose'] == 'current-context-validation':
+            need(current.postcoding_template(identifier) == template, 'actual_generic_template_reader')
     need(policy['owner'] == cfg['owner'] and policy['source_head'] == cfg['source_head'], 'actual_policy_source_owner')
     if 'new_work' in policy:
         _module('native_harness_linear', sample).validate_new_work_policy(policy['new_work'])
@@ -200,9 +217,13 @@ def _measured(graph, stage):
 def _selected_units(graph, sample, current, prepare, policy):
     rows = {row['identifier']: row for row in graph['header']['rows']}
     for name, selection in sample['selected_records'].items():
+        observation = sample['selection_measurements'][name]['observation']
+        recovery = observation['purpose'] == 'metadata-recovery'
         matches = [u for u in graph['current']['original_units'] if u['identifier'] == name]
         need(len(matches) == 1, 'selected_original_identity_scope')
         unit = matches[0]
+        need(observation['original_identity'] == unit['identityRef']
+             and observation['original_source'] == unit['sourceRef'], 'selected_observation_original_join')
         identity = settings.checked_record(unit['identityRef'], 'unitIdentity', graph)
         body = settings.root_record(identity['evidence'])
         need(fp(body) == identity['fingerprint'], 'original_identity_evidence')
@@ -213,7 +234,7 @@ def _selected_units(graph, sample, current, prepare, policy):
              and selection['binding']['project_id'] == unit['project_id'], 'original_header_invariants')
         if identity['category'] == 'native-unit':
             need(unit['generation'] is None, 'native_generation_absent')
-            if current is not None:
+            if current is not None and not recovery:
                 actual = current.gate_binding(SimpleNamespace(identifier=name, id=selection['binding']['issue_id']),
                                               observation=True)
                 need(type(actual) is dict and actual == body and fp(actual) == identity['fingerprint'],
@@ -224,7 +245,7 @@ def _selected_units(graph, sample, current, prepare, policy):
                 actual = current.state.get('intake', {}).get(name, {}).get('web_qualifications', {}).get(unit['generation'])
                 need(actual == body, 'actual_original_generation_record')
         original_source = settings.root_record(unit['sourceRef'])
-        if current is not None:
+        if current is not None and not recovery:
             actual_source = prepare.owner_policy_task_source(current.config, name, unit['project_id'])
             need(actual_source == original_source, 'actual_original_task_source')
         need(set(original_source) == {'repository','head','tree','branch','checkout','accepted','ref'}
@@ -262,6 +283,7 @@ def _semantic(graph, value):
     capture = _inputs(graph, stage)
     capture['state'] = settings.root_record(sample['full_state'])
     need(capture['configuration'] == settings.root_record(sample['configuration']), 'actual_config_bytes')
+    _selection_witnesses(graph, sample, current, capture['configuration'])
     boundaries = _boundaries(graph, sample)
     publisher = settings.publisher_observation(graph, value['proofs']['stage_capture'])[2]
     prepare = _named_checks(graph, sample, current, capture, publisher, boundaries)
