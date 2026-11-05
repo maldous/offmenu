@@ -835,15 +835,24 @@ def _validated_quiescent_cut(graph):
          and all(part not in ('.','..') for part in cgroup.split('/'))
          and rawkernel['cgroup_path']==str(Path('/sys/fs/cgroup')/cgroup.lstrip('/')),
          'cut_actual_cgroup_scope')
+    # _cut_manifest already joined this exact runtime/source/configuration to
+    # the original snapshot of the fixed protected controller binding. These
+    # two application data locks belong to that UID1000 runtime, independently
+    # of the Root observer and the Root repository lock. No arbitrary resource
+    # inherits the application owner merely by asserting a lock role.
+    need(canonical_v1_path(configuration['runtime_root'])==runtime.parent
+         and runtime.parent.name=='stokowski' and runtime.parent.parent.name=='.delivery',
+         'cut_application_lock_scope')
     paths=(runtime.parent/'coordinator.lock',runtime/'coordinator.lock',
            Path('/var/lib/offmenu-publisher/integration/repository-owner.lock'))
     names=('shared-root-coordinator','runtime-coordinator','publisher-repository')
     need(type(proof['locks']) is list and len(proof['locks'])==3,'cut_three_kernel_locks')
-    for lock,path,name in zip(proof['locks'],paths,names):
+    for lock,path,name,uid in zip(proof['locks'],paths,names,(1000,1000,0)):
         need(set(lock)=={'name','path','device','inode','uid'} and lock['name']==name and lock['path']==str(path)
-             and type(lock['uid']) is int and lock['uid']==0
+             and type(lock['uid']) is int and lock['uid']==uid
              and type(lock['device']) is int and lock['device']>=0
              and type(lock['inode']) is int and lock['inode']>0,'cut_fixed_kernel_locks')
+    need(len({(lock['device'],lock['inode']) for lock in proof['locks']})==3,'cut_distinct_kernel_locks')
     leases=_cut_record(proof['selected_lease_evidence'])
     need(leases=={k:rawkernel[k] for k in ('pool_path','lease_status_sha256','inflight','observed_at')}
          and type(leases['inflight']) is int

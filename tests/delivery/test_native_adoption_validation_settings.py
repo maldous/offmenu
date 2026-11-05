@@ -1113,7 +1113,7 @@ class QuiescentCutStateTests(unittest.TestCase):
         raw=settings.wire(value) if raw is None else raw;path.write_bytes(raw)
         return dict(path=str(path),sha256=settings.sha(raw))
 
-    def fixture(self,active=True,second_baseline=False,source_mutation=None):
+    def fixture(self,active=True,second_baseline=False,source_mutation=None,lock_scope_mutation=None):
         from test_native_harness_runtime import REAL_CHECK_OUTPUT
         repo=self.root/'repo';repo.mkdir()
         def git(*args):return REAL_CHECK_OUTPUT(['git','-C',str(repo),*args],text=True).strip()
@@ -1144,6 +1144,7 @@ class QuiescentCutStateTests(unittest.TestCase):
         capacity=runtime/'capacity-policy.json';capacity.write_bytes(settings.wire({'symphony':{'pool_path':str(runtime/'pool')}}))
         cfg=dict(owner='existing-owner',runtime_root=str(runtime.parent),source_head=baseline['head'],source_sha256=source_pins,
             policy_sha256=settings.sha(capacity.read_bytes()))
+        if lock_scope_mutation=='runtime-parent':cfg['runtime_root']=str(runtime.parent/'unrelated')
         before_cfg=self.save('before-config.json',cfg)
         next_cfg=copy.deepcopy(cfg);next_cfg.update(source_head=target['head'],
             owner_intake_policy=self.save('policy.json',{'source':'target'}),
@@ -1224,6 +1225,8 @@ class QuiescentCutStateTests(unittest.TestCase):
             before[key]=observed
         original_binding=self.save('before-binding.json',dict(schema='protected-current-owner-v1',runtime=str(runtime),
             source_root=str(repo),config_sha256=before_cfg['sha256'],catalog_sha256='c'*64,python_sha256='d'*64))
+        if lock_scope_mutation=='binding':
+            original_binding=self.save('before-binding.json',dict(settings.load(original_binding),runtime=str(runtime/'unrelated')))
         current['provenance']['current_observations'].append(original_binding)
         proposal=dict(selected_header=header_ref,target_state=t0,configuration=target_cfg,
             policy=next_cfg['owner_intake_policy'],review_template=next_cfg['native_review_template'],
@@ -1281,7 +1284,7 @@ class QuiescentCutStateTests(unittest.TestCase):
         q=self.save('Q.json',Q)
         TQ=copy.deepcopy(settings.load(q));TQ['config_sha256']=T0['config_sha256']
         tq=self.save('TQ.json',TQ,raw=(json.dumps(TQ,indent=2,ensure_ascii=True,allow_nan=False)+'\n').encode())
-        locks=[dict(name=n,path=str(p),uid=0,device=1,inode=i+1) for i,(n,p) in enumerate(zip(
+        locks=[dict(name=n,path=str(p),uid=(1000 if i<2 else 0),device=1,inode=i+1) for i,(n,p) in enumerate(zip(
             ('shared-root-coordinator','runtime-coordinator','publisher-repository'),
             (runtime.parent/'coordinator.lock',runtime/'coordinator.lock',Path('/var/lib/offmenu-publisher/integration/repository-owner.lock'))))]
         kernel=dict(actor_uid=0,observed_at=self.stamp,locks=locks,inflight=0,children_gone=True,
@@ -1302,6 +1305,55 @@ class QuiescentCutStateTests(unittest.TestCase):
     def refresh(self):
         self.proof['evidence']=self.save('cut.json',self.cut)
         self.graph['phase']['proofs']['kernel_before']=self.save('kernel-proof.json',self.proof)
+
+    def test_application_lock_roles_join_the_actual_kernel_cut_with_root_repository_and_actor(self):
+        graph,_,_,Q,TQ=self.fixture()
+        self.assertEqual([row['uid'] for row in self.kernel['locks']],[1000,1000,0])
+        self.assertEqual(self.kernel['actor_uid'],0)
+        self.assertEqual(settings.resolve_runtime_state(graph,'baseline')['value'],Q)
+        self.assertEqual(settings.resolve_runtime_state(graph,'installed')['value'],TQ)
+        self.assertNotIn(self.attempt_path,self.opened)
+
+    def test_application_lock_role_order_path_owner_and_metadata_are_closed(self):
+        graph,_,_,_,_=self.fixture();original=copy.deepcopy(self.kernel);proof=copy.deepcopy(self.proof)
+        for case in ('role','order','shared-path','runtime-path','repository-path','shared-root-owner',
+                     'runtime-root-owner','repository-user-owner','foreign-owner','bool-owner',
+                     'actor','gid-field','mode-field','inode','device','aliased-metadata'):
+            kernel=copy.deepcopy(original);self.proof=copy.deepcopy(proof)
+            locks=kernel['locks']
+            if case=='role':locks[0]['name']='arbitrary-resource'
+            elif case=='order':locks[0],locks[1]=locks[1],locks[0]
+            elif case=='shared-path':locks[0]['path']=str(self.root/'coordinator.lock')
+            elif case=='runtime-path':locks[1]['path']=locks[0]['path']
+            elif case=='repository-path':locks[2]['path']=str(self.root/'repository-owner.lock')
+            elif case=='shared-root-owner':locks[0]['uid']=0
+            elif case=='runtime-root-owner':locks[1]['uid']=0
+            elif case=='repository-user-owner':locks[2]['uid']=1000
+            elif case=='foreign-owner':locks[0]['uid']=1001
+            elif case=='bool-owner':locks[2]['uid']=False
+            elif case=='actor':kernel['actor_uid']=1000
+            elif case=='gid-field':locks[0]['gid']=1001
+            elif case=='mode-field':locks[0]['mode']=0o666
+            elif case=='inode':locks[0]['inode']=0
+            elif case=='device':locks[0]['device']=False
+            else:locks[1]['device']=locks[0]['device'];locks[1]['inode']=locks[0]['inode']
+            self.proof['locks']=locks;self.proof['actor_uid']=kernel['actor_uid']
+            self.cut['kernel_observation']=self.save('bad-role-kernel-'+case+'.json',kernel);self.refresh()
+            with self.subTest(case=case),self.assertRaises(ValueError):
+                settings.resolve_runtime_state(graph,'installed')
+        self.assertNotIn(self.attempt_path,self.opened)
+
+    def test_application_lock_ownership_requires_the_protected_binding_and_runtime_parent(self):
+        for case,reason in (('binding','cut_original_controller_binding'),
+                            ('runtime-parent','cut_application_lock_scope')):
+            with self.subTest(case=case):
+                # Each variant has an independently rebuilt, internally joined
+                # graph; refusal cannot be satisfied by a stale record hash.
+                nested=type(self)('runTest');nested.setUp()
+                try:
+                    graph,*_=nested.fixture(lock_scope_mutation=case)
+                    with self.assertRaisesRegex(ValueError,reason):settings.resolve_runtime_state(graph,'installed')
+                finally:nested.doCleanups()
 
     def test_active_and_inactive_exact_complete_states_never_open_private_attempt(self):
         graph,F,T0,Q,TQ=self.fixture()
