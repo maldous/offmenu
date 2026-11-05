@@ -14,6 +14,15 @@ from unittest.mock import patch, mock_open
 import native_harness_upgrade as upgrade
 import protected_owner_install as protected
 import test_native_harness_adoption as preflight_tests
+# Explicit test-only current owner126 source selection; no production loader.
+if os.environ.get('OFFMENU_CONTRACT_IMPACT_SOURCE'):
+    import importlib.util
+    import sys
+    spec=importlib.util.spec_from_file_location('contract_impact',os.environ['OFFMENU_CONTRACT_IMPACT_SOURCE'])
+    selected_impact=importlib.util.module_from_spec(spec)
+    sys.modules['contract_impact']=selected_impact
+    spec.loader.exec_module(selected_impact)
+
 from contract_impact import AXES, assess_contract_impact, require_contract_alignment
 from native_harness_contract import fingerprint
 
@@ -1646,6 +1655,69 @@ class ContractAlignmentUpgradeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'evidence_pin'):
                 self.execute()
         self.assertEqual(self.host.moves, 0)
+
+
+class HistoricalAlignmentObservationTests(unittest.TestCase):
+    """Original V1 receipt reader only; never a new execution input or adapter."""
+    setUp = UpgradeTests.setUp
+    refresh_custody = UpgradeTests.refresh_custody
+    repin_custody = UpgradeTests.repin_custody
+    refresh_publisher_custody = UpgradeTests.refresh_publisher_custody
+    repin_alignment = UpgradeTests.repin_alignment
+
+    def historical_guard(self):
+        return upgrade.contract_alignment_guard(self.alignment,
+            self.admission.contract_alignment_sha256,json.loads(self.plan),self.host)
+
+    def test_original_selected_pointer_reader_preserves_unrelated_updates(self):
+        data=dict(selected=dict(value=1),unrelated_heartbeat=1)
+        self.contract_metadata.write_bytes(protected.encoded(data))
+        ref=self.alignment.request['records'][0]['reference']
+        ref.update(sha256=fingerprint(data['selected']),pointer=['selected'],
+                   snapshot_sha256=protected.sha(self.contract_metadata.read_bytes()))
+        self.alignment=upgrade.ContractAlignment(self.alignment.request,alignment_receipt(self.alignment.request))
+        self.repin_alignment()
+        self.contract_metadata.write_bytes(protected.encoded(dict(selected=dict(value=1),unrelated_heartbeat=999)))
+        self.historical_guard()
+        self.contract_metadata.write_bytes(protected.encoded(dict(selected=dict(value=2))))
+        with self.assertRaisesRegex(ValueError,'contract_record_drift'): self.historical_guard()
+        self.assertEqual(self.host.moves,0)
+
+    def test_original_raw_record_drift_and_admission_remain_held(self):
+        self.historical_guard()
+        self.contract_metadata.write_bytes(b'changed current metadata')
+        with self.assertRaisesRegex(ValueError,'evidence_pin'): self.historical_guard()
+        self.admission=replace(self.admission,contract_alignment_sha256='0'*64)
+        with self.assertRaisesRegex(ValueError,'contract_alignment_admission'): self.historical_guard()
+        self.assertEqual(self.host.moves,0)
+
+    def test_original_receipt_observation_rechecks_without_effects(self):
+        from dataclasses import asdict
+        binding=self.historical_guard()
+        intent=dict(kind='native-upgrade-intent-v1',upgrade=self.manifest,
+            contract_alignment_sha256=self.admission.contract_alignment_sha256,
+            contract_alignment=binding,contract_alignment_material=asdict(self.alignment))
+        paths=[upgrade.STATE+'/native-upgrade-'+self.operation+'.intent.json',
+               upgrade.STATE+'/native-upgrade-from-'+upgrade.upgrade_digest(self.manifest['old'])+'.intent.json']
+        for name in paths:
+            path=self.root/name[1:];path.write_bytes(protected.encoded(intent));path.chmod(0o600)
+        observed=upgrade.observe(self.manifest,host=self.host)
+        self.assertTrue(observed['contract_alignment_verified'])
+        self.contract_metadata.write_bytes(b'changed later metadata')
+        observed=upgrade.observe(self.manifest,host=self.host)
+        self.assertFalse(observed['contract_alignment_verified'])
+        self.assertEqual(self.host.moves,0)
+
+    def test_older_receipt_without_alignment_stays_original(self):
+        intent=dict(kind='native-upgrade-intent-v1',upgrade=self.manifest)
+        paths=[upgrade.STATE+'/native-upgrade-'+self.operation+'.intent.json',
+               upgrade.STATE+'/native-upgrade-from-'+upgrade.upgrade_digest(self.manifest['old'])+'.intent.json']
+        for name in paths:
+            path=self.root/name[1:];path.write_bytes(protected.encoded(intent));path.chmod(0o600)
+        observed=upgrade.observe(self.manifest,host=self.host)
+        self.assertIsNone(observed['contract_alignment_verified'])
+        self.assertEqual(self.host.moves,0)
+
 
 
 class ProcessBindingTests(unittest.TestCase):
