@@ -35,31 +35,43 @@
       "$ref": "#/$defs/activation"
     },
     {
-      "$ref": "#/$defs/policy"
+      "$ref": "#/$defs/staticManifest"
     },
     {
-      "$ref": "#/$defs/reviewTemplate"
+      "$ref": "#/$defs/gitEvidence"
     },
     {
-      "$ref": "#/$defs/grant"
+      "$ref": "#/$defs/importClosure"
     },
     {
-      "$ref": "#/$defs/roleProfile"
+      "$ref": "#/$defs/gitIndex"
     },
     {
-      "$ref": "#/$defs/newWork"
+      "$ref": "#/$defs/copyReadset"
     },
     {
-      "$ref": "#/$defs/deliveryTail"
+      "$ref": "#/$defs/publisherObservation"
     },
     {
-      "$ref": "#/$defs/configuration"
+      "$ref": "#/$defs/pythonProof"
     },
     {
-      "$ref": "#/$defs/state"
+      "$ref": "#/$defs/runtimeProof"
     },
     {
-      "$ref": "#/$defs/selection"
+      "$ref": "#/$defs/currentWorkReadback"
+    },
+    {
+      "$ref": "#/$defs/originalIntakeProof"
+    },
+    {
+      "$ref": "#/$defs/sevenConsumerProof"
+    },
+    {
+      "$ref": "#/$defs/kernelProof"
+    },
+    {
+      "$ref": "#/$defs/runtimeFacts"
     }
   ],
   "$defs": {
@@ -429,7 +441,8 @@
         "original_units",
         "semantic_consumers",
         "authority",
-        "provenance"
+        "provenance",
+        "proof_freshness"
       ],
       "properties": {
         "version": {
@@ -487,7 +500,8 @@
             "requirements",
             "current_observations",
             "construction",
-            "retained_fact_fingerprint"
+            "retained_fact_fingerprint",
+            "intent_nonce"
           ],
           "properties": {
             "requirements": {
@@ -511,6 +525,31 @@
             },
             "retained_fact_fingerprint": {
               "$ref": "#/$defs/sha256"
+            },
+            "intent_nonce": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        "proof_freshness": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "max_age_seconds",
+            "max_future_skew_seconds",
+            "authority"
+          ],
+          "properties": {
+            "max_age_seconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_future_skew_seconds": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "authority": {
+              "$ref": "#/$defs/reference"
             }
           }
         }
@@ -536,7 +575,9 @@
         "typed_changes",
         "retained_grants_fingerprint",
         "retained_unknowns_fingerprint",
-        "retained_roles_profiles_fingerprint"
+        "retained_roles_profiles_fingerprint",
+        "target_state",
+        "target_selection"
       ],
       "properties": {
         "version": {
@@ -615,6 +656,12 @@
         },
         "retained_roles_profiles_fingerprint": {
           "$ref": "#/$defs/sha256"
+        },
+        "target_state": {
+          "$ref": "#/$defs/reference"
+        },
+        "target_selection": {
+          "$ref": "#/$defs/reference"
         }
       }
     },
@@ -645,7 +692,9 @@
         "static_manifest",
         "git_evidence",
         "import_closure",
-        "fixed_siblings"
+        "fixed_siblings",
+        "git_index",
+        "locations"
       ],
       "properties": {
         "version": {
@@ -658,12 +707,7 @@
           "$ref": "#/$defs/epoch"
         },
         "files": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/sourceFile"
-          },
-          "minItems": 1,
-          "uniqueItems": true
+          "$ref": "#/$defs/sourcePins"
         },
         "static_manifest": {
           "$ref": "#/$defs/reference"
@@ -681,7 +725,8 @@
             "publisher_observer",
             "assets",
             "consumer_validator",
-            "validation_settings"
+            "validation_settings",
+            "operator"
           ],
           "properties": {
             "publisher_observer": {
@@ -695,6 +740,52 @@
             },
             "validation_settings": {
               "const": "native_adoption_validation_settings.py"
+            },
+            "operator": {
+              "const": "native_adoption_operator.py"
+            }
+          }
+        },
+        "git_index": {
+          "$ref": "#/$defs/reference"
+        },
+        "locations": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "prepared_source_root",
+            "installed_source_root",
+            "prepared_runtime_root",
+            "installed_runtime_root",
+            "artifact_root",
+            "publisher_sibling_directory",
+            "consumer_sibling_directory",
+            "root_directory"
+          ],
+          "properties": {
+            "prepared_source_root": {
+              "$ref": "#/$defs/absolutePath"
+            },
+            "installed_source_root": {
+              "$ref": "#/$defs/absolutePath"
+            },
+            "prepared_runtime_root": {
+              "$ref": "#/$defs/absolutePath"
+            },
+            "installed_runtime_root": {
+              "$ref": "#/$defs/absolutePath"
+            },
+            "artifact_root": {
+              "$ref": "#/$defs/absolutePath"
+            },
+            "publisher_sibling_directory": {
+              "$ref": "#/$defs/absolutePath"
+            },
+            "consumer_sibling_directory": {
+              "$ref": "#/$defs/absolutePath"
+            },
+            "root_directory": {
+              "$ref": "#/$defs/absolutePath"
             }
           }
         }
@@ -800,7 +891,10 @@
         "unchanged_projection_fingerprint",
         "header_only",
         "no_history_or_effect_changes",
-        "review"
+        "review",
+        "target_state",
+        "target_selection",
+        "allowed_header_changes"
       ],
       "properties": {
         "version": {
@@ -863,6 +957,49 @@
         },
         "review": {
           "$ref": "#/$defs/reference"
+        },
+        "target_state": {
+          "$ref": "#/$defs/reference"
+        },
+        "target_selection": {
+          "$ref": "#/$defs/reference"
+        },
+        "allowed_header_changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "pointer",
+              "before_fingerprint",
+              "after_fingerprint"
+            ],
+            "properties": {
+              "pointer": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "oneOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  ]
+                }
+              },
+              "before_fingerprint": {
+                "$ref": "#/$defs/sha256"
+              },
+              "after_fingerprint": {
+                "$ref": "#/$defs/sha256"
+              }
+            }
+          },
+          "uniqueItems": true
         }
       }
     },
@@ -917,6 +1054,9 @@
           "$ref": "#/$defs/reference"
         },
         "pre_effect_alignment": {
+          "$ref": "#/$defs/reference"
+        },
+        "copy_readset": {
           "$ref": "#/$defs/reference"
         }
       }
@@ -1125,6 +1265,27 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "phase": {
+                "const": "seal"
+              }
+            },
+            "required": [
+              "phase"
+            ]
+          },
+          "then": {
+            "properties": {
+              "proofs": {
+                "required": [
+                  "copy_readset"
+                ]
+              }
+            }
+          }
         }
       ]
     },
@@ -1187,247 +1348,6 @@
         },
         "status": {
           "const": "activated-observed"
-        }
-      }
-    },
-    "grant": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "version",
-        "kind",
-        "id",
-        "project_id",
-        "role",
-        "profile",
-        "authority",
-        "permissions",
-        "source_constraints",
-        "retained_fields"
-      ],
-      "properties": {
-        "version": {
-          "const": 1
-        },
-        "kind": {
-          "const": "native-adoption-grant-v1"
-        },
-        "id": {
-          "$ref": "#/$defs/identifier"
-        },
-        "project_id": {
-          "$ref": "#/$defs/uuid"
-        },
-        "role": {
-          "$ref": "#/$defs/identifier"
-        },
-        "profile": {
-          "$ref": "#/$defs/identifier"
-        },
-        "authority": {
-          "$ref": "#/$defs/reference"
-        },
-        "permissions": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/identifier"
-          },
-          "minItems": 1,
-          "uniqueItems": true
-        },
-        "source_constraints": {
-          "$ref": "#/$defs/reference"
-        },
-        "retained_fields": {
-          "type": "object"
-        }
-      }
-    },
-    "roleProfile": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "version",
-        "kind",
-        "role",
-        "project_id",
-        "profile",
-        "validation",
-        "authority",
-        "retained_fields"
-      ],
-      "properties": {
-        "version": {
-          "const": 1
-        },
-        "kind": {
-          "const": "native-adoption-role-profile-v1"
-        },
-        "role": {
-          "$ref": "#/$defs/identifier"
-        },
-        "project_id": {
-          "$ref": "#/$defs/uuid"
-        },
-        "profile": {
-          "$ref": "#/$defs/identifier"
-        },
-        "validation": {
-          "$ref": "#/$defs/reference"
-        },
-        "authority": {
-          "$ref": "#/$defs/reference"
-        },
-        "retained_fields": {
-          "type": "object"
-        }
-      }
-    },
-    "newWork": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "version",
-        "kind",
-        "grants",
-        "authority"
-      ],
-      "properties": {
-        "version": {
-          "const": 1
-        },
-        "kind": {
-          "const": "native-adoption-new-work-v1"
-        },
-        "grants": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/grant"
-          },
-          "minItems": 0,
-          "uniqueItems": true
-        },
-        "authority": {
-          "$ref": "#/$defs/reference"
-        }
-      }
-    },
-    "policy": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "version",
-        "kind",
-        "owner",
-        "project_scope",
-        "source",
-        "new_work",
-        "roles_profiles",
-        "review_template",
-        "authority",
-        "retained_fields",
-        "delivery_tail"
-      ],
-      "properties": {
-        "version": {
-          "const": 1
-        },
-        "kind": {
-          "const": "native-adoption-policy-v1"
-        },
-        "owner": {
-          "$ref": "#/$defs/identifier"
-        },
-        "project_scope": {
-          "$ref": "#/$defs/projectScope"
-        },
-        "source": {
-          "$ref": "#/$defs/epoch"
-        },
-        "new_work": {
-          "$ref": "#/$defs/newWork"
-        },
-        "roles_profiles": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/roleProfile"
-          },
-          "minItems": 0,
-          "uniqueItems": true
-        },
-        "review_template": {
-          "$ref": "#/$defs/reference"
-        },
-        "authority": {
-          "$ref": "#/$defs/reference"
-        },
-        "retained_fields": {
-          "type": "object"
-        },
-        "delivery_tail": {
-          "$ref": "#/$defs/deliveryTail"
-        }
-      }
-    },
-    "reviewTemplate": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "version",
-        "kind",
-        "owner",
-        "project_scope",
-        "source",
-        "source_package",
-        "required_checks",
-        "original_units",
-        "authority",
-        "retained_fields",
-        "policy_grants_fingerprint"
-      ],
-      "properties": {
-        "version": {
-          "const": 1
-        },
-        "kind": {
-          "const": "native-adoption-review-template-v1"
-        },
-        "owner": {
-          "$ref": "#/$defs/identifier"
-        },
-        "project_scope": {
-          "$ref": "#/$defs/projectScope"
-        },
-        "source": {
-          "$ref": "#/$defs/epoch"
-        },
-        "source_package": {
-          "$ref": "#/$defs/reference"
-        },
-        "required_checks": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/identifier"
-          },
-          "minItems": 1,
-          "uniqueItems": true
-        },
-        "original_units": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/originalUnit"
-          },
-          "minItems": 1,
-          "uniqueItems": true
-        },
-        "authority": {
-          "$ref": "#/$defs/reference"
-        },
-        "retained_fields": {
-          "type": "object"
-        },
-        "policy_grants_fingerprint": {
-          "$ref": "#/$defs/sha256"
         }
       }
     },
@@ -1558,236 +1478,1785 @@
         }
       ]
     },
-    "deliveryTail": {
+    "sourcePins": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/relativePath"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/sha256"
+      }
+    },
+    "runtimeConfiguration": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "version",
-        "kind",
-        "source",
-        "review_template_sha256",
-        "retained_fields"
+        "owner",
+        "runtime_root",
+        "catalog",
+        "source_head",
+        "source_sha256",
+        "workflow_sha256",
+        "policy_sha256",
+        "installation_sha256"
       ],
       "properties": {
         "version": {
           "const": 1
         },
-        "kind": {
-          "const": "native-adoption-delivery-tail-v1"
+        "owner": {
+          "$ref": "#/$defs/identifier"
         },
-        "source": {
-          "$ref": "#/$defs/epoch"
+        "runtime_root": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "catalog": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "source_head": {
+          "$ref": "#/$defs/gitHead"
+        },
+        "source_sha256": {
+          "$ref": "#/$defs/sourcePins"
+        },
+        "workflow_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "policy_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "installation_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "qualified_successor": {
+          "type": "object"
+        },
+        "project_route": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "project_id",
+            "project_slug"
+          ],
+          "properties": {
+            "project_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "project_slug": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        },
+        "project_routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "project_id",
+              "project_slug",
+              "normal_intake"
+            ],
+            "properties": {
+              "project_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "project_slug": {
+                "$ref": "#/$defs/identifier"
+              },
+              "normal_intake": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/reference"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "normal_intake": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/reference"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "completed_native_validations": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/reference"
+          }
+        },
+        "completed_executor_revisions": {
+          "type": "object"
+        },
+        "native_review_policies": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/reference"
+          }
+        },
+        "native_review_template": {
+          "$ref": "#/$defs/reference"
+        },
+        "native_review_runtime_rework": {
+          "type": "object"
+        },
+        "catalog_versions": {
+          "type": "object"
+        },
+        "native_harness_boundaries": {
+          "type": "object"
+        },
+        "owner_intake_policy": {
+          "$ref": "#/$defs/reference"
+        }
+      },
+      "description": "Actual CurrentConfig V1 field semantics. No adoption kind/new generic configuration; optional fields remain subject to actual installed V1 consumer validation, never opaque authority retention."
+    },
+    "runtimeGrant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "parent_role",
+        "project_id",
+        "team_id",
+        "producer",
+        "scope",
+        "rights",
+        "acceptance"
+      ],
+      "properties": {
+        "parent_role": {
+          "const": "native-coding-v1"
+        },
+        "project_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "team_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "producer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "source_path",
+            "source_sha256"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "agent",
+                "code-test",
+                "windmill",
+                "service"
+              ]
+            },
+            "source_path": {
+              "$ref": "#/$defs/relativePath"
+            },
+            "source_sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        "scope": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relativePath"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "rights": {
+          "const": "source-only-synthetic"
+        },
+        "acceptance": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "web_role": {
+          "$ref": "#/$defs/identifier"
+        },
+        "initial_state": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "id",
+            "name",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "name": {
+              "const": "Todo"
+            },
+            "type": {
+              "const": "unstarted"
+            }
+          }
+        }
+      },
+      "dependentRequired": {
+        "web_role": [
+          "initial_state"
+        ],
+        "initial_state": [
+          "web_role"
+        ]
+      }
+    },
+    "runtimeNewWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "grants"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "grants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/runtimeGrant"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      },
+      "description": "Sole canonical role-based V1 semantics from current authorized requirements/facts. Not historical parent_id V1 or V2 dual-reader, and never a 2-to-1 tag conversion. Ordered grants/producers/scopes/rights/acceptance/web-role meaning retained by exact authoritative checks."
+    },
+    "runtimeDeliveryTail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "owner",
+        "controller_runtime",
+        "source_head",
+        "review_template_sha256",
+        "python_sha256",
+        "project_ids",
+        "profiles"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "controller_runtime": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "source_head": {
+          "$ref": "#/$defs/gitHead"
         },
         "review_template_sha256": {
           "$ref": "#/$defs/sha256"
         },
-        "retained_fields": {
-          "type": "object"
+        "python_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "project_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "profiles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "allowed_paths"
+            ],
+            "properties": {
+              "allowed_paths": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/relativePath"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            }
+          }
         }
       }
     },
-    "configuration": {
+    "runtimePolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "owner",
+        "source_head",
+        "source_branch",
+        "coordinator_runtime",
+        "expires_at",
+        "resource_ceiling",
+        "provider_requirements",
+        "installation",
+        "contracts"
+      ],
+      "properties": {
+        "schema": {
+          "const": "offmenu-owner-policy-intake/1"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "source_head": {
+          "$ref": "#/$defs/gitHead"
+        },
+        "source_branch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "coordinator_runtime": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "expires_at": {
+          "type": "number"
+        },
+        "resource_ceiling": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "cpu_millis",
+            "memory_bytes",
+            "io_slots",
+            "output_bytes"
+          ],
+          "properties": {
+            "cpu_millis": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "memory_bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "io_slots": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "output_bytes": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "provider_requirements": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requested_model",
+            "requested_effort",
+            "route",
+            "session_ceiling",
+            "max_age_seconds",
+            "checked_at_max_future_skew_seconds"
+          ],
+          "properties": {
+            "requested_model": {
+              "type": "string",
+              "minLength": 1
+            },
+            "requested_effort": {
+              "const": "medium"
+            },
+            "route": {
+              "const": "codex-chatgpt"
+            },
+            "session_ceiling": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_age_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 300
+            },
+            "checked_at_max_future_skew_seconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 5
+            }
+          }
+        },
+        "installation": {
+          "$ref": "#/$defs/reference"
+        },
+        "contracts": {
+          "type": "object"
+        },
+        "workclass": {
+          "type": "object"
+        },
+        "project_source": {
+          "type": "object"
+        },
+        "legacy_metadata": {
+          "type": "object"
+        },
+        "task_source_roles": {
+          "type": "object"
+        },
+        "javascript_validation": {
+          "type": "object"
+        },
+        "web_intake": {
+          "type": "object"
+        },
+        "project_contexts": {
+          "type": "object"
+        },
+        "new_work": {
+          "$ref": "#/$defs/runtimeNewWork"
+        },
+        "delivery_tail": {
+          "$ref": "#/$defs/runtimeDeliveryTail"
+        }
+      },
+      "description": "Actual offmenu-owner-policy-intake/1 authority fields retained. Existing typed resource/provider/installation/contracts/workclass/source/roles/profile constraints remain mandatory in their named runtime readers; unknown permission fields fail closed, not moved into retained_fields."
+    },
+    "runtimeReviewTemplate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "owner",
+        "reviewer_owner",
+        "project_id",
+        "source_head",
+        "source_sha256",
+        "installation_sha256",
+        "source_root",
+        "validation_receipt_name",
+        "provider",
+        "model",
+        "effort",
+        "resources",
+        "acceptance",
+        "timeout_seconds",
+        "require_stopped_child",
+        "role",
+        "producer"
+      ],
+      "properties": {
+        "schema": {
+          "const": "native-review-template-v1"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "reviewer_owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_id": {
+          "const": "derived"
+        },
+        "source_head": {
+          "$ref": "#/$defs/gitHead"
+        },
+        "source_sha256": {
+          "$ref": "#/$defs/sourcePins"
+        },
+        "installation_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "source_root": {
+          "const": "derived"
+        },
+        "validation_receipt_name": {
+          "const": "validation-receipt.json"
+        },
+        "provider": {
+          "const": "codex-chatgpt"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effort": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resources": {
+          "const": "derived"
+        },
+        "acceptance": {
+          "const": "derived"
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 600
+        },
+        "require_stopped_child": {
+          "const": true
+        },
+        "role": {
+          "const": "native-review-read-only"
+        },
+        "producer": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "git_author",
+            "source_repository"
+          ],
+          "properties": {
+            "git_author": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "email"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "email": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "source_repository": {
+              "$ref": "#/$defs/absolutePath"
+            }
+          }
+        }
+      },
+      "description": "Direct canonical V1 review semantics, preserving actual reviewer/derived values/provider/resource/producer/installation fields. Both Python and applicable JS readers must explicitly implement V1. It does not contain a policy-file reference, avoiding the existing policy-to-template hash cycle."
+    },
+    "runtimeState": {
+      "type": "object",
+      "required": [
+        "tasks"
+      ],
+      "properties": {
+        "tasks": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object"
+          }
+        }
+      },
+      "additionalProperties": true,
+      "description": "COMPLETE original CurrentWork state payload, all history/epochs/attempts/intake/unknown fields retained. Not an adoption observation envelope and not relabeled. Actual CurrentWork+whole-state invariant validation remains mandatory; schema never authorizes rewriting non-header data."
+    },
+    "runtimeSelections": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "binding",
+          "context",
+          "packet"
+        ],
+        "properties": {
+          "binding": {
+            "type": "object"
+          },
+          "context": {
+            "type": "object"
+          },
+          "packet": {
+            "type": "object"
+          }
+        },
+        "additionalProperties": true
+      },
+      "description": "Complete actual selected records keyed by current identifier. Existing binding/context/packet fields and unknowns preserved, not reduced to new fingerprints-only runtime data."
+    },
+    "staticManifest": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "version",
         "kind",
-        "owner",
-        "project_scope",
         "source",
-        "source_package",
-        "policy",
-        "review_template",
-        "runtime",
-        "authority",
-        "retained_fields"
+        "files"
       ],
       "properties": {
         "version": {
           "const": 1
         },
         "kind": {
-          "const": "native-adoption-configuration-v1"
-        },
-        "owner": {
-          "$ref": "#/$defs/identifier"
-        },
-        "project_scope": {
-          "$ref": "#/$defs/projectScope"
+          "const": "native-adoption-static-manifest-v1"
         },
         "source": {
           "$ref": "#/$defs/epoch"
         },
-        "source_package": {
-          "$ref": "#/$defs/reference"
-        },
-        "policy": {
-          "$ref": "#/$defs/reference"
-        },
-        "review_template": {
-          "$ref": "#/$defs/reference"
-        },
-        "runtime": {
-          "$ref": "#/$defs/reference"
-        },
-        "authority": {
-          "$ref": "#/$defs/reference"
-        },
-        "retained_fields": {
-          "type": "object"
+        "files": {
+          "$ref": "#/$defs/sourcePins"
         }
       }
     },
-    "state": {
+    "gitEvidence": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "version",
         "kind",
-        "owner",
-        "project_scope",
-        "configuration",
-        "selected_units",
-        "whole_state_fingerprint",
-        "original_observation",
-        "authority"
+        "source",
+        "repository",
+        "source_root"
       ],
       "properties": {
         "version": {
           "const": 1
         },
         "kind": {
-          "const": "native-adoption-state-v1"
-        },
-        "owner": {
-          "$ref": "#/$defs/identifier"
-        },
-        "project_scope": {
-          "$ref": "#/$defs/projectScope"
-        },
-        "configuration": {
-          "$ref": "#/$defs/reference"
-        },
-        "selected_units": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/originalUnit"
-          },
-          "minItems": 1,
-          "uniqueItems": true
-        },
-        "whole_state_fingerprint": {
-          "$ref": "#/$defs/sha256"
-        },
-        "original_observation": {
-          "$ref": "#/$defs/reference"
-        },
-        "authority": {
-          "$ref": "#/$defs/reference"
-        }
-      }
-    },
-    "selectionRow": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "identifier",
-        "fingerprint",
-        "identity",
-        "source",
-        "generation"
-      ],
-      "properties": {
-        "identifier": {
-          "$ref": "#/$defs/identifier"
-        },
-        "fingerprint": {
-          "$ref": "#/$defs/sha256"
-        },
-        "identity": {
-          "$ref": "#/$defs/sha256"
+          "const": "native-adoption-git-evidence-v1"
         },
         "source": {
-          "$ref": "#/$defs/sha256"
+          "$ref": "#/$defs/epoch"
         },
-        "generation": {
-          "$ref": "#/$defs/sha256"
+        "repository": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "source_root": {
+          "$ref": "#/$defs/absolutePath"
         }
       }
     },
-    "selection": {
+    "importClosure": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "version",
         "kind",
-        "owner",
-        "project_scope",
-        "configuration",
-        "state",
-        "selected_identifiers",
-        "rows",
-        "authority"
+        "source",
+        "files"
       ],
       "properties": {
         "version": {
           "const": 1
         },
         "kind": {
-          "const": "native-adoption-selection-v1"
+          "const": "native-adoption-import-closure-v1"
         },
-        "owner": {
-          "$ref": "#/$defs/identifier"
+        "source": {
+          "$ref": "#/$defs/epoch"
         },
-        "project_scope": {
-          "$ref": "#/$defs/projectScope"
+        "files": {
+          "$ref": "#/$defs/sourcePins"
+        }
+      }
+    },
+    "gitIndex": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "source",
+        "repository",
+        "files"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
         },
-        "configuration": {
-          "$ref": "#/$defs/reference"
+        "kind": {
+          "const": "native-adoption-git-index-v1"
         },
-        "state": {
-          "$ref": "#/$defs/reference"
+        "source": {
+          "$ref": "#/$defs/epoch"
         },
-        "selected_identifiers": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/identifier"
+        "repository": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "files": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/relativePath"
           },
-          "minItems": 1,
-          "uniqueItems": true
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "git_oid",
+              "sha256",
+              "mode"
+            ],
+            "properties": {
+              "git_oid": {
+                "$ref": "#/$defs/gitHead"
+              },
+              "sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "mode": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    "copyReadset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "source_namespace",
+        "target_namespace",
+        "authority",
+        "static_manifest",
+        "git_index",
+        "import_closure",
+        "rows",
+        "limits"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-copy-readset-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "source_namespace": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "target_namespace": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "authority": {
+          "$ref": "#/$defs/reference"
+        },
+        "static_manifest": {
+          "$ref": "#/$defs/reference"
+        },
+        "git_index": {
+          "$ref": "#/$defs/reference"
+        },
+        "import_closure": {
+          "$ref": "#/$defs/reference"
         },
         "rows": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/selectionRow"
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "source",
+              "destination_relative",
+              "destination_uid",
+              "destination_gid",
+              "destination_mode",
+              "authority"
+            ],
+            "properties": {
+              "source": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "path",
+                  "sha256",
+                  "bytes",
+                  "uid"
+                ],
+                "properties": {
+                  "path": {
+                    "$ref": "#/$defs/absolutePath"
+                  },
+                  "sha256": {
+                    "$ref": "#/$defs/sha256"
+                  },
+                  "bytes": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "uid": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "destination_relative": {
+                "$ref": "#/$defs/relativePath"
+              },
+              "destination_uid": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "destination_gid": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "destination_mode": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 511
+              },
+              "authority": {
+                "$ref": "#/$defs/reference"
+              }
+            }
           },
           "minItems": 1,
           "uniqueItems": true
         },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "max_files",
+            "max_file_bytes",
+            "max_total_bytes",
+            "authority"
+          ],
+          "properties": {
+            "max_files": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_file_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max_total_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "authority": {
+              "$ref": "#/$defs/reference"
+            }
+          }
+        }
+      }
+    },
+    "publisherObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "stage",
+        "actor",
+        "source",
+        "observed_at",
+        "controller_configuration",
+        "publisher_configuration_sha256",
+        "publisher_closure_sha256",
+        "module_pins",
+        "dependency_pins",
+        "public_view",
+        "transport",
+        "checks"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-publisher-observation-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "stage": {
+          "enum": [
+            "baseline",
+            "prepared",
+            "installed"
+          ]
+        },
+        "actor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "uid",
+            "gid"
+          ],
+          "properties": {
+            "uid": {
+              "const": 984
+            },
+            "gid": {
+              "const": 976
+            }
+          }
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "controller_configuration": {
+          "$ref": "#/$defs/reference"
+        },
+        "publisher_configuration_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "publisher_closure_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "module_pins": {
+          "$ref": "#/$defs/sourcePins"
+        },
+        "dependency_pins": {
+          "$ref": "#/$defs/sourcePins"
+        },
+        "public_view": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "schema",
+            "owner",
+            "controller_runtime",
+            "source",
+            "profiles"
+          ],
+          "properties": {
+            "schema": {
+              "const": "offmenu-native-publication-capabilities/1"
+            },
+            "owner": {
+              "$ref": "#/$defs/identifier"
+            },
+            "controller_runtime": {
+              "$ref": "#/$defs/absolutePath"
+            },
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "head",
+                "sha256"
+              ],
+              "properties": {
+                "head": {
+                  "$ref": "#/$defs/gitHead"
+                },
+                "sha256": {
+                  "$ref": "#/$defs/sourcePins"
+                }
+              }
+            },
+            "profiles": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "allowed_paths"
+                ],
+                "properties": {
+                  "allowed_paths": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/relativePath"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  }
+                }
+              }
+            },
+            "web_intake": {
+              "type": "object"
+            }
+          }
+        },
+        "transport": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "submitted_payload_sha256",
+            "evidence_sha256",
+            "root_actor_uid"
+          ],
+          "properties": {
+            "submitted_payload_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "evidence_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "root_actor_uid": {
+              "const": 0
+            }
+          }
+        },
+        "checks": {
+          "const": [
+            "actual-uid984-gid976",
+            "Host._sealed-before-private-read",
+            "fixed-closure-validated-before-private-read",
+            "fixed-private-config-hash-only",
+            "native_publication_capabilities-actual-call"
+          ]
+        }
+      }
+    },
+    "pythonProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "actor",
+        "observed_at",
+        "executable",
+        "prefix",
+        "base_prefix",
+        "version_info",
+        "isolation_flags",
+        "dependency_pins",
+        "runtime_root",
+        "evidence"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-python-proof-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "actor": {
+          "$ref": "#/$defs/actor"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "executable": {
+          "$ref": "#/$defs/reference"
+        },
+        "prefix": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "base_prefix": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "version_info": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "major",
+            "minor",
+            "micro",
+            "releaselevel",
+            "serial"
+          ],
+          "properties": {
+            "major": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minor": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "micro": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "releaselevel": {
+              "enum": [
+                "alpha",
+                "beta",
+                "candidate",
+                "final"
+              ]
+            },
+            "serial": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "isolation_flags": {
+          "const": [
+            "-I",
+            "-B"
+          ]
+        },
+        "dependency_pins": {
+          "$ref": "#/$defs/sourcePins"
+        },
+        "runtime_root": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "evidence": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "runtimeProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "stage",
+        "actor",
+        "observed_at",
+        "configuration",
+        "binding",
+        "source",
+        "source_root",
+        "runtime_root",
+        "install_root",
+        "python",
+        "git_evidence",
+        "import_closure",
+        "evidence"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-runtime-proof-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "stage": {
+          "enum": [
+            "baseline",
+            "prepared",
+            "installed"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/actor"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "configuration": {
+          "$ref": "#/$defs/reference"
+        },
+        "binding": {
+          "$ref": "#/$defs/reference"
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "source_root": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "runtime_root": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "install_root": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "python": {
+          "$ref": "#/$defs/reference"
+        },
+        "git_evidence": {
+          "$ref": "#/$defs/reference"
+        },
+        "import_closure": {
+          "$ref": "#/$defs/reference"
+        },
+        "evidence": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "currentWorkReadback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "stage",
+        "actor",
+        "observed_at",
+        "configuration",
+        "full_state",
+        "selections",
+        "source",
+        "mode",
+        "apis",
+        "evidence"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-current-work-readback-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "stage": {
+          "enum": [
+            "baseline",
+            "prepared",
+            "installed"
+          ]
+        },
+        "actor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "uid"
+          ],
+          "properties": {
+            "uid": {
+              "const": 1000
+            }
+          }
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "configuration": {
+          "$ref": "#/$defs/reference"
+        },
+        "full_state": {
+          "$ref": "#/$defs/reference"
+        },
+        "selections": {
+          "$ref": "#/$defs/reference"
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "mode": {
+          "enum": [
+            "actual-current-work",
+            "prepared-static-only"
+          ]
+        },
+        "apis": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "stokowski_adapter.CurrentWork(read_only=True)",
+              "CurrentWork.guard()",
+              "stokowski_adapter.current_config"
+            ]
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "evidence": {
+          "$ref": "#/$defs/reference"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "stage": {
+                "const": "prepared"
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "mode": {
+                "const": "prepared-static-only"
+              },
+              "apis": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "mode": {
+                "const": "actual-current-work"
+              },
+              "apis": {
+                "const": [
+                  "stokowski_adapter.CurrentWork(read_only=True)",
+                  "CurrentWork.guard()",
+                  "stokowski_adapter.current_config"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "originalIntakeProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "stage",
+        "actor",
+        "current_work",
+        "original_unit",
+        "configuration",
+        "record_fingerprint",
+        "observed_at",
+        "apis",
+        "read_only",
+        "no_replay",
+        "no_input_rewrite",
+        "evidence",
+        "original_qualification",
+        "finished_pool",
+        "original_origin",
+        "current_admission"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-original-intake-proof-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "stage": {
+          "enum": [
+            "baseline",
+            "installed"
+          ]
+        },
+        "actor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "uid"
+          ],
+          "properties": {
+            "uid": {
+              "const": 1000
+            }
+          }
+        },
+        "current_work": {
+          "$ref": "#/$defs/reference"
+        },
+        "original_unit": {
+          "$ref": "#/$defs/originalUnit"
+        },
+        "configuration": {
+          "$ref": "#/$defs/reference"
+        },
+        "record_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "apis": {
+          "const": [
+            "stokowski_prepare.owner_policy_web_origin_ref",
+            "stokowski_prepare.owner_policy_web_intake(require_admission=False)"
+          ]
+        },
+        "read_only": {
+          "const": true
+        },
+        "no_replay": {
+          "const": true
+        },
+        "no_input_rewrite": {
+          "const": true
+        },
+        "evidence": {
+          "$ref": "#/$defs/reference"
+        },
+        "original_qualification": {
+          "$ref": "#/$defs/reference"
+        },
+        "finished_pool": {
+          "$ref": "#/$defs/reference"
+        },
+        "original_origin": {
+          "$ref": "#/$defs/reference"
+        },
+        "current_admission": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "require_admission",
+            "no_new_claim"
+          ],
+          "properties": {
+            "mode": {
+              "const": "original-readback-only"
+            },
+            "require_admission": {
+              "const": false
+            },
+            "no_new_claim": {
+              "const": true
+            }
+          }
+        }
+      }
+    },
+    "sevenConsumerProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "stage",
+        "source",
+        "current_work",
+        "publisher_observation",
+        "selected_header",
+        "consumers",
+        "observed_at",
+        "evidence"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "actual-seven-consumer-validation-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "stage": {
+          "enum": [
+            "baseline",
+            "prepared",
+            "installed"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "current_work": {
+          "$ref": "#/$defs/reference"
+        },
+        "publisher_observation": {
+          "$ref": "#/$defs/reference"
+        },
+        "selected_header": {
+          "$ref": "#/$defs/reference"
+        },
+        "consumers": {
+          "$ref": "#/$defs/semanticConsumers"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "evidence": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "kernelProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "phase",
+        "actor_uid",
+        "observed_at",
+        "locks",
+        "inflight",
+        "children_gone",
+        "selected_lease_evidence",
+        "evidence"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-kernel-proof-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "phase": {
+          "enum": [
+            "before",
+            "after"
+          ]
+        },
+        "actor_uid": {
+          "const": 0
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "locks": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "path",
+              "device",
+              "inode",
+              "uid"
+            ],
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/identifier"
+              },
+              "path": {
+                "$ref": "#/$defs/absolutePath"
+              },
+              "device": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "inode": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "uid": {
+                "const": 0
+              }
+            }
+          }
+        },
+        "inflight": {
+          "const": 0
+        },
+        "children_gone": {
+          "const": true
+        },
+        "selected_lease_evidence": {
+          "$ref": "#/$defs/reference"
+        },
+        "evidence": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "runtimeFacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "payload_type",
+        "source",
+        "observed_at",
+        "observed",
+        "authorised_payload",
+        "canonical_requirements",
+        "authority",
+        "observed_semantics_fingerprint",
+        "authorised_semantics_fingerprint"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-runtime-facts-v1"
+        },
+        "payload_type": {
+          "enum": [
+            "configuration",
+            "policy",
+            "review-template",
+            "state",
+            "selection"
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "observed": {
+          "$ref": "#/$defs/reference"
+        },
+        "authorised_payload": {
+          "$ref": "#/$defs/reference"
+        },
+        "canonical_requirements": {
+          "$ref": "#/$defs/reference"
+        },
         "authority": {
           "$ref": "#/$defs/reference"
+        },
+        "observed_semantics_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "authorised_semantics_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "currentOwnerBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "runtime",
+        "config_sha256",
+        "catalog_sha256",
+        "source_root",
+        "python_sha256"
+      ],
+      "properties": {
+        "schema": {
+          "const": "protected-current-owner-v1"
+        },
+        "runtime": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "config_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "catalog_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "source_root": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "python_sha256": {
+          "$ref": "#/$defs/sha256"
         }
       }
     }
   },
   "x-semantic-rules": [
-    "All active project-owned record kinds/versions, including current policy new_work and review template, are the V1 definitions here. External library, language, standard and dependency versions remain unchanged.",
     "Construct canonical current facts/policy/template/grants directly from authoritative requirements and fresh observed facts. Opaque incompatible installed bytes and old qualification/attempt records are evidence only; no legacy active reader, conversion, blind version retag, or prepared72d9/660c parsing.",
     "Root custody, exact kernel identity, canonical no-alias/no-symlink/no-hardlink file and directory modes, protected paths and approved closure are actor checks before private reads. Worker JSON and hashes never grant authority. Fixed sibling filenames do not permit a caller-selected executable.",
     "Resolve every reference by exact raw bytes and version/kind before use. All operation/reference/source/project/owner relationships must match. The common operation contains no mandatory future stage proof; absent final target/source acceptance means no sealed operation yet, never dummy pins.",
     "The semantic consumer IDs/order are the seven existing contract labels fixed by semanticConsumers. Their historical UIF-102/UIF-117 slot labels are not instructions to hardcode selected issue IDs: actual selected identifiers, roles, headers and project bindings come from current authoritative facts. All seven axes and whole-header invariants are mandatory.",
     "Selected identifiers equal row identifier set exactly; check each before/after fingerprint against actual current and reviewed target bytes, invariant identity/source/generation, whole-state unchanged projection and no history/effect changes, not only selected rows.",
-    "Qualify before/target review-template raw byte hashes against their exact configuration/policy/source/package references and full bodies. Policy review_template pin equals actual target template. Retain ordered authorized grants/roles/profiles and inert unknown fields; unknown permission-bearing authority is refused, not treated as inert.",
-    "Retained fields preserve source-bound unknown inert data. They are never executed or interpreted as new authority; Root must identify unknown authority before constructing the canonical record. This is semantic preservation from facts, not translation of an old payload.",
+    "Qualify before/target review-template raw byte hashes against their exact configuration/policy/source/package references and full bodies. Policy delivery_tail.review_template_sha256 equals config.native_review_template.sha256 and actual target template raw bytes. Retain ordered authorized grants/roles/profiles and inert unknown fields; unknown permission-bearing authority is refused, not treated as inert.",
+    "Actual schema-permitted unknown inert values and original evidence retain source-bound meaning; no retained_fields decoder or new authority envelope is created. Unknown permission-bearing authority holds. This is preservation from fresh facts, not translation of an old payload.",
     "Source package must include exact observer/assets and consumer/settings fixed sibling bytes and complete static/Git/import closures. Root sealer and operator use approved stdlib byte processing, never application imports or a Root-to-app trampoline.",
     "Phase proofs must bind this identical operation reference, selected source, actor and phase; publisher observations require actual UID984/GID976, consumer validation UID1000, privileged effects separately admitted Root. Baseline source equals baseline; prepared/installed equals target. No positive identity from mocked evidence.",
     "Sealing copies approved operation/current facts/package bytes and manifest only; it does not rewrite old metadata references or require future capture/settings/activation. Late-bind actual stage proofs after bootstrap.",
     "Before effect Root holds the three existing locks, checks actual kernel quiescence before/after, durably creates one attempt before stop, and runs the V1 source/contract/schema detection plus existing impact/alignment hook. After install verify all seven consumers and exact original intake, actual activated PID/config/source, then complete.",
     "Unknown or partial effect, unsupported schema, wrong project/role, changed custody or missing actual proof holds without replay or automatic rollback. Read-only/no-op reconciliation preserves original operation identity and does not advance unresolved effects.",
     "Existing consumed-contract-impact-v1 and consumed-contract-alignment-v1 seven-axis semantics remain direct-fact contracts. New detection proof is V1 and owner126-defined; hooks owner128. Source spec is not mechanism implementation or live readiness.",
-    "Prevent content-hash reference cycles: review template binds independently fingerprinted authorized grant facts, not the policy file that pins that template. Header review binds the projection content fingerprint excluding its review reference. Source-package manifest/closures do not include their own descriptor or the operation/proofs that reference them.",
-    "Policy delivery_tail.source equals policy source; delivery_tail.review_template_sha256 equals the exact canonical review_template reference raw SHA and actual bytes. Before and target full template bodies match their configuration/source/package pins; only reviewed typed source/template changes may differ. Roles/profiles/grants ordering and retained inert fields match fresh authorized facts and their independently reviewed preservation fingerprints.",
-    "CurrentFacts references resolve to canonical configuration/policy/reviewTemplate/state/selection records defined here. Their original_observation/current_observations references retain raw installed facts as opaque evidence and do not authorize an active old-version parser/converter. Root facts construction is direct under authoritative requirements.",
-    "No source/record hash cycle: configuration may reference policy and template, policy pins template; template binds policy_grants_fingerprint, never policy-file SHA. Whole-state fingerprint excludes its own fingerprint field and evidence references. Header review binds content excluding review reference."
-  ]
+    "Adoption metadata/projection records are NOT actual files to install. TargetProposal actual runtime references validate runtimeConfiguration/runtimePolicy/runtimeReviewTemplate/runtimeState/runtimeSelections; CurrentFacts binds separate runtimeFacts proof records and full authorized payload references, not installable projection envelopes. Preserve actual already-V1 fields and complete state/history, never replace them with projection envelopes or retained_fields. Runtime policy stays offmenu-owner-policy-intake/1; nested new_work is sole role-based canonical V1; runtime template is native-review-template-v1 with all actual consumer fields. Required Python/JS reader changes must be independently implemented; schema is not service compatibility.",
+    "Operation_id = SHA256(canonical JSON {owner,project_scope,baseline,target,intent_nonce}); intent_nonce is Root stable intent data in currentFacts.provenance, fixed across retry/reconcile. It is NOT raw operation byte SHA and excludes operation/proposal/package/reference hashes. References use distinct raw byte SHA. No operation/proposal self-hash cycle.",
+    "current/target full state and selections refs are mandatory in reviewed selectedHeader and targetProposal and must agree. Compute row before/after and whole-state/selection fingerprints from actual referenced bytes, preserving every non-header/history/intake/epoch/attempt/effect field and invariant identities/source/generation; no historical-row translation. Header review binds its content excluding review reference only.",
+    "Runtime template has no policy-file SHA/ref. Policy delivery_tail.review_template_sha256 equals exact target template raw bytes and config.native_review_template.sha256; qualify before and target source_sha256/source_head/installation/provider/reviewer/producer and complete bodies. Runtime grants/roles/profiles/unknown fields are retained under explicit current authorized semantics, not conversion or blind tag change. Unknown permission-bearing fields hold.",
+    "Static/Git/import descriptor shapes are the exact V1 definitions. Git evidence repository is independent and contains actual target objects/head/tree; its HEAD need not equal target for prepared static checks. Prepared source_root is verified byte-only with NO.git; installed source requires actual Git HEAD/tree. Union approved files/static/import maps and actual Git index match exact source bytes and fixed siblings, without a fixed count.",
+    "All source/install/runtime/artifact roots and fixed sibling directories are data bound to operation namespace and exact package.locations. Verify path/custody/ACL/link/mode/UID boundaries. Root-approved operation_ref stays stable outside create-only target if necessary; every actor uses it. Operator module native_adoption_operator.py is distinct from unprivileged router native_harness_adoption.py.",
+    "Seal phase requires Root-approved copy_readset: bounded exact source path/hash/byte-length/uid to destination-relative rows with authority and source Git/static/import index, exact operation graph, fixed namespace/no overwrites. Copy identical bytes, no reference rewrite or old-payload parse. Seal/reconcile require no future captures/settings/activation.",
+    "Publisher observation is direct fresh actual UID984/GID976 fixed API: Host._sealed first, actual fixed closure validation before fixed private config/hash read, native_publisher_invocation.native_publication_capabilities(base). Private config/body/secrets/transcripts never enter proofs, only config/closure raw hashes. Candidate uses Root sealed exact source/Git/import package and approved public config. Actual controller config/module/dependency/payload/evidence pins bind observation. Historical c130 etc are evidence only, never normalized into current proof.",
+    "Baseline observation has no dependency on itself. StageProof.evidence resolves exact actor observation, not arbitrary JSON. Baseline source=operation.baseline; prepared/installed=operation.target. CurrentWork readback invokes actual constructor read_only=True, current_config and guard only at baseline/installed; prepared is explicitly static-only, never fabricated CurrentWork. Original intake invokes actual origin/intake named readers and preserves original source/generation/qualification/attempt without replay or input rewrite.",
+    "Settings/Python/runtime/actual seven-consumer proof records resolve the exact named types and same operation. Structural JSON and check labels are not proof of execution; verify actual structured observations and raw evidence pins under approved actors. Root transport/kernel before-after are independent late evidence, not publisher-provided authority.",
+    "whole_before_fingerprint and whole_after_fingerprint hash the COMPLETE actual referenced runtime state with no dropped history/unknown/effect fields. unchanged_projection_fingerprint removes ONLY exact reviewed allowed_header_changes pointers permitted by actual CurrentWork/header contracts; compute actual before/after values at each pointer and reject any other difference. Review binds the adoption selectedHeader content excluding ONLY its own review reference, not arbitrary runtime fields.",
+    "Operation.impact/alignment bind pre-bootstrap V1 current/desired source-contract intent assessment/alignment that contains NO reference to operation byte SHA or future stage proof. Actual phase.proofs.pre_effect_alignment and impact_detection are late records and bind SAME operation. Never form operation\u2192alignment\u2192futurestage\u2192operation hash cycle.",
+    "Configuration/current facts runtime observations are independent current authoritative observations, not operation-bound future runtime/stage proofs. Only phase proofs bind the completed operation reference; no input capture depends on itself.",
+    "Source files are approved code/data members of immutable source package, never a package descriptor containing its own raw SHA. Copy-readset references the stable Root-approved operation outside create-only target; copy record itself is phase evidence, not a mandatory operation input.",
+    "Unused generic configuration/policy/state/grant projection envelopes are excluded: no wrapper decoder or retained_fields extraction into service files exists in this contract. Actual runtime objects keep their known fields and current consumer semantics. Existing full runtime state/selections are preserved, not relabeled into an adoption envelope.",
+    "Every actual observation is fresh against currentFacts.proof_freshness bound to Root-authorized policy, including future-clock skew; no caller-selected looser default or historical capture freshness is assumed. Missing valid policy/observation holds. Current observations are direct, not converted historical receipts.",
+    "OriginalIntakeProof original_qualification/finished_pool/original_origin are pinned ORIGINAL evidence records, never renamed V1/current admissions. Actual named readers recompute identity/source/generation/record and original completed Pool proof; current_admission is readback-only, no new claim, replay, input/attempt/result rewrite. Missing/unknown original proof remains unknown and holds only affected use.",
+    "Root kernel proof is actual UID0 observation under the three existing locks before/after effects, independent of publisher/consumer assertions. No caller JSON or capability object substitutes for kernel/ownership proof. Copy readset limits come from exact Root-authorized bounds; compare actual count/length/total before byte copies, with no fixed target member count.",
+    "CurrentFacts configuration/policy/review_template/state/selection each resolve runtimeFacts of matching payload_type. Its observed reference binds fresh full installed raw bytes as evidence, not canonical readiness; authorised_payload is a full typed current V1 fact declaration directly authorized by requirements and current grant facts, not a parser translation or a file to install. Root independently binds both semantic fingerprints and authority. Only targetProposal actual payload refs identify files eligible for write. No retained_fields extraction, wrapper decode, numeric version retag or old prepared payload reading is allowed.",
+    "For baseline actual CurrentWork observation the existing installed source reads its actual installed payloads; the new adoption actor records only directly obtained observations. Do not feed an authorized fact declaration into the installed engine or substitute it for actual observed config/state. Prepared/installed target checks use the actual canonical V1 target bytes and aligned target readers. This is an observation boundary, not an active dual-version adoption reader.",
+    "runtimeProof.binding is the existing protected-current-owner-v1 six-field sealed owner binding, not a new generic integration binding. Existing delivery-handoff-v1 and native harness contracts retain their actual V1 required source/output/security semantics. Publisher/integration binding and configuration actual active V1 body definitions must be approved from their existing source-owner handshake; no previous binding2/3/config1|2 branch or guessed wrapper is admitted. This spec does not assert those unimplemented paths are qualified."
+  ],
+  "x-reference-targets": {
+    "currentFacts.configuration": "runtimeFacts[payload_type=configuration]",
+    "currentFacts.policy": "runtimeFacts[payload_type=policy]",
+    "currentFacts.review_template": "runtimeFacts[payload_type=review-template]",
+    "currentFacts.state": "runtimeFacts[payload_type=state]",
+    "currentFacts.selection": "runtimeFacts[payload_type=selection]",
+    "targetProposal.configuration": "runtimeConfiguration",
+    "targetProposal.policy": "runtimePolicy",
+    "targetProposal.review_template": "runtimeReviewTemplate",
+    "targetProposal.target_state": "runtimeState",
+    "targetProposal.target_selection": "runtimeSelections",
+    "selectedHeader.current_state/target_state": "runtimeState",
+    "selectedHeader.current_selection/target_selection": "runtimeSelections",
+    "stageProof.evidence[publisher]": "publisherObservation",
+    "consumerSettings.proofs.stage_capture": "currentWorkReadback",
+    "consumerSettings.proofs.python": "pythonProof",
+    "consumerSettings.proofs.runtime": "runtimeProof",
+    "phasePayload.proofs.copy_readset": "copyReadset",
+    "sourcePackage.static_manifest": "staticManifest",
+    "sourcePackage.git_evidence": "gitEvidence",
+    "sourcePackage.import_closure": "importClosure",
+    "sourcePackage.git_index": "gitIndex",
+    "operation.current_facts": "currentFacts",
+    "operation.target_proposal": "targetProposal",
+    "operation.source_package": "sourcePackage",
+    "operation.source_acceptance": "sourceAcceptance",
+    "consumerSettings.current_selection": "runtimeSelections",
+    "runtimeConfiguration.owner_intake_policy": "runtimePolicy",
+    "runtimeConfiguration.native_review_template": "runtimeReviewTemplate",
+    "phasePayload.proofs.kernel_before/kernel_after": "kernelProof",
+    "phasePayload.proofs.original_intake": "originalIntakeProof",
+    "phasePayload.proofs.installed_seven": "sevenConsumerProof",
+    "phasePayload.proofs.activation": "activation",
+    "runtimeProof.configuration": "runtimeConfiguration",
+    "currentWorkReadback.configuration": "runtimeConfiguration",
+    "currentWorkReadback.full_state": "runtimeState",
+    "currentWorkReadback.selections": "runtimeSelections",
+    "runtimeFacts.authorised_payload": "runtimeConfiguration|runtimePolicy|runtimeReviewTemplate|runtimeState|runtimeSelections, selected exactly by payload_type",
+    "runtimeProof.binding": "currentOwnerBinding"
+  }
 }
