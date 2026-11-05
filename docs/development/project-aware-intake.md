@@ -661,6 +661,18 @@ do not export private bodies, clone an old unit, insert dummy identities or use
 old binding/config branches. Separate pending `release-promotion-v1`/version1
 needs its own exact frozen release authority, granting no main/tag/production action.
 
+The pending release-promotion-v1 boundary here concerns admission through the
+current publisher platform/unit configuration; it does not remove the separate
+standalone ReleaseController full-authority contract. Its directly constructed
+V1 inputs must retain all thirteen binding fields, complete
+candidate/policy/qualification, exact ten-field authority, independent review,
+canonical main-tree readback and immutable tag semantics. Standalone synthetic
+tests and matching authority JSON establish no installed publisher or release
+permission. Current native-publisher-unit-config-v1 still accepts only
+native-integration-binding-v1; no release binding/config/producer is admitted by
+this paragraph. Historical version3/config2 records remain unchanged evidence
+with original reconciliation holds, never retagged or replayed.
+
 Existing [delivery-handoff V1](../../contracts/schemas/delivery-handoff-v1.schema.json)
 and native-harness security/source/validation/review semantics remain. Publisher
 binding outputs are a path-to-raw-SHA map; the handoff's outputs remain its

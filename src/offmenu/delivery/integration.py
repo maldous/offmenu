@@ -25,6 +25,81 @@ def fingerprint(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
 
+NATIVE_BINDING_KIND = 'native-integration-binding-v1'
+NATIVE_BINDING_FIELDS = frozenset(('version', 'kind', 'repository', 'pr_number',
+    'issue_id', 'project_id', 'owner', 'unit_sha256', 'packet_sha256', 'head', 'base',
+    'tree', 'head_branch', 'policy_sha256', 'capacity_policy_sha256',
+    'validation_operation_key', 'outputs', 'publication', 'full_issue_acceptance_sha256'))
+
+
+def validate_native_integration_binding(binding):
+    """One fresh native-unit intent, never a historical binding conversion.
+
+    Scope/source/review/qualification admission is an additional owner check.
+    No PR number is allocated by this immutable input: only verified canonical
+    publication readback can establish it in the existing journal.
+    """
+    if (type(binding) is not dict or set(binding) != NATIVE_BINDING_FIELDS
+        or type(binding['version']) is not int or binding['version'] != 1
+        or binding['kind'] != NATIVE_BINDING_KIND
+        or not (binding['pr_number'] is None or (type(binding['pr_number']) is int and binding['pr_number'] > 0))
+        or binding['repository'] != 'maldous/offmenu'
+        or type(binding['owner']) is not str or not binding['owner'].strip()):
+        raise DeliveryError('Invalid canonical native integration binding')
+    for key in ('issue_id', 'project_id'):
+        try:
+            if type(binding[key]) is not str or str(UUID(binding[key])) != binding[key]:
+                raise ValueError('noncanonical UUID')
+        except (TypeError, ValueError, AttributeError) as error:
+            raise DeliveryError('Invalid canonical native integration ' + key) from error
+    branch = binding['head_branch']
+    if (type(branch) is not str or not re.fullmatch(r'(?:feature|bugfix)/[a-z0-9][a-z0-9/-]{0,159}', branch)
+        or branch.endswith('/') or '//' in branch):
+        raise DeliveryError('Invalid exact selected branch')
+    for key in ('head', 'base', 'tree', 'unit_sha256', 'packet_sha256', 'policy_sha256',
+                'capacity_policy_sha256', 'validation_operation_key'):
+        if (type(binding[key]) is not str
+            or not re.fullmatch('[0-9a-f]{' + str(40 if key in ('head', 'base', 'tree') else 64) + '}', binding[key])):
+            raise DeliveryError('Invalid canonical native integration ' + key)
+    outputs = binding['outputs']
+    if (type(outputs) is not dict or not outputs
+        or any(type(name) is not str or not name or name.startswith('/')
+            or '\\' in name or any(ord(c) < 32 for c in name)
+            or any(part in ('', '.', '..') for part in name.split('/'))
+            or type(pin) is not str or not re.fullmatch('[0-9a-f]{64}', pin)
+            for name, pin in outputs.items())):
+        raise DeliveryError('Invalid canonical native integration outputs')
+    publication = binding['publication']
+    if (type(publication) is not dict or set(publication) != {'plan_sha256', 'qualification_sha256'}
+        or any(type(pin) is not str or not re.fullmatch('[0-9a-f]{64}', pin) for pin in publication.values())):
+        raise DeliveryError('Invalid canonical native publication binding')
+    full_issue = binding['full_issue_acceptance_sha256']
+    if full_issue is not None and (type(full_issue) is not str or not re.fullmatch('[0-9a-f]{64}', full_issue)):
+        raise DeliveryError('Invalid full issue acceptance pin')
+    return binding
+
+
+def validate_native_binding_snapshot(binding, snapshot):
+    """Bind the fresh admitted unit/packet/project to its qualified source."""
+    native = snapshot.get('native_runtime') if type(snapshot) is dict else None
+    if (type(native) is not dict or set(native) != {'issue_id', 'project_id', 'owner',
+            'unit_sha256', 'packet_sha256', 'source'}
+        or any(type(native[key]) is not str or native[key] != binding[key] for key in
+            ('issue_id', 'project_id', 'owner', 'unit_sha256', 'packet_sha256'))
+        or type(native['source']) is not dict
+        or set(native['source']) != {'repository','head','base','tree','branch','target','policy_sha256'}
+        or any(type(value) is not str for value in native['source'].values())
+        or any(native['source'][key] != binding[key] for key in
+               ('repository','head','base','tree'))
+        # The handoff's source policy fingerprints the release policy. The
+        # integration binding fingerprints the publisher policy independently.
+        or not re.fullmatch('[0-9a-f]{64}', native['source']['policy_sha256'])
+        or native['source']['branch'] != binding['head_branch']
+        or native['source']['target'] != 'develop'):
+        raise DeliveryError('Canonical native unit/source admission mismatch')
+    return native
+
+
 def read_claim(path, root):
     """Read ownership without following symlinks or accepting partial pointers."""
     try:
@@ -71,44 +146,7 @@ class IntegrationState(TypedDict, total=False):
 
 class Controller:
     def __init__(self,directory,binding,claim_root=None,*,_existing_only=False):
-        required = {'version','repository','pr_number','issue_id','owner','head','base','tree',
-                    'policy_sha256','capacity_policy_sha256','validation_operation_key','outputs','head_branch'}
-        version = binding.get('version')
-        if version == 2:
-            required = required | {'publication'}
-            if 'source_projection' in binding:
-                required = required | {'source_projection'}
-        if (set(binding) not in (required, required | {'project_id', 'full_issue_acceptance_sha256'})
-            or type(version) is not int or version not in (1, 2)):
-            raise DeliveryError('Invalid integration binding')
-        valid_pr = (type(binding['pr_number']) is int and binding['pr_number'] > 0) if version == 1 else binding['pr_number'] is None
-        if (binding['repository'] != 'maldous/offmenu' or not valid_pr
-            or not binding['owner'] or not binding['outputs']):
-            raise DeliveryError('Invalid integration identity')
-        if not re.fullmatch(r'(?:feature|bugfix)/[a-z0-9][a-z0-9/-]{0,159}',str(binding['head_branch'])) or binding['head_branch'].endswith('/') or '//' in binding['head_branch']:
-            raise DeliveryError('Invalid exact selected branch')
-        UUID(binding['issue_id'])
-        if 'project_id' in binding:
-            try:
-                if str(UUID(binding['project_id'])) != binding['project_id']:
-                    raise ValueError('noncanonical project')
-            except (ValueError, TypeError, AttributeError) as exc:
-                raise DeliveryError('Invalid integration project') from exc
-            if (not isinstance(binding['full_issue_acceptance_sha256'], str)
-                or not re.fullmatch('[0-9a-f]{64}', binding['full_issue_acceptance_sha256'])):
-                raise DeliveryError('Invalid full issue acceptance pin')
-        for key in ('head','base','tree','policy_sha256','capacity_policy_sha256','validation_operation_key'):
-            if not re.fullmatch('[0-9a-f]{'+str(40 if key in ('head','base','tree') else 64)+'}',binding[key]):
-                raise DeliveryError('Invalid '+key)
-        if version == 2:
-            publication = binding['publication']
-            if (not isinstance(publication, dict)
-                or set(publication) != {'plan_sha256', 'qualification_sha256'}
-                or any(not re.fullmatch('[0-9a-f]{64}', str(v)) for v in publication.values())):
-                raise DeliveryError('Invalid publication binding')
-            if 'source_projection' in binding:
-                from .identity_source_projection import validate_projection
-                validate_projection(binding['source_projection'], binding)
+        validate_native_integration_binding(binding)
         self._bind_state(directory, binding, claim_root, existing_only=_existing_only)
 
     def _bind_state(self, directory, binding, claim_root, *, existing_only=False):
@@ -205,10 +243,13 @@ class Controller:
 
     def decide(self,snapshot, *, _unconsumed=False):
         b = dict(self.binding)
-        if b['version'] == 2:
+        validate_native_binding_snapshot(b, snapshot)
+        if b['kind'] == NATIVE_BINDING_KIND:
             publication = self.status().get('publication', {})
             if publication.get('effect') != 'verified' or type(publication.get('pr_number')) is not int:
                 return self.result('publication-reconciliation-required')
+            if b['pr_number'] is not None and publication['pr_number'] != b['pr_number']:
+                return self.result('quarantined',reason='admitted-existing-pr-mismatch')
             b['pr_number'] = publication['pr_number']
         prior = self.status()
         if prior['status'] == 'accepted':
@@ -233,7 +274,7 @@ class Controller:
             if (commit.get('sha') != pr.get('merge_commit_sha')
                 or snapshot.get('develop_contains_merge') is not True):
                 return self.result('merged-unverified',reason='awaiting-canonical-commit-and-develop-ancestry')
-            merge_tree = b.get('source_projection', {}).get('merge_tree', b['tree'])
+            merge_tree = b['tree']
             if (commit.get('parents') != [b['base'],b['head']] or commit.get('tree') != merge_tree):
                 return self.result('repair-required',reason='merged-tree-or-parent-readback-mismatch',
                     merge_commit_sha=commit['sha'],canonical_effect_verified=True,merge_effect='verified',
@@ -245,6 +286,8 @@ class Controller:
             project = b.get('project_id')
             if not project:
                 return merged_result('merge-verified',reason='full-issue-project-and-acceptance-unbound')
+            if b['full_issue_acceptance_sha256'] is None:
+                return merged_result('merge-verified',reason='full-issue-acceptance-unbound')
             if linear.get('id') != b['issue_id'] or linear.get('project_id') != project:
                 return merged_result('merge-verified',reason='awaiting-linear-readback')
             acceptance = snapshot.get('full_issue_acceptance')
@@ -281,7 +324,7 @@ class Controller:
             # The API owner must reconcile that immutable action explicitly.
             if not (_unconsumed and prior.get('status') == 'merge-intent'
                     and prior.get('merge_effect') == 'pending' and not prior.get('helper_consumed')
-                    and b['version'] == 2):
+                    and b['kind'] == NATIVE_BINDING_KIND):
                 return self.result('reconciliation-required')
         if snapshot.get('cancel_requested'):
             return self.result('cancelled')
@@ -300,7 +343,7 @@ class Controller:
             or snapshot.get('capacity_policy_sha256') != b['capacity_policy_sha256']):
             return self.result('quarantined',reason='policy-drift')
         validation = snapshot.get('validation',{})
-        source = b.get('source_projection', {}).get('source', b)
+        source = b
         if (validation.get('operation_key') != b['validation_operation_key']
             or validation.get('status') != 'succeeded' or validation.get('head') != source['head']
             or validation.get('base') != source['base']
@@ -362,7 +405,7 @@ class Controller:
         with self.ownership():
             prior = self.status()
             if (prior.get('status') != 'merge-intent' or prior.get('merge_effect') != 'pending'
-                or prior.get('helper_consumed') or self.binding['version'] != 2):
+                or prior.get('helper_consumed') or self.binding['kind'] != NATIVE_BINDING_KIND):
                 raise DeliveryError('No unconsumed pending native intent')
             fresh = self.decide(observation, _unconsumed=True)
             if (fresh.get('status') != 'merge-intent' or any(fresh.get(k) != prior.get(k)
@@ -423,27 +466,23 @@ class Controller:
             return graph.compile(checkpointer=saver).invoke({},
                 {'configurable': {'thread_id': self.key}, 'recursion_limit': 4})['result']
 
-    def prepare_publication(self, plan, snapshot, *, source_repository=None):
+    def prepare_publication(self, plan, snapshot):
         """Authenticated owner admission; no fabricated PR or merge qualification.
 
         The fixed helper pins the immutable binding and this entire owner-issued
         source qualification in protected configuration. JSON from coding children
         is never an authenticated invocation of this method.
         """
+        validate_native_binding_snapshot(self.binding, snapshot)
         with self.ownership():
             b = self.binding
-            if b['version'] != 2:
-                raise DeliveryError('Publication requires version 2 binding')
+            if b['kind'] != NATIVE_BINDING_KIND:
+                raise DeliveryError('Publication requires canonical native integration binding')
             pins = b['publication']
             if fingerprint(plan) != pins['plan_sha256'] or fingerprint(snapshot) != pins['qualification_sha256']:
                 raise DeliveryError('Publication admission pin mismatch')
-            if 'source_projection' in b:
-                from .identity_source_projection import qualify_projection
-                if source_repository is None:
-                    raise DeliveryError('Identity projection requires protected publisher workspace')
-                qualify_projection(source_repository, b['source_projection'], b)
             validation, review = snapshot.get('validation', {}), snapshot.get('review', {})
-            source = b.get('source_projection', {}).get('source', b)
+            source = b
             if (snapshot.get('publisher_owner') != b['owner'] or snapshot.get('cancel_requested')
                 or snapshot.get('policy_sha256') != b['policy_sha256']
                 or snapshot.get('capacity_policy_sha256') != b['capacity_policy_sha256']
@@ -465,6 +504,23 @@ class Controller:
                 return current
             if current['status'] != 'prepared' or current.get('merge_effect'):
                 raise DeliveryError('Existing integration state cannot become publication')
+            if b['pr_number'] is not None:
+                # This is a fresh protected-owner admission, not redemption of
+                # a historical PR-first binding. The actor must independently
+                # qualify GitHub/permissions/source and all existing holds.
+                pr = snapshot.get('github', {}); observed = snapshot.get('observed_at')
+                if (type(observed) not in (int,float) or not math.isfinite(observed)
+                    or not 0 <= time.time() - observed <= 60
+                    or pr.get('repository') != b['repository'] or pr.get('number') != b['pr_number']
+                    or pr.get('state') != 'open' or pr.get('merged') is not False or pr.get('draft') is not False
+                    or pr.get('head') != b['head'] or pr.get('base') != b['base']
+                    or pr.get('head_branch') != b['head_branch'] or pr.get('base_branch') != 'develop'):
+                    raise DeliveryError('Existing PR requires fresh qualified canonical admission')
+                current.update(status='publication-verified', publication={
+                    'plan_sha256':pins['plan_sha256'], 'qualification_sha256':pins['qualification_sha256'],
+                    'next':len(plan['operations']), 'effect':'verified', 'action':None,
+                    'pr_number':b['pr_number']})
+                return self._publication_checkpoint(current)
             current.update(status='publication-ready', publication={
                 'plan_sha256': pins['plan_sha256'], 'qualification_sha256': pins['qualification_sha256'],
                 'next': 0, 'effect': 'ready', 'action': None, 'pr_number': None})
@@ -475,7 +531,7 @@ class Controller:
         with self.ownership():
             current = self.status()
             pub = current.get('publication', {})
-            if (self.binding['version'] != 2 or type(index) is not int or index != pub.get('next')
+            if (self.binding['kind'] != NATIVE_BINDING_KIND or type(index) is not int or index != pub.get('next')
                 or pub.get('effect') != 'ready' or not isinstance(action, dict)
                 or action.get('kind') not in ('blob', 'tree', 'commit', 'ref', 'create-pr', 'update-pr')):
                 raise DeliveryError('Publication intent is not ready')
@@ -512,7 +568,7 @@ class Controller:
                 current['helper_consumed'] = fingerprint(action)
             else:
                 pub = current.get('publication', {})
-                if (self.binding['version'] != 2 or plan is None
+                if (self.binding['kind'] != NATIVE_BINDING_KIND or plan is None
                     or fingerprint(plan) != self.binding['publication']['plan_sha256']
                     or pub.get('qualification_sha256') != self.binding['publication']['qualification_sha256']
                     or pub.get('effect') != 'pending' or intent != pub.get('action')
@@ -533,7 +589,7 @@ class Controller:
         with self.ownership():
             current = self.status()
             pub = current.get('publication', {})
-            if (self.binding['version'] != 2 or pub.get('effect') not in ('pending','unknown')
+            if (self.binding['kind'] != NATIVE_BINDING_KIND or pub.get('effect') not in ('pending','unknown')
                 or pub.get('next') != index or pub.get('action') != action
                 or canonical != fingerprint(action)):
                 raise DeliveryError('Publication canonical readback mismatch')
@@ -570,7 +626,7 @@ class ReleaseController(Controller):
         from native_harness_contract import validate_release_candidate, fingerprint as native_fingerprint
         required = {'version','kind','repository','owner','candidate','policy','qualification',
                     'authority','pr_number','main_base','tag','issue_id','project_id'}
-        if (set(binding) != required or type(binding['version']) is not int or binding['version'] != 3
+        if (set(binding) != required or type(binding['version']) is not int or binding['version'] != 1
             or binding['kind'] != 'release-promotion-v1'
             or binding['repository'] != 'maldous/offmenu'
             or not isinstance(binding['owner'], str) or not binding['owner']
@@ -687,6 +743,38 @@ class ReleaseController(Controller):
             return True
 
 
+def release_controller_request(controller, admitted_snapshot, payload):
+    """Standalone trusted in-process release journal API.
+
+    The caller supplies an already constructed, fully qualified ReleaseController
+    and its admitted observation. This does not admit a native publisher unit,
+    read credentials, invoke a provider or authorize an external release effect.
+    """
+    if (not isinstance(controller, ReleaseController)
+        or fingerprint(controller.binding) != controller.key
+        or type(admitted_snapshot) is not dict
+        or admitted_snapshot.get('publisher_owner') != controller.binding['owner']
+        or admitted_snapshot.get('qualification_sha256') != fingerprint(controller.binding['qualification'])):
+        raise DeliveryError('Standalone release admission changed')
+    shapes = {'status': {'op'}, 'step': {'op','observation'}, 'consume': {'op','intent'}}
+    if (type(payload) is not dict or type(payload.get('op')) is not str
+        or payload['op'] not in shapes or set(payload) != shapes[payload['op']]):
+        raise DeliveryError('Unsupported release operation')
+    if payload['op'] == 'status':
+        with controller.ownership():
+            return controller.status()
+    if payload['op'] == 'step':
+        observation = payload['observation']
+        names = ('qualification_sha256','review','unresolved_findings',
+                 'publication_triggers_actions','publisher_owner')
+        if (type(observation) is not dict
+            or any(name not in admitted_snapshot or name not in observation
+                   or observation[name] != admitted_snapshot[name] for name in names)):
+            raise DeliveryError('Release qualified observation changed')
+        return controller.run(observation)
+    return {'authorized': controller.consume_release_intent(payload['intent'])}
+
+
 def publisher_directory(root, binding):
     """Resume the exact historical transaction; fresh admissions get fresh state."""
     root = Path(root)
@@ -713,6 +801,13 @@ def publisher_observe(config, root):
     only. This does not authorize an effect or fabricate a stopped-child fact.
     """
     import stat
+    if (type(config.get('version')) is not int or config['version'] != 1
+        or config.get('kind') != 'native-publisher-unit-config-v1'
+        or type(config.get('binding', {}).get('version')) is not int or config['binding']['version'] != 1
+        or config.get('binding', {}).get('kind') != NATIVE_BINDING_KIND):
+        raise DeliveryError('Canonical publisher configuration required')
+    if config['binding']['kind'] == NATIVE_BINDING_KIND:
+        validate_native_integration_binding(config['binding'])
     root = Path(root).absolute()
     binding = config['binding']
     if binding['owner'] != config['logicalOwner']:
@@ -786,6 +881,11 @@ def publisher_request(config, request):
 
 def _publisher_transaction_request(config,request,root):
     # Trusted in-process test seam; no wire/config-selected root or executable.
+    if (type(config.get('version')) is not int or config['version'] != 1
+        or config.get('kind') != 'native-publisher-unit-config-v1'
+        or type(config.get('binding', {}).get('version')) is not int or config['binding']['version'] != 1
+        or config.get('binding', {}).get('kind') != NATIVE_BINDING_KIND):
+        raise DeliveryError('Canonical publisher configuration required')
     pins = {'native_binding_sha256','native_runtime_sha256'}
     if isinstance(request,dict) and pins.intersection(request):
         if (not pins.issubset(request)
@@ -810,8 +910,7 @@ def _publisher_transaction_request(config,request,root):
         raise DeliveryError('Missing existing reconciliation checkpoint')
     # A trusted in-process test boundary can construct a Controller directly;
     # runtime directories cannot be selected in this JSON protocol.
-    controller = (ReleaseController if binding['version'] == 3 else Controller)(
-        directory,binding,root,_existing_only=readonly)
+    controller = Controller(directory,binding,root,_existing_only=readonly)
     if readonly:
         controller.require_current_claim = True
         request = dict(request,op=request['op'].removeprefix('observe-'))
@@ -819,6 +918,13 @@ def _publisher_transaction_request(config,request,root):
 
 
 def _publisher_request(controller, config, request):
+    if (isinstance(controller, ReleaseController)
+        or controller.binding.get('kind') != NATIVE_BINDING_KIND
+        or config.get('binding', {}).get('kind') != NATIVE_BINDING_KIND):
+        raise DeliveryError('Release publisher unit admission unavailable')
+    if (type(config.get('version')) is not int or config['version'] != 1
+        or config.get('kind') != 'native-publisher-unit-config-v1'):
+        raise DeliveryError('Canonical publisher configuration required')
     if not isinstance(request, dict) or not isinstance(request.get('op'), str):
         raise DeliveryError('Invalid publisher request')
     operation = request['op']
@@ -828,22 +934,6 @@ def _publisher_request(controller, config, request):
         'step': {'op','observation'}, 'outcome': {'op','kind','outcome'}, 'status': {'op'}}
     if operation not in shapes or set(request) != shapes[operation]:
         raise DeliveryError('Unsupported publisher request field')
-    if isinstance(controller, ReleaseController):
-        if (config.get('version') != 2 or controller.binding['owner'] != config.get('logicalOwner')
-            or fingerprint(controller.binding) != fingerprint(config['binding'])):
-            raise DeliveryError('Release admission changed')
-        if operation == 'status':
-            with controller.ownership():
-                return controller.status()
-        if operation == 'step':
-            observation = request['observation']
-            for name in ('qualification_sha256','review','unresolved_findings','publication_triggers_actions','publisher_owner'):
-                if observation.get(name) != config['snapshot'].get(name):
-                    raise DeliveryError('Release qualified observation changed')
-            return controller.run(observation)
-        if operation == 'consume':
-            return {'authorized': controller.consume_release_intent(request['intent'])}
-        raise DeliveryError('Unsupported release operation')
     binding, plan = controller.binding, config['plan']
     if (fingerprint(binding) != fingerprint(config['binding'])
         or binding['owner'] != config['logicalOwner']
@@ -866,8 +956,7 @@ def _publisher_request(controller, config, request):
         if request['index'] != index or request['action'] != expected:
             raise DeliveryError('Publisher exact admitted action mismatch')
     if operation == 'prepare':
-        return controller.prepare_publication(plan, config['snapshot'],
-            **({'source_repository': config['workspace']} if 'source_projection' in binding else {}))
+        return controller.prepare_publication(plan, config['snapshot'])
     if operation == 'status':
         with controller.ownership():
             return controller.status()
@@ -888,7 +977,7 @@ def _publisher_request(controller, config, request):
         observation = request['observation']
         # Remote facts may change. Static validation/review/source/policy facts
         # must remain the exact root-admitted evidence, never arbitrary JSON true.
-        for name in ('validation','review','source_tree','source_clean','policy_sha256',
+        for name in ('native_runtime','full_issue_acceptance','validation','review','source_tree','source_clean','policy_sha256',
                      'capacity_policy_sha256','publication_triggers_actions','publisher_owner'):
             if observation.get(name) != config['snapshot'].get(name):
                 raise DeliveryError('Publisher qualified observation changed')

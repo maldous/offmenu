@@ -36,6 +36,44 @@ PROJECT = 'ce60c1ab-a732-4a71-8471-14c9dc393886'
 SLUG = 'ccd080f4f6f0'
 
 
+def canonical_native_review_template(template, config):
+    """The sole active review contract, directly qualified from owner inputs.
+
+    A historical static template or generic V2 payload is not an alternative
+    reader. The full derived scope, producer and stopped-child contract is V1.
+    Actual receipt/journal/Pool qualification remains in CurrentWork.
+    """
+    fields = {'schema', 'owner', 'reviewer_owner', 'project_id', 'source_head',
+        'source_sha256', 'installation_sha256', 'source_root', 'validation_receipt_name',
+        'provider', 'model', 'effort', 'resources', 'acceptance', 'timeout_seconds',
+        'require_stopped_child', 'role', 'producer'}
+    if (type(template) is not dict or set(template) != fields
+        or template['schema'] != 'native-review-template-v1'
+        or template['role'] != 'native-review-read-only'
+        or any(template[key] != config[key] for key in
+               ('owner', 'source_head', 'source_sha256', 'installation_sha256'))
+        or any(template[key] != 'derived' for key in
+               ('project_id', 'source_root', 'resources', 'acceptance'))
+        or not isinstance(template['reviewer_owner'], str) or not template['reviewer_owner'].strip()
+        or template['reviewer_owner'] == template['owner']
+        or template['validation_receipt_name'] != 'validation-receipt.json'
+        or (template['provider'], template['model'], template['effort']) != ('codex-chatgpt', MODEL, 'medium')
+        or template['require_stopped_child'] is not True
+        or type(template['timeout_seconds']) is not int or not 1 <= template['timeout_seconds'] <= 600):
+        raise AdmissionError('native_review_template_binding')
+    producer = template['producer']
+    if (type(producer) is not dict or set(producer) != {'git_author', 'source_repository'}
+        or type(producer['git_author']) is not dict or set(producer['git_author']) != {'name', 'email'}
+        or any(type(value) is not str or not value.strip() for value in producer['git_author'].values())
+        or type(producer['source_repository']) is not str):
+        raise AdmissionError('native_review_template_producer')
+    source = Path(producer['source_repository'])
+    if (not source.is_absolute() or str(source) != producer['source_repository']
+        or source != source.resolve()):
+        raise AdmissionError('native_review_template_producer')
+    return template
+
+
 PROTECTED_OWNER = Path('/etc/offmenu-stokowski-current')
 _PROTECTED_CLOSURES = set()
 
@@ -3290,13 +3328,7 @@ class CurrentWork:
             raise AdmissionError('postcoding_root_template_required')
         self.private(ref['path'])
         template = worker.pinned_record(ref)
-        if (template.get('schema') != 'native-review-template-v2'
-            or template.get('role') != 'native-review-read-only'
-            or any(template.get(k) != self.config[k] for k in
-                   ('owner','source_head','source_sha256','installation_sha256'))
-            or set(template.get('producer',{})) != {'git_author','source_repository'}
-            or any(template.get(k) != 'derived' for k in ('project_id','source_root','resources','acceptance'))):
-            raise AdmissionError('postcoding_root_template_binding')
+        canonical_native_review_template(template, self.config)
         self.postcoding_contract(issue)
         return template
 
@@ -3833,22 +3865,12 @@ class CurrentWork:
         if ref is None:
             raise AdmissionError('native_review_policy_unavailable: owner template required')
         self.private(ref['path'])
-        template = worker.pinned_record(ref)
-        static = {'schema','owner','reviewer_owner','project_id','source_head','source_sha256',
-                  'installation_sha256','source_root','validation_receipt_name','provider','model',
-                  'effort','resources','acceptance','timeout_seconds','require_stopped_child','role'}
-        generic = template.get('schema') == 'native-review-template-v2'
-        if (set(template) != (static | {'producer'} if generic else static) or template['schema'] not in ('native-review-template-v1','native-review-template-v2')
-            or template['role'] != 'native-review-read-only'
-            or any(template[k] != self.config[k] for k in
-                   ('owner','source_head','source_sha256','installation_sha256'))):
-            raise AdmissionError('native_review_template_binding')
+        template = canonical_native_review_template(worker.pinned_record(ref), self.config)
         runtime, manifest, _ = self.context(issue, review=True, observation=True)
         task = manifest['tasks'][issue]
-        if generic:
-            self.postcoding_template(issue)
-            _,contract,_ = self.postcoding_contract(issue)
-            template = dict(template,project_id=manifest['project_id'],resources=contract['resources'],acceptance=contract['acceptance'])
+        self.postcoding_template(issue)
+        _,contract,_ = self.postcoding_contract(issue)
+        template = dict(template,project_id=manifest['project_id'],resources=contract['resources'],acceptance=contract['acceptance'])
         if ((runtime/'cancel.json').exists() or (self.runtime/'cancel.json').exists()
             or (materialize and self.state['tasks'][issue].get('unit_gate',{}).get('disposition') == 'rework')):
             raise AdmissionError('native_review_template_terminal_hold')
