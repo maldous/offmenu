@@ -111,9 +111,12 @@ class SealerTests(unittest.TestCase):
             with self.assertRaises(OSError):m.read_ref(dict(ref,path=str(alias)))
             with self.assertRaises(m.Refused):m.validate_output_names({'a':b'','a/b':b''})
 
-    def v1_fixture(self,*,selection_destination='configuration'):
+    def v1_fixture(self,*,selection_destination='configuration',
+                   project_id='00000000-0000-4000-8000-000000000001',repository='fixture/control',
+                   runtime_root='/var/lib/fixture',admitted_runtime=None,profile='fixture',
+                   scope_file='tests/fixture.py',web_intake=True):
         nonce=m.sha(os.urandom(32))
-        scope={'repository':'fixture/control','projects':[{'project_id':'00000000-0000-4000-8000-000000000001',
+        scope={'repository':repository,'projects':[{'project_id':project_id,
             'team_id':'00000000-0000-4000-8000-000000000002','roles':['native-coding-v1']}],
             'allowed_paths':['tools/delivery'],'allowed_outcomes':['observe','prepare']}
         ev=self.ref('evidence.json',m.wire({'version':1,'kind':'fixture-evidence-v1'}))
@@ -139,7 +142,7 @@ class SealerTests(unittest.TestCase):
         pins={n:m.sha((repo/n).read_bytes()) for n in self.files}
         target=str(self.base/('sealed-'+after['head'][:12]))
         locations={'prepared_source_root':target+'/source','installed_source_root':'/opt/fixture/source',
-            'prepared_runtime_root':target+'/runtime','installed_runtime_root':'/opt/fixture/runtime','artifact_root':target,
+            'prepared_runtime_root':target+'/runtime','installed_runtime_root':admitted_runtime or '/opt/fixture/runtime','artifact_root':target,
             'publisher_sibling_directory':target+'/publisher','consumer_sibling_directory':target+'/consumer','root_directory':target+'/root'}
         static=put(prefix+'static',rec('native-adoption-static-manifest-v1',source=after,files=pins))
         imports=put(prefix+'imports',rec('native-adoption-import-closure-v1',source=after,files=pins))
@@ -167,30 +170,30 @@ class SealerTests(unittest.TestCase):
             tref=put(prefix+label+'-template',template)
             producer={'kind':'agent','source_path':'tools/delivery/worker.py','source_sha256':pinmap['tools/delivery/worker.py']}
             grants=[{'parent_role':'native-coding-v1','project_id':unit['project_id'],'team_id':scope['projects'][0]['team_id'],
-                'producer':copy.deepcopy(producer),'scope':['tests/fixture.py'],'rights':'source-only-synthetic','acceptance':['scope '+str(i)],
-                'web_role':'fixture','initial_state':{'id':'00000000-0000-4000-8000-'+str(i+10).zfill(12),
-                    'name':'Todo','type':'unstarted'}} for i in range(3)]
+                'producer':copy.deepcopy(producer),'scope':[scope_file],'rights':'source-only-synthetic','acceptance':['scope '+str(i)],
+                **({'web_role':profile,'initial_state':{'id':'00000000-0000-4000-8000-'+str(i+10).zfill(12),
+                    'name':'Todo','type':'unstarted'}} if web_intake else {})} for i in range(3)]
             policy={'schema':'offmenu-owner-policy-intake/1','owner':'fixture','source_head':ep['head'],'source_branch':'fixture',
-                'coordinator_runtime':'/var/lib/fixture/current','expires_at':2000000000,
+                'coordinator_runtime':admitted_runtime or '/var/lib/fixture/current','expires_at':2000000000,
                 'resource_ceiling':{'cpu_millis':1000,'memory_bytes':1024,'io_slots':1,'output_bytes':1024},
                 'provider_requirements':{'requested_model':'fixture','requested_effort':'medium','route':'codex-chatgpt','session_ceiling':1,
                     'max_age_seconds':60,'checked_at_max_future_skew_seconds':1},'installation':ev,'contracts':{},
                 'new_work':{'version':1,'grants':grants},'legacy_metadata':{'unknown':[1,None]},
-                'web_intake':{'version':1,'roles':{'fixture':{'producer':copy.deepcopy(producer),'inert':'role'}}},
-                'delivery_tail':{'version':1,'owner':'fixture','controller_runtime':'/var/lib/fixture/current',
+                **({'web_intake':{'version':1,'roles':{profile:{'producer':copy.deepcopy(producer),'inert':'role'}}}} if web_intake else {}),
+                'delivery_tail':{'version':1,'owner':'fixture','controller_runtime':admitted_runtime or '/var/lib/fixture/current',
                     'source_head':ep['head'],'review_template_sha256':tref['sha256'],'python_sha256':'a'*64,
-                    'project_ids':[unit['project_id']],'profiles':{'fixture':{'allowed_paths':['tests/fixture.py']}}}}
+                    'project_ids':[unit['project_id']],'profiles':{profile:{'allowed_paths':[scope_file]}}}}
             pref=put(prefix+label+'-policy',policy)
             record=selected(ep,pinmap)
             sref=self.ref(prefix+label+'-selected-record',(json.dumps(record,indent=3,sort_keys=False)+'\n').encode())
-            cfg={'version':1,'owner':'fixture','runtime_root':'/var/lib/fixture','catalog':'/var/lib/fixture/catalog.json',
+            cfg={'version':1,'owner':'fixture','runtime_root':runtime_root,'catalog':'/var/lib/fixture/catalog.json',
                 'source_head':ep['head'],'source_sha256':pinmap,'workflow_sha256':'e'*64,'policy_sha256':'f'*64,'installation_sha256':'d'*64,
                 'owner_intake_policy':dict(pref,path='/etc/fixture/policy-'+ep['head']+'.json'),
                 'native_review_template':dict(tref,path='/etc/fixture/template-'+ep['head']+'.json'),
                 'project_route':{'project_id':unit['project_id'],'project_slug':'fixture'},
                 'catalog_versions':{'inert':['preserve']}}
             if selection_destination=='configuration':
-                cfg['native_harness_boundaries']={'UNIT-1':dict(sref,path='/var/lib/fixture/selections/UNIT-1.json')}
+                cfg['native_harness_boundaries']={'UNIT-1':dict(sref,path=runtime_root+'/selections/UNIT-1.json')}
             return put(prefix+label+'-cfg',cfg),pref,tref,cfg,policy,template,sref
         old=copy.deepcopy(getattr(self,'v1_previous',None)) or typed(before,beforepins,'before')
         cfgref,pref,tref,cfg,policy,template,oldrecord=old
@@ -201,10 +204,10 @@ class SealerTests(unittest.TestCase):
         state={'config_sha256':observed_cfg['sha256'],'tasks':{'UNIT-1':{'native_harness':{'selection_sha256':m.fingerprint(beforeselection['UNIT-1'])},
                 'unknown':{'history':['original','unknown']}}},'original_attempts':[None,{'unknown':True}]}
         if selection_destination=='state':
-            state['tasks']['UNIT-1']['native_publication']={'selection':dict(oldrecord,path='/var/lib/fixture/selections/UNIT-1.json')}
+            state['tasks']['UNIT-1']['native_publication']={'selection':dict(oldrecord,path=runtime_root+'/selections/UNIT-1.json')}
         afterstate=copy.deepcopy(state);afterstate['config_sha256']=nc['sha256']
         if selection_destination=='state':
-            afterstate['tasks']['UNIT-1']['native_publication']['selection']=dict(newrecord,path='/var/lib/fixture/selections/UNIT-1.json')
+            afterstate['tasks']['UNIT-1']['native_publication']['selection']=dict(newrecord,path=runtime_root+'/selections/UNIT-1.json')
         afterstate['tasks']['UNIT-1']['native_harness']['selection_sha256']=m.fingerprint(afterselection['UNIT-1'])
         sr=put(prefix+'state',state);tsr=put(prefix+'target-state',afterstate)
         declared_state=copy.deepcopy(state);declared_state['config_sha256']=cfgref['sha256']

@@ -708,3 +708,59 @@ Historical source/reviews/WIP remain retained separately. Root is sole integrato
 and live writer; production/CIX, rights, ownership, privacy and uncertain-effect
 holds remain. Ordinary source acceptance never qualifies current input instances
 or future final H.
+
+
+### Direct V1 assets APIs
+
+`native_adoption_assets.propose(current_facts, target_proposal, source_package,
+observed=...)` is pure. `observed` maps canonical nonsecret paths to exact raw
+bytes. It validates the direct fact/declaration/observed-before graph, full
+runtime payload semantics, source descriptors, source/package/project bindings,
+reviewed whole-state preservation and the fresh full12 platform payload. Each
+individual target selection needs actual observed raw bytes with the declared
+raw SHA; a serialization of the selection map is insufficient. It returns a
+detached unchanged target proposal. Supplied data is not actor or custody proof.
+
+`prepare(operation_ref, phase_ref)` runs as actual UID1000 and reads only. The
+phase is `prepare` with the existing approved `copy_readset`. It rechecks Root
+metadata custody, exact graph/raw pins, freshness, source acceptance and the
+complete Root-sealed tree/readset/receipt, including individual raw selections.
+No Root-to-application import or callback/command registry is involved. CLI:
+
+```sh
+python3 -I -S -B native_adoption_assets.py --mode prepare --operation-ref JSON --phase-ref JSON
+```
+
+The other finite CLI mode is `propose`, using phase `describe` or `prepare` and
+that same closed readset. It does not create files or install target payloads.
+
+The preparation result is `native-adoption-install-manifest-v1` with exactly
+`version`, `kind`, `operation`, `phase`, `source_package`, `target_proposal`,
+`current_facts`, `source`, `authority`, `copy_readset`, `seal_receipt`,
+`current_binding`, `runtime`, `before`, `files`, `publisher_configuration`.
+Each `files` row has exactly `purpose`, `identifier`, `source`, `destination`,
+`uid`, `gid`, `mode`; source/destination are exact raw references and identifier
+is null except for a selection. Purposes are configuration, policy,
+review_template, state, selection. `before` retains the five actual observed
+refs independently of authorised declarations.
+
+The existing fixed nonsecret protected binding at
+`/etc/offmenu-stokowski-current/binding.json` supplies the actual controller
+runtime. Its configuration raw SHA must match actual observed-before evidence.
+The package installed runtime must equal that runtime; configuration is fixed at
+`/etc/offmenu-stokowski-current/current.json` and whole state at the actual
+runtime's `current-owner.json`. The global config `runtime_root` and snapshot
+paths never choose the state destination. Policy/template destination refs come
+from the exact target config; selection refs come from target config/state.
+Actual existing kernel UID/GID/mode are observed and retained. Missing/new or
+unqualified destination metadata holds; no blanket target permissions are
+invented. Root must revalidate paths, before bytes, metadata and authority under
+the three existing locks before any effect.
+
+There is no target binding row without an explicit Root-authored input ref.
+Root owns assembly and sealing of that separately qualified six-field data.
+There is no generic publisher file row: `publisher_configuration` is only the
+full12 proposal ref for the separate fixed publisher writer. Source-only data
+checks do not qualify actual UID984/Host/dependencies, actual seven consumers,
+permissions, Python, kernel, target data or adoption. Historical prototypes and
+old receipts remain evidence in their original custody.
