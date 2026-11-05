@@ -1349,6 +1349,18 @@ class ContractChangeDetectionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'contract_record_drift'):
             self.guard(self.receipt(),['stable'],{'stable':'0'*64})
 
+    def test_invalid_unrelated_surface_axis_bounds_are_scoped_unknown(self):
+        for value in ({'oversized_description':'x'*4097}, {'too_deep':[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]}):
+            with self.subTest(value_kind=next(iter(value))):
+                self.setUp()
+                self.mutate_after_surface('native',lambda surface:surface['axes'].update(schema=value))
+                proof=self.detection();rows={row['id']:row for row in proof['assessment']['rows']}
+                self.assertEqual(rows['native']['classification'],'unknown')
+                self.assertEqual(rows['stable']['classification'],'unaffected')
+                with self.assertRaisesRegex(ValueError,'contract_alignment_unknown'):
+                    self.guard(self.receipt(),['native'])
+                self.guard(self.receipt(),['stable'])
+
     def test_missing_or_stale_surface_source_schema_and_consumed_pin_are_scoped_unknown(self):
         for fault in ('schema','axis','surface_epoch','missing','source','pin','owner','revision'):
             with self.subTest(fault=fault):

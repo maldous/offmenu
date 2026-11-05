@@ -262,6 +262,9 @@ def _detection_surface(inputs, descriptor, name, scope, epoch, files):
             and all(files.get(n) == pin for n, pin in value['source_sha256'].items()),
             'detection_undeclared_source_surface')
     fields(value['axes'], ' '.join(AXES))
+    # Canonical bounds must fail inside this contract's scoped boundary.
+    for axis in AXES:
+        fingerprint(value['axes'][axis])
     return value
 
 
