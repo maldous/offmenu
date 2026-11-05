@@ -1,5 +1,11 @@
 # Discovery, delivery and maintenance architecture
 
+Current native-adoption source work follows
+[one canonical V1](project-aware-intake.md#canonical-v1-operation-and-current-inputs).
+Historical component/readset descriptions are evidence, not an active adapter
+or permission to translate prepared inputs. Installed service and eventual
+coherent V1 source remain separate facts.
+
 The [repository standard](../standards/repository.md) and retained ADRs define
 source decisions; [task routing](task-routing.md) defines accountable owners.
 [ADR 0005](../adr/0005-autonomous-integration.md) adopts Stokowski for admitted
@@ -301,8 +307,38 @@ continuous BAU. OffMenu and CircularQuay need their own affected-contract
 evidence and actual permissions; do not run an unrelated full-project matrix
 or hold unaffected work. Fixed binding/schema/security limits remain explicit
 until their supported replacement or migration is independently qualified.
-Durability is not a zero-maintenance promise. New schemas, toolchains or provider
-contracts can require genuine reviewed migrations; retain compatibility and
-explicit unsupported cases rather than bypassing them. Where only read-only or
+Durability is not a zero-maintenance promise. External toolchain/provider
+contracts can need genuine reviewed schema changes; retain native versions and
+explicit unsupported cases rather than bypassing them. Current adoption remains
+one V1 without an active old-format compatibility layer. Where only read-only or
 no-op reconciliation is authorized, verify unchanged state and a truthful
 unresolved outcome instead of replaying an uncertain effect.
+
+## Canonical V1 proof and preservation boundary
+
+The [common schema](../../contracts/native-adoption-v1.schema.json) separates
+intent/current facts from late proofs. Establish current V1 directly from
+authoritative requirements and fresh authorized facts, not old `72d9`/`660c`
+plans, settings/readsets or historical provenance. Historical receipts retain
+their original identity: no active legacy reader, relabeling or unknown-effect
+replay. Observed installed bytes alone do not establish current V1 authority.
+
+Target proposals bind exact V1 config/policy/template/patch/header records,
+typed changes and retained grant/role/profile/inert-unknown fingerprints. Root
+source acceptance is independent source-only review, distinct from actual
+candidate/runtime qualification and later baseline/prepared/installed proofs.
+Static/Git/import closure does not prove custody, UID984 observation or admission.
+
+Every phase proof binds the same operation, source, actual actor and evidence.
+Apply needs late prepared/settings/Python/runtime and V1 detection/alignment
+proofs; Root kernel checks before/after, three locks and durable attempt-before-
+stop remain mandatory. Completion needs actual installed seven consumers and
+original intake, then observed activated PID/config/source. Partial/unknown
+effects hold without replay; read-only/no-op reconciliation cannot advance them.
+
+Existing consumed-contract-impact/alignment V1 seven-axis semantics remain.
+Separately owned V1 automatic source/consumer/schema detection and pre-effect
+hooks need their own implementation and independent evidence. Unknown final
+source, desired data or actual proofs stay unknown at their respective stages;
+no dummy pins or global history/CQ/UI gate fills them. No registry, queue,
+coordinator or conversion service is introduced.

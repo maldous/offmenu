@@ -1,0 +1,1793 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:uif:native-adoption:v1",
+  "title": "Canonical native adoption V1 records",
+  "description": "One active canonical V1 only. This schema is data shape, not permission, custody, current-state or implementation proof. Historical incompatible evidence is never converted or relabeled into active inputs.",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/operation"
+    },
+    {
+      "$ref": "#/$defs/currentFacts"
+    },
+    {
+      "$ref": "#/$defs/targetProposal"
+    },
+    {
+      "$ref": "#/$defs/sourcePackage"
+    },
+    {
+      "$ref": "#/$defs/sourceAcceptance"
+    },
+    {
+      "$ref": "#/$defs/selectedHeader"
+    },
+    {
+      "$ref": "#/$defs/consumerSettings"
+    },
+    {
+      "$ref": "#/$defs/stageProof"
+    },
+    {
+      "$ref": "#/$defs/phasePayload"
+    },
+    {
+      "$ref": "#/$defs/activation"
+    },
+    {
+      "$ref": "#/$defs/policy"
+    },
+    {
+      "$ref": "#/$defs/reviewTemplate"
+    },
+    {
+      "$ref": "#/$defs/grant"
+    },
+    {
+      "$ref": "#/$defs/roleProfile"
+    },
+    {
+      "$ref": "#/$defs/newWork"
+    },
+    {
+      "$ref": "#/$defs/deliveryTail"
+    },
+    {
+      "$ref": "#/$defs/configuration"
+    },
+    {
+      "$ref": "#/$defs/state"
+    },
+    {
+      "$ref": "#/$defs/selection"
+    }
+  ],
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "gitHead": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{40}$"
+    },
+    "absolutePath": {
+      "type": "string",
+      "pattern": "^/(?!/)(?!.*(?:^|/)\\.\\.?(/|$))(?!.*\\\\)[^\\u0000-\\u001f]+$"
+    },
+    "relativePath": {
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.\\.?(/|$))(?!.*\\\\)[^\\u0000-\\u001f]+$"
+    },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$"
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$"
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "epoch": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "head",
+        "tree"
+      ],
+      "properties": {
+        "head": {
+          "$ref": "#/$defs/gitHead"
+        },
+        "tree": {
+          "$ref": "#/$defs/gitHead"
+        }
+      }
+    },
+    "projectScope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "repository",
+        "projects",
+        "allowed_paths",
+        "allowed_outcomes"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "project_id",
+              "team_id",
+              "roles"
+            ],
+            "properties": {
+              "project_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "team_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/identifier"
+                },
+                "minItems": 1,
+                "uniqueItems": true
+              }
+            }
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "allowed_paths": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/relativePath"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "allowed_outcomes": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "observe",
+              "prepare",
+              "adopt"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
+    },
+    "axes": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema",
+        "source",
+        "scope_permissions",
+        "validation",
+        "review_publication",
+        "outputs",
+        "recovery"
+      ],
+      "properties": {
+        "schema": {
+          "type": "object"
+        },
+        "source": {
+          "type": "object"
+        },
+        "scope_permissions": {
+          "type": "object"
+        },
+        "validation": {
+          "type": "object"
+        },
+        "review_publication": {
+          "type": "object"
+        },
+        "outputs": {
+          "type": "object"
+        },
+        "recovery": {
+          "type": "object"
+        }
+      }
+    },
+    "semanticConsumer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "role",
+        "current",
+        "required"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "role": {
+          "enum": [
+            "owner-code-config",
+            "policy-role-profile",
+            "review-template",
+            "boundary-primary",
+            "boundary-secondary",
+            "selected-state-header",
+            "publisher-capability"
+          ]
+        },
+        "current": {
+          "$ref": "#/$defs/axes"
+        },
+        "required": {
+          "$ref": "#/$defs/axes"
+        }
+      }
+    },
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation_id",
+        "owner",
+        "project_scope",
+        "baseline",
+        "target",
+        "current_facts",
+        "target_proposal",
+        "source_package",
+        "source_acceptance",
+        "impact",
+        "alignment",
+        "mechanism_pins",
+        "artifact_namespace"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-operation-v1"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_scope": {
+          "$ref": "#/$defs/projectScope"
+        },
+        "baseline": {
+          "$ref": "#/$defs/epoch"
+        },
+        "target": {
+          "$ref": "#/$defs/epoch"
+        },
+        "current_facts": {
+          "$ref": "#/$defs/reference"
+        },
+        "target_proposal": {
+          "$ref": "#/$defs/reference"
+        },
+        "source_package": {
+          "$ref": "#/$defs/reference"
+        },
+        "source_acceptance": {
+          "$ref": "#/$defs/reference"
+        },
+        "impact": {
+          "$ref": "#/$defs/reference"
+        },
+        "alignment": {
+          "$ref": "#/$defs/reference"
+        },
+        "mechanism_pins": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "assets",
+            "publisher_observer",
+            "consumer_validator",
+            "validation_settings",
+            "sealer",
+            "operator",
+            "upgrade",
+            "contract_impact"
+          ],
+          "properties": {
+            "assets": {
+              "$ref": "#/$defs/sha256"
+            },
+            "publisher_observer": {
+              "$ref": "#/$defs/sha256"
+            },
+            "consumer_validator": {
+              "$ref": "#/$defs/sha256"
+            },
+            "validation_settings": {
+              "$ref": "#/$defs/sha256"
+            },
+            "sealer": {
+              "$ref": "#/$defs/sha256"
+            },
+            "operator": {
+              "$ref": "#/$defs/sha256"
+            },
+            "upgrade": {
+              "$ref": "#/$defs/sha256"
+            },
+            "contract_impact": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        },
+        "artifact_namespace": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "root",
+            "operation_directory"
+          ],
+          "properties": {
+            "root": {
+              "$ref": "#/$defs/absolutePath"
+            },
+            "operation_directory": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
+        }
+      }
+    },
+    "originalUnit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identifier",
+        "project_id",
+        "role",
+        "identity",
+        "source",
+        "generation",
+        "original_qualification",
+        "original_attempt"
+      ],
+      "properties": {
+        "identifier": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "role": {
+          "$ref": "#/$defs/identifier"
+        },
+        "identity": {
+          "$ref": "#/$defs/sha256"
+        },
+        "source": {
+          "$ref": "#/$defs/reference"
+        },
+        "generation": {
+          "$ref": "#/$defs/sha256"
+        },
+        "original_qualification": {
+          "$ref": "#/$defs/reference"
+        },
+        "original_attempt": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "currentFacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "owner",
+        "observed_at",
+        "project_scope",
+        "source",
+        "configuration",
+        "policy",
+        "review_template",
+        "state",
+        "selection",
+        "original_units",
+        "semantic_consumers",
+        "authority",
+        "provenance"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-current-facts-v1"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "project_scope": {
+          "$ref": "#/$defs/projectScope"
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "configuration": {
+          "$ref": "#/$defs/reference"
+        },
+        "policy": {
+          "$ref": "#/$defs/reference"
+        },
+        "review_template": {
+          "$ref": "#/$defs/reference"
+        },
+        "state": {
+          "$ref": "#/$defs/reference"
+        },
+        "selection": {
+          "$ref": "#/$defs/reference"
+        },
+        "original_units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/originalUnit"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "semantic_consumers": {
+          "$ref": "#/$defs/semanticConsumers"
+        },
+        "authority": {
+          "$ref": "#/$defs/reference"
+        },
+        "provenance": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "requirements",
+            "current_observations",
+            "construction",
+            "retained_fact_fingerprint"
+          ],
+          "properties": {
+            "requirements": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/reference"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "current_observations": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/reference"
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "construction": {
+              "const": "direct-authoritative-v1"
+            },
+            "retained_fact_fingerprint": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        }
+      }
+    },
+    "targetProposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation_id",
+        "owner",
+        "project_scope",
+        "baseline",
+        "target",
+        "current_facts",
+        "configuration",
+        "policy",
+        "review_template",
+        "publisher_patch",
+        "selected_header",
+        "typed_changes",
+        "retained_grants_fingerprint",
+        "retained_unknowns_fingerprint",
+        "retained_roles_profiles_fingerprint"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-target-proposal-v1"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_scope": {
+          "$ref": "#/$defs/projectScope"
+        },
+        "baseline": {
+          "$ref": "#/$defs/epoch"
+        },
+        "target": {
+          "$ref": "#/$defs/epoch"
+        },
+        "current_facts": {
+          "$ref": "#/$defs/reference"
+        },
+        "configuration": {
+          "$ref": "#/$defs/reference"
+        },
+        "policy": {
+          "$ref": "#/$defs/reference"
+        },
+        "review_template": {
+          "$ref": "#/$defs/reference"
+        },
+        "publisher_patch": {
+          "$ref": "#/$defs/reference"
+        },
+        "selected_header": {
+          "$ref": "#/$defs/reference"
+        },
+        "typed_changes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "before_sha256",
+              "after_sha256",
+              "authority"
+            ],
+            "properties": {
+              "path": {
+                "$ref": "#/$defs/identifier"
+              },
+              "before_sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "after_sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "authority": {
+                "$ref": "#/$defs/reference"
+              }
+            }
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "retained_grants_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "retained_unknowns_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "retained_roles_profiles_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "sourceFile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "$ref": "#/$defs/relativePath"
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "sourcePackage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "source",
+        "files",
+        "static_manifest",
+        "git_evidence",
+        "import_closure",
+        "fixed_siblings"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-source-package-v1"
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sourceFile"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "static_manifest": {
+          "$ref": "#/$defs/reference"
+        },
+        "git_evidence": {
+          "$ref": "#/$defs/reference"
+        },
+        "import_closure": {
+          "$ref": "#/$defs/reference"
+        },
+        "fixed_siblings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "publisher_observer",
+            "assets",
+            "consumer_validator",
+            "validation_settings"
+          ],
+          "properties": {
+            "publisher_observer": {
+              "const": "native_adoption_publisher_observer.py"
+            },
+            "assets": {
+              "const": "native_adoption_assets.py"
+            },
+            "consumer_validator": {
+              "const": "native_adoption_consumer_validator.py"
+            },
+            "validation_settings": {
+              "const": "native_adoption_validation_settings.py"
+            }
+          }
+        }
+      }
+    },
+    "sourceAcceptance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "decision",
+        "owner",
+        "project_scope",
+        "source",
+        "source_package",
+        "source_manifest_sha256",
+        "author_result",
+        "independent_review"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-source-acceptance-v1"
+        },
+        "decision": {
+          "const": "accepted-source-only"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_scope": {
+          "$ref": "#/$defs/projectScope"
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "source_package": {
+          "$ref": "#/$defs/reference"
+        },
+        "source_manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "author_result": {
+          "$ref": "#/$defs/reference"
+        },
+        "independent_review": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "headerRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identifier",
+        "before_fingerprint",
+        "after_fingerprint",
+        "invariant_identity",
+        "invariant_source",
+        "invariant_generation"
+      ],
+      "properties": {
+        "identifier": {
+          "$ref": "#/$defs/identifier"
+        },
+        "before_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "after_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "invariant_identity": {
+          "$ref": "#/$defs/sha256"
+        },
+        "invariant_source": {
+          "$ref": "#/$defs/sha256"
+        },
+        "invariant_generation": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "selectedHeader": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "owner",
+        "project_scope",
+        "baseline",
+        "target",
+        "current_state",
+        "current_configuration",
+        "current_selection",
+        "selected_identifiers",
+        "rows",
+        "whole_before_fingerprint",
+        "whole_after_fingerprint",
+        "unchanged_projection_fingerprint",
+        "header_only",
+        "no_history_or_effect_changes",
+        "review"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-selected-header-v1"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_scope": {
+          "$ref": "#/$defs/projectScope"
+        },
+        "baseline": {
+          "$ref": "#/$defs/epoch"
+        },
+        "target": {
+          "$ref": "#/$defs/epoch"
+        },
+        "current_state": {
+          "$ref": "#/$defs/reference"
+        },
+        "current_configuration": {
+          "$ref": "#/$defs/reference"
+        },
+        "current_selection": {
+          "$ref": "#/$defs/reference"
+        },
+        "selected_identifiers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/headerRow"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "whole_before_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "whole_after_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "unchanged_projection_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "header_only": {
+          "const": true
+        },
+        "no_history_or_effect_changes": {
+          "const": true
+        },
+        "review": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "proofBundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [],
+      "properties": {
+        "baseline_stage": {
+          "$ref": "#/$defs/reference"
+        },
+        "prepared_stage": {
+          "$ref": "#/$defs/reference"
+        },
+        "installed_stage": {
+          "$ref": "#/$defs/reference"
+        },
+        "stage_capture": {
+          "$ref": "#/$defs/reference"
+        },
+        "candidate_qualification": {
+          "$ref": "#/$defs/reference"
+        },
+        "consumer_settings": {
+          "$ref": "#/$defs/reference"
+        },
+        "python": {
+          "$ref": "#/$defs/reference"
+        },
+        "runtime": {
+          "$ref": "#/$defs/reference"
+        },
+        "kernel_before": {
+          "$ref": "#/$defs/reference"
+        },
+        "kernel_after": {
+          "$ref": "#/$defs/reference"
+        },
+        "installed_seven": {
+          "$ref": "#/$defs/reference"
+        },
+        "original_intake": {
+          "$ref": "#/$defs/reference"
+        },
+        "attempt": {
+          "$ref": "#/$defs/reference"
+        },
+        "activation": {
+          "$ref": "#/$defs/reference"
+        },
+        "impact_detection": {
+          "$ref": "#/$defs/reference"
+        },
+        "pre_effect_alignment": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "consumerSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "current_selection",
+        "source_package",
+        "stage",
+        "proofs",
+        "semantic_consumers"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-consumer-settings-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "current_selection": {
+          "$ref": "#/$defs/reference"
+        },
+        "source_package": {
+          "$ref": "#/$defs/reference"
+        },
+        "stage": {
+          "enum": [
+            "baseline",
+            "prepared",
+            "installed"
+          ]
+        },
+        "proofs": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "stage_capture",
+            "python",
+            "runtime"
+          ],
+          "properties": {
+            "stage_capture": {
+              "$ref": "#/$defs/reference"
+            },
+            "python": {
+              "$ref": "#/$defs/reference"
+            },
+            "runtime": {
+              "$ref": "#/$defs/reference"
+            }
+          }
+        },
+        "semantic_consumers": {
+          "$ref": "#/$defs/semanticConsumers"
+        }
+      }
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "role",
+        "uid",
+        "gid"
+      ],
+      "properties": {
+        "role": {
+          "enum": [
+            "root",
+            "publisher",
+            "consumer"
+          ]
+        },
+        "uid": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "gid": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "stageProof": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "stage",
+        "actor",
+        "source",
+        "observed_at",
+        "current_facts",
+        "evidence",
+        "read_only"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-stage-proof-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "stage": {
+          "enum": [
+            "baseline",
+            "prepared",
+            "installed"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/actor"
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "current_facts": {
+          "$ref": "#/$defs/reference"
+        },
+        "evidence": {
+          "$ref": "#/$defs/reference"
+        },
+        "read_only": {
+          "const": true
+        }
+      }
+    },
+    "phasePayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "phase",
+        "proofs"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-phase-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "phase": {
+          "enum": [
+            "describe",
+            "prepare",
+            "baseline",
+            "prepared",
+            "installed",
+            "validate",
+            "intake",
+            "seal",
+            "apply",
+            "reconcile"
+          ]
+        },
+        "proofs": {
+          "$ref": "#/$defs/proofBundle"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "phase": {
+                "const": "apply"
+              }
+            },
+            "required": [
+              "phase"
+            ]
+          },
+          "then": {
+            "properties": {
+              "proofs": {
+                "required": [
+                  "prepared_stage",
+                  "consumer_settings",
+                  "python",
+                  "runtime",
+                  "impact_detection",
+                  "pre_effect_alignment"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "activation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "attempt",
+        "installed_stage",
+        "installed_seven",
+        "original_intake",
+        "kernel_after",
+        "pid",
+        "configuration_sha256",
+        "source",
+        "observed_at",
+        "status"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-activation-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "attempt": {
+          "$ref": "#/$defs/reference"
+        },
+        "installed_stage": {
+          "$ref": "#/$defs/reference"
+        },
+        "installed_seven": {
+          "$ref": "#/$defs/reference"
+        },
+        "original_intake": {
+          "$ref": "#/$defs/reference"
+        },
+        "kernel_after": {
+          "$ref": "#/$defs/reference"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "configuration_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "status": {
+          "const": "activated-observed"
+        }
+      }
+    },
+    "grant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "id",
+        "project_id",
+        "role",
+        "profile",
+        "authority",
+        "permissions",
+        "source_constraints",
+        "retained_fields"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-grant-v1"
+        },
+        "id": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "role": {
+          "$ref": "#/$defs/identifier"
+        },
+        "profile": {
+          "$ref": "#/$defs/identifier"
+        },
+        "authority": {
+          "$ref": "#/$defs/reference"
+        },
+        "permissions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "source_constraints": {
+          "$ref": "#/$defs/reference"
+        },
+        "retained_fields": {
+          "type": "object"
+        }
+      }
+    },
+    "roleProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "role",
+        "project_id",
+        "profile",
+        "validation",
+        "authority",
+        "retained_fields"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-role-profile-v1"
+        },
+        "role": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "profile": {
+          "$ref": "#/$defs/identifier"
+        },
+        "validation": {
+          "$ref": "#/$defs/reference"
+        },
+        "authority": {
+          "$ref": "#/$defs/reference"
+        },
+        "retained_fields": {
+          "type": "object"
+        }
+      }
+    },
+    "newWork": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "grants",
+        "authority"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-new-work-v1"
+        },
+        "grants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/grant"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "authority": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "owner",
+        "project_scope",
+        "source",
+        "new_work",
+        "roles_profiles",
+        "review_template",
+        "authority",
+        "retained_fields",
+        "delivery_tail"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-policy-v1"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_scope": {
+          "$ref": "#/$defs/projectScope"
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "new_work": {
+          "$ref": "#/$defs/newWork"
+        },
+        "roles_profiles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/roleProfile"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "review_template": {
+          "$ref": "#/$defs/reference"
+        },
+        "authority": {
+          "$ref": "#/$defs/reference"
+        },
+        "retained_fields": {
+          "type": "object"
+        },
+        "delivery_tail": {
+          "$ref": "#/$defs/deliveryTail"
+        }
+      }
+    },
+    "reviewTemplate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "owner",
+        "project_scope",
+        "source",
+        "source_package",
+        "required_checks",
+        "original_units",
+        "authority",
+        "retained_fields",
+        "policy_grants_fingerprint"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-review-template-v1"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_scope": {
+          "$ref": "#/$defs/projectScope"
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "source_package": {
+          "$ref": "#/$defs/reference"
+        },
+        "required_checks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "original_units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/originalUnit"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "authority": {
+          "$ref": "#/$defs/reference"
+        },
+        "retained_fields": {
+          "type": "object"
+        },
+        "policy_grants_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "semanticConsumers": {
+      "type": "array",
+      "minItems": 7,
+      "maxItems": 7,
+      "items": false,
+      "prefixItems": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/semanticConsumer"
+            },
+            {
+              "properties": {
+                "id": {
+                  "const": "current-owner-code-config"
+                },
+                "role": {
+                  "const": "owner-code-config"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/semanticConsumer"
+            },
+            {
+              "properties": {
+                "id": {
+                  "const": "owner-policy-new-role-profile-associations"
+                },
+                "role": {
+                  "const": "policy-role-profile"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/semanticConsumer"
+            },
+            {
+              "properties": {
+                "id": {
+                  "const": "generic-current-review-template"
+                },
+                "role": {
+                  "const": "review-template"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/semanticConsumer"
+            },
+            {
+              "properties": {
+                "id": {
+                  "const": "boundary-current-context-UIF-102"
+                },
+                "role": {
+                  "const": "boundary-primary"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/semanticConsumer"
+            },
+            {
+              "properties": {
+                "id": {
+                  "const": "boundary-current-context-UIF-117"
+                },
+                "role": {
+                  "const": "boundary-secondary"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/semanticConsumer"
+            },
+            {
+              "properties": {
+                "id": {
+                  "const": "current-state-header"
+                },
+                "role": {
+                  "const": "selected-state-header"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "allOf": [
+            {
+              "$ref": "#/$defs/semanticConsumer"
+            },
+            {
+              "properties": {
+                "id": {
+                  "const": "publisher-role-capability"
+                },
+                "role": {
+                  "const": "publisher-capability"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "deliveryTail": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "source",
+        "review_template_sha256",
+        "retained_fields"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-delivery-tail-v1"
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "review_template_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "retained_fields": {
+          "type": "object"
+        }
+      }
+    },
+    "configuration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "owner",
+        "project_scope",
+        "source",
+        "source_package",
+        "policy",
+        "review_template",
+        "runtime",
+        "authority",
+        "retained_fields"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-configuration-v1"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_scope": {
+          "$ref": "#/$defs/projectScope"
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "source_package": {
+          "$ref": "#/$defs/reference"
+        },
+        "policy": {
+          "$ref": "#/$defs/reference"
+        },
+        "review_template": {
+          "$ref": "#/$defs/reference"
+        },
+        "runtime": {
+          "$ref": "#/$defs/reference"
+        },
+        "authority": {
+          "$ref": "#/$defs/reference"
+        },
+        "retained_fields": {
+          "type": "object"
+        }
+      }
+    },
+    "state": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "owner",
+        "project_scope",
+        "configuration",
+        "selected_units",
+        "whole_state_fingerprint",
+        "original_observation",
+        "authority"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-state-v1"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_scope": {
+          "$ref": "#/$defs/projectScope"
+        },
+        "configuration": {
+          "$ref": "#/$defs/reference"
+        },
+        "selected_units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/originalUnit"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "whole_state_fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "original_observation": {
+          "$ref": "#/$defs/reference"
+        },
+        "authority": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "selectionRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "identifier",
+        "fingerprint",
+        "identity",
+        "source",
+        "generation"
+      ],
+      "properties": {
+        "identifier": {
+          "$ref": "#/$defs/identifier"
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "identity": {
+          "$ref": "#/$defs/sha256"
+        },
+        "source": {
+          "$ref": "#/$defs/sha256"
+        },
+        "generation": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "selection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "owner",
+        "project_scope",
+        "configuration",
+        "state",
+        "selected_identifiers",
+        "rows",
+        "authority"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-selection-v1"
+        },
+        "owner": {
+          "$ref": "#/$defs/identifier"
+        },
+        "project_scope": {
+          "$ref": "#/$defs/projectScope"
+        },
+        "configuration": {
+          "$ref": "#/$defs/reference"
+        },
+        "state": {
+          "$ref": "#/$defs/reference"
+        },
+        "selected_identifiers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/identifier"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/selectionRow"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "authority": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    }
+  },
+  "x-semantic-rules": [
+    "All active project-owned record kinds/versions, including current policy new_work and review template, are the V1 definitions here. External library, language, standard and dependency versions remain unchanged.",
+    "Construct canonical current facts/policy/template/grants directly from authoritative requirements and fresh observed facts. Opaque incompatible installed bytes and old qualification/attempt records are evidence only; no legacy active reader, conversion, blind version retag, or prepared72d9/660c parsing.",
+    "Root custody, exact kernel identity, canonical no-alias/no-symlink/no-hardlink file and directory modes, protected paths and approved closure are actor checks before private reads. Worker JSON and hashes never grant authority. Fixed sibling filenames do not permit a caller-selected executable.",
+    "Resolve every reference by exact raw bytes and version/kind before use. All operation/reference/source/project/owner relationships must match. The common operation contains no mandatory future stage proof; absent final target/source acceptance means no sealed operation yet, never dummy pins.",
+    "The semantic consumer IDs/order are the seven existing contract labels fixed by semanticConsumers. Their historical UIF-102/UIF-117 slot labels are not instructions to hardcode selected issue IDs: actual selected identifiers, roles, headers and project bindings come from current authoritative facts. All seven axes and whole-header invariants are mandatory.",
+    "Selected identifiers equal row identifier set exactly; check each before/after fingerprint against actual current and reviewed target bytes, invariant identity/source/generation, whole-state unchanged projection and no history/effect changes, not only selected rows.",
+    "Qualify before/target review-template raw byte hashes against their exact configuration/policy/source/package references and full bodies. Policy review_template pin equals actual target template. Retain ordered authorized grants/roles/profiles and inert unknown fields; unknown permission-bearing authority is refused, not treated as inert.",
+    "Retained fields preserve source-bound unknown inert data. They are never executed or interpreted as new authority; Root must identify unknown authority before constructing the canonical record. This is semantic preservation from facts, not translation of an old payload.",
+    "Source package must include exact observer/assets and consumer/settings fixed sibling bytes and complete static/Git/import closures. Root sealer and operator use approved stdlib byte processing, never application imports or a Root-to-app trampoline.",
+    "Phase proofs must bind this identical operation reference, selected source, actor and phase; publisher observations require actual UID984/GID976, consumer validation UID1000, privileged effects separately admitted Root. Baseline source equals baseline; prepared/installed equals target. No positive identity from mocked evidence.",
+    "Sealing copies approved operation/current facts/package bytes and manifest only; it does not rewrite old metadata references or require future capture/settings/activation. Late-bind actual stage proofs after bootstrap.",
+    "Before effect Root holds the three existing locks, checks actual kernel quiescence before/after, durably creates one attempt before stop, and runs the V1 source/contract/schema detection plus existing impact/alignment hook. After install verify all seven consumers and exact original intake, actual activated PID/config/source, then complete.",
+    "Unknown or partial effect, unsupported schema, wrong project/role, changed custody or missing actual proof holds without replay or automatic rollback. Read-only/no-op reconciliation preserves original operation identity and does not advance unresolved effects.",
+    "Existing consumed-contract-impact-v1 and consumed-contract-alignment-v1 seven-axis semantics remain direct-fact contracts. New detection proof is V1 and owner126-defined; hooks owner128. Source spec is not mechanism implementation or live readiness.",
+    "Prevent content-hash reference cycles: review template binds independently fingerprinted authorized grant facts, not the policy file that pins that template. Header review binds the projection content fingerprint excluding its review reference. Source-package manifest/closures do not include their own descriptor or the operation/proofs that reference them.",
+    "Policy delivery_tail.source equals policy source; delivery_tail.review_template_sha256 equals the exact canonical review_template reference raw SHA and actual bytes. Before and target full template bodies match their configuration/source/package pins; only reviewed typed source/template changes may differ. Roles/profiles/grants ordering and retained inert fields match fresh authorized facts and their independently reviewed preservation fingerprints.",
+    "CurrentFacts references resolve to canonical configuration/policy/reviewTemplate/state/selection records defined here. Their original_observation/current_observations references retain raw installed facts as opaque evidence and do not authorize an active old-version parser/converter. Root facts construction is direct under authoritative requirements.",
+    "No source/record hash cycle: configuration may reference policy and template, policy pins template; template binds policy_grants_fingerprint, never policy-file SHA. Whole-state fingerprint excludes its own fingerprint field and evidence references. Header review binds content excluding review reference."
+  ]
+}

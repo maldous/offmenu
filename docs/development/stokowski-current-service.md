@@ -1,5 +1,11 @@
 # Current Stokowski service lifecycle
 
+The next coherent adoption follows
+[one canonical V1](project-aware-intake.md#canonical-v1-operation-and-current-inputs).
+This specification does not change the installed service or qualify earlier
+source as V1-ready. No active V2/V3 reader, adapter, prepared-input conversion
+or historical-receipt relabeling is permitted.
+
 This guide describes the intended service lifecycle and its handover boundary.
 The existing [UIF-120](https://linear.app/maldous/issue/UIF-120) and
 [UIF-130](https://linear.app/maldous/issue/UIF-130) records hold current acceptance;
@@ -149,3 +155,28 @@ queue, controller, routine operator workflow or blanket audit follows.
 Supported read-only/no-op reconciliation does not start, stop, publish or advance
 an unresolved operation. Report the original evidence and any remaining hold;
 source tooling and tests alone do not prove installed recovery or live adoption.
+
+## Current V1 preparation, effects and evidence
+
+The common operation binds actual baseline/selected target, current V1 facts,
+proposal/package and source acceptance/impact/alignment. No future captures,
+settings, activation or PID receipt is required before approved pure byte-copy
+bootstrap. Unknown final source means no sealed instance, not a guessed hash.
+
+Root and qualified UID984/UID1000 actors consume that same operation with finite
+phase input under existing custody/identity boundaries. Actual stage observations
+are separate V1 proofs. Fresh facts bind ordered authorized grant/role/profile
+preservation, before/target template bytes and whole selected-header invariants.
+Old installed bytes, original qualification and attempts are evidence only,
+not permission to convert or replay incompatible current inputs.
+
+Before effects check V1 detection/current impact/alignment, actual Root kernel
+quiescence, three locks and approved closures; create the durable attempt before
+stop. After installation verify all seven semantic IDs/axes and original intake,
+then actual activated PID/config/source before completion. Unknown/partial
+stop/start/effects hold without replay. Inspection, schema-valid JSON, rendered
+bytes or source-only fixtures establish neither live readiness nor authority.
+
+Existing source owners implement these obligations; Root retains sole final
+integration/live action. This specification creates no new service, registry,
+controller, recurring manual workflow or other-project admission.

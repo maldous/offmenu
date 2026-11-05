@@ -1,5 +1,10 @@
 # Project-aware current intake
 
+The active native-adoption contract is **one canonical V1**. Earlier source and
+legacy-routing descriptions below are historical evidence and security context;
+they permit no active V2/V3 reader, compatibility join, conversion or relabeling.
+See [the canonical contract](#canonical-v1-operation-and-current-inputs).
+
 UIF's [general harness design](native-platform-harness.md#general-framework-and-qualified-project-bindings)
 serves subprojects. The default two-route example below describes the legacy
 OffMenu/UIF binding. The explicit assessment context described next is a separate,
@@ -369,12 +374,90 @@ the supported project, role, toolchain and owner-reviewed outcome.
 
 Verify selection with successive eligible units whose source/configuration
 changes, cross-project and wrong-role refusal, duplicate intake/retry and restart
-from partial/unknown state. Genuine schema upgrades need explicit old/new reader
-compatibility or a reviewed migration with retained prior-state custody. A new
-version is not permission to discard old fields, waive schema validation or
+from partial/unknown state. Unknown or incompatible active adoption schemas
+hold. Current inputs are established directly under canonical V1 with reviewed
+requirements and retained prior-state custody, never active legacy translation.
+A changed requirement is not permission to discard old fields, waive validation or
 reissue an uncertain operation under a fresh ID. Current legacy fixed routing
 and finite assessment boundaries described above remain scoped restrictions
 until their own reviewed replacement is qualified.
 An authorized read-only/no-op reconciliation uses the original snapshot and
 reports unresolved facts without editing it, allocating a new attempt or
 expanding the selected project role.
+
+## Canonical V1 operation and current inputs
+
+[The schema](../../contracts/native-adoption-v1.schema.json) defines exact closed
+record shapes: `version: 1` and the specified V1 `kind`. Unknown kinds, keys and
+versions refuse. Its `x-semantic-rules` are mandatory cross-record/actor checks;
+JSON Schema alone cannot prove them or grant authority. This is not a registry.
+
+`native-adoption-operation-v1` requires `operation_id`, `owner`, `project_scope`,
+`baseline`, `target`, `current_facts`, `target_proposal`, `source_package`,
+`source_acceptance`, `impact`, `alignment`, `mechanism_pins` and
+`artifact_namespace`, plus `version`/`kind`. Epochs have exact `head`/`tree`;
+references are exactly `{path,sha256}` over raw bytes. Unknown final target
+means no sealed instance yet, not a dummy hash. Future stage captures, settings
+and activation/PID receipts are absent from the intent prerequisites.
+
+`native-adoption-current-facts-v1` binds fresh authoritative requirements,
+configuration, policy, review template, state, selection and original unit
+identity/source/generation/qualification/attempt evidence. Provenance records
+`direct-authoritative-v1`. Current configuration, policy, new-work, grant,
+role-profile, delivery-tail, review-template, state and selection all have exact
+V1 definitions in the schema. Opaque installed observations are evidence only;
+neither old prepared rows nor a legacy parser creates current V1 authority.
+
+Grants bind ID, project, role, profile, authority, permissions and source
+constraints; preserve their authorized order. Roles/profiles and inert unknowns
+retain source-bound meaning and independent preservation fingerprints. Unknown
+permission-bearing authority holds rather than becoming inert defaults. Policy
+delivery-tail source and template SHA equal the actual policy source and exact
+template bytes. Qualify before and target full template bodies against their
+configuration/policy/source/package references before permitting a typed hash
+change. This preserves the template-pin requirement without a conversion layer.
+
+The template binds independently fingerprinted grant facts, not the policy file
+that pins that template, avoiding a content-hash cycle. Package manifests/closures
+exclude their own descriptors and the operation/proofs referencing them. State
+and header fingerprints exclude their own fingerprint/review references as
+specified; reviewers still check the whole protected projection, not an arbitrary
+subset. Each selected-header row binds `identifier`, `before_fingerprint`,
+`after_fingerprint`, `invariant_identity`, `invariant_source` and
+`invariant_generation`, with exact current state/config/selection refs and
+selected identifiers. Whole before/after/unchanged fingerprints, Root review,
+`header_only: true` and `no_history_or_effect_changes: true` are mandatory.
+
+The seven existing semantic IDs/order remain `current-owner-code-config`,
+`owner-policy-new-role-profile-associations`, `generic-current-review-template`,
+`boundary-current-context-UIF-102`, `boundary-current-context-UIF-117`,
+`current-state-header` and `publisher-role-capability`. Each has all seven axes:
+`schema`, `source`, `scope_permissions`, `validation`, `review_publication`,
+`outputs`, `recovery`. Historical issue strings are semantic slot labels; actual
+selected issues/headers/project permissions come from verified facts. No fixed
+head, grant count, path count or executed issue list is part of the mechanism.
+
+## V1 actor and phase interface
+
+All actors take the same `operation_ref={path,sha256}` and separate `phase_ref`
+for `native-adoption-phase-v1`. Finite phases are `describe`, `prepare`,
+`baseline`, `prepared`, `installed`, `validate`, `intake`, `seal`, `apply` and
+`reconcile`; `proofs` supplies actual references at the appropriate phase. There
+is no legacy `asset_plan` key bridge or separate consumer plan. Pure APIs grant
+no authority. Exact actor APIs are:
+
+| Surface | Interface |
+| --- | --- |
+| Assets/observer | Pure `propose(current_facts, target_proposal, source_package)` before captures; `prepare(operation_ref, phase_ref)` and `observe(operation_ref, phase_ref)`. |
+| Settings/consumer | `build_settings(operation_ref, phase_ref)`; `validate(operation_ref, settings_ref, phase_ref, mode='semantic'|'intake')`. |
+| Sealer | `seal(operation_ref, phase_ref)`: approved V1 operation/current-fact/package byte copies and manifest only, no old-reference rewriting or application imports. |
+| Operator | `render(operation_ref, phase_ref)`, separately admitted `execute(operation_ref, phase_ref)` and read-only/no-op `reconcile(operation_ref, phase_ref)`. |
+
+Consumer settings use that same operation/current selection/package and separate
+actual stage-capture/Python/runtime proof refs. Stage proofs bind the operation,
+source, actual actor and evidence. Source packages include actual static/Git/import
+closure and fixed observer/assets and consumer/settings sibling filenames from
+the schema. Root stdlib components never import application code. These are
+source implementation obligations, not claims earlier code, fixtures or current
+data already satisfy them. Root owns final integration; existing source owners
+implement and reviewers qualify their own exact V1 pairs.
