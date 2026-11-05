@@ -5,11 +5,18 @@ All references select bounded private metadata; never select secrets/raw logs.
 Returned canonical bytes are pinned content, not permission to mutate a host.
 """
 import argparse
+import importlib
 import json
 import os
 from pathlib import Path
 import re
+import sys
 import time
+
+# Root executes the separately reviewed stdlib sealer/operator directly. Refuse
+# this maintained-code preparation CLI before importing application modules.
+if __name__ == '__main__' and os.geteuid() == 0:
+    raise SystemExit('adoption preparation requires an unprivileged operator')
 
 from native_harness_contract import (
     fingerprint, load_release_policy, validate_handoff, validate_release_candidate,
@@ -26,6 +33,11 @@ TARGETS = {
     'owner_config': str(owner_install.CONFIG),
     'publisher': publisher_install.TARGET,
     'publisher_config': publisher_install.CONFIG_DIR,
+}
+ARTIFACT_PREPARERS = {
+    'assets': 'native_adoption_assets',
+    'validation-settings': 'native_adoption_validation_settings',
+    'render-operator': 'native_adoption_operator',
 }
 
 
@@ -253,7 +265,26 @@ def prepare(request, policy, *, evidence_root, accepted=None, now=None):
     return owner_install.encoded(packet)
 
 
+def artifact_main(argv):
+    """Route finite preparation stages; never a privileged actor trampoline."""
+    parser = argparse.ArgumentParser(description='Prepare adoption artifacts without host activation.')
+    parser.add_argument('stage', choices=tuple(ARTIFACT_PREPARERS))
+    parser.add_argument('arguments', nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    try:
+        require(os.geteuid() != 0, 'unprivileged_artifact_preparation_required')
+        module = importlib.import_module(ARTIFACT_PREPARERS[args.stage])
+        result = module.main(args.arguments)
+        require(result is None or type(result) is int and 0 <= result <= 125, 'artifact_exit_status')
+    except (OSError, ValueError, TypeError, RecursionError, ImportError, AttributeError):
+        parser.exit(2, 'adoption artifact preparation rejected\n')
+    return 0 if result is None else result
+
+
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ['artifacts']:
+        return artifact_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('request', type=Path)
     parser.add_argument('--policy', type=Path, required=True)

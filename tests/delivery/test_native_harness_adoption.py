@@ -4,9 +4,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -291,3 +293,55 @@ class AdoptionTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertEqual(result.stderr, 'adoption preflight rejected\n')
         self.assertEqual(result.stdout, '')
+
+
+class ArtifactPreparationCliTests(unittest.TestCase):
+    def test_supported_preparers_receive_only_their_arguments(self):
+        for stage, module_name in adoption.ARTIFACT_PREPARERS.items():
+            observed = []
+            module = SimpleNamespace(main=lambda arguments: observed.append(arguments) or 0)
+            with self.subTest(stage=stage), patch.object(adoption.os, 'geteuid', return_value=1000), \
+                 patch.object(adoption.importlib, 'import_module', return_value=module) as loader:
+                self.assertEqual(adoption.main(['artifacts', stage, '--operation', '/fixture/operation.json']), 0)
+            loader.assert_called_once_with(module_name)
+            self.assertEqual(observed, [['--operation', '/fixture/operation.json']])
+
+    def test_unknown_and_privileged_stages_cannot_select_a_module(self):
+        for stage in ('seal', 'invoke', 'observe-publisher', 'validate-consumers', 'arbitrary.module'):
+            with self.subTest(stage=stage), patch.object(adoption.os, 'geteuid', return_value=1000), \
+                 patch.object(adoption.importlib, 'import_module') as loader, \
+                 patch.object(sys, 'stderr'), self.assertRaises(SystemExit) as refused:
+                adoption.main(['artifacts', stage])
+            self.assertEqual(refused.exception.code, 2)
+            loader.assert_not_called()
+
+    def test_root_preparation_refuses_before_loading_a_preparer(self):
+        with patch.object(adoption.os, 'geteuid', return_value=0), \
+             patch.object(adoption.importlib, 'import_module') as loader, \
+             patch.object(sys, 'stderr'), self.assertRaises(SystemExit) as refused:
+            adoption.main(['artifacts', 'assets'])
+        self.assertEqual(refused.exception.code, 2)
+        loader.assert_not_called()
+
+    def test_cli_root_guard_precedes_application_imports(self):
+        import builtins
+        actual_import = builtins.__import__
+        def checked_import(name, *args, **kwargs):
+            if name in ('native_harness_contract', 'protected_owner_install', 'protected_publisher_install'):
+                self.fail('Root CLI imported maintained application code')
+            return actual_import(name, *args, **kwargs)
+        with patch.object(os, 'geteuid', return_value=0), \
+             patch.object(sys, 'argv', ['native_harness_adoption.py', 'artifacts', 'assets']), \
+             patch('builtins.__import__', side_effect=checked_import), self.assertRaises(SystemExit) as refused:
+            runpy.run_path(str(ROOT / 'tools/delivery/native_harness_adoption.py'), run_name='__main__')
+        self.assertEqual(str(refused.exception), 'adoption preparation requires an unprivileged operator')
+
+    def test_preparer_failure_does_not_fall_back_or_select_another_role(self):
+        module = SimpleNamespace(main=lambda _: (_ for _ in ()).throw(ValueError('private fixture input')))
+        with patch.object(adoption.os, 'geteuid', return_value=1000), \
+             patch.object(adoption.importlib, 'import_module', return_value=module) as loader, \
+             patch.object(sys, 'stderr') as stderr, self.assertRaises(SystemExit) as refused:
+            adoption.main(['artifacts', 'assets'])
+        self.assertEqual(refused.exception.code, 2)
+        loader.assert_called_once_with('native_adoption_assets')
+        self.assertNotIn('private fixture input', str(stderr.mock_calls))
