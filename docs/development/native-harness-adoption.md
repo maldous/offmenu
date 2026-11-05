@@ -551,3 +551,79 @@ recognises direct-script process arguments; it does not accept this `-c` launche
 Do not claim that helper passed for this configuration. Use the actual selected
 service arguments and the original operation's effect readback as the scoped
 operational evidence until that separate diagnostic interface is updated.
+
+
+## Root bootstrap sealer (version 2)
+
+`tools/delivery/native_adoption_sealer.py` is a standalone stdlib program. Run
+it directly under separately authorized Root execution; the maintained adoption
+CLI must never import it as a Root trampoline. Source acceptance and its synthetic
+tests do not authorize sealing, callbacks, installation or services.
+
+The finite CLI is `preflight|seal|reconcile --manifest PATH --sha256 SHA256
+--bytes N`; `main(argv=None)` returns 0 with one JSON result or 2 with a bounded
+refusal on stderr. Root must approve and seal the operation manifest first:
+Root-owned, mode 0444, one link, no symlink/ACL and Root-controlled ancestors.
+A worker-supplied hash alone is insufficient. No caller target, command, executable,
+callback, permission-repair or overwrite switch exists.
+
+The operation JSON has exactly these keys:
+
+- `version: 2`, `kind: "root-bootstrap-sealing"`, `project: "offmenu"`.
+- `baseline` and `target`, each `{head, tree}` with full Git object IDs.
+- `safe_manifest`, `source_plan`, `source_index`, `publisher_helper`, each a
+  complete `{path, sha256, bytes, uid}` input ref.
+- `metadata_inputs`, a map of complete refs bound to the safe readset.
+- `runtime_files`, a nonempty bounded list of existing Root runtime refs.
+- `live_before`, exactly the current controller config/binding, publisher config
+  and publisher closure refs. Root reads their actual bytes and checks their pins;
+  private publisher bytes are neither parsed nor exported.
+
+The approved safe JSON has `version: 2`, `kind: "root-bootstrap-readset"`,
+`project`, `head`, `tree`, plain `{path,sha256}` refs `source_plan` and `helper`,
+and `metadata_readset`. Every row has `name`, `source` (plain ref) and `bytes`.
+The fixed payload rows and outer-plan path leaves are the module's `REWRITES`
+schema. Those rows also require their exact `destination_relative`,
+`outer_plan_path_rewrites`, `mode: "copy_unchanged_bytes"`, and
+`sha256_unchanged: true`. Additional required non-rewrite rows are
+`asset_plan_original`, `qualified_view`, `qualified_spec`, `role_source_policy`
+and `import_manifest`. Unknown/missing rows require explicit schema migration.
+Root must classify every approved input as nonsecret; no cached owner-state or
+original private qualification bodies belong in this readset.
+
+The original asset plan retains its existing typed fields, including `head`,
+`tree`, `actual_source`, actual installed publisher capture and before packet,
+policy reference, qualification and source refs. The safe readset closes its
+public input bytes. The sealer derives a separate outer plan by rewriting only
+specified path leaves and adding byte-identical sealed public spec and original
+policy refs. Payload bodies, retained history, ordered grants and unknown policy
+fields stay intact. Allowed policy changes are source head, review-template pin
+and each existing grant's producer pin; their target source hashes are checked.
+Adding/reordering grants, changing projects or schema changes refuses.
+
+`import_manifest` is Root-validated operation data with `{version:1, head, tree,
+files:{relativePath:sha256}}`. The source index has `{head, tree, source_root,
+files:{relativePath:completeRef}}`. Root approves its exact source checkout below
+`/home/user/src/`; there is no CLI source-root selector. The closure is the union
+of the target controller pins, publisher source/code pins and import manifest.
+Every overlapping pin must agree. Actual Git top-level, HEAD, tree and every blob
+must match physical stable bytes. Python local static imports, package initializers
+and literal JS imports must be included. Dynamic/external runtime dependencies
+still require the existing Root runtime and actual actor import qualification;
+this bootstrap does not claim that qualification. Closure size is bounded, never
+hardcoded to a revision's observed file count.
+
+The only destination is `/opt/offmenu-adoption-<target head first 12 hex>`.
+`preflight` reads and checks inputs without writes. `seal` creates a new tree,
+0444 files, 0755 directories, then `seal-receipt.json`; an existing or partial tree
+always refuses copying. Receipt version 1/kind `root-bootstrap-sealing-receipt-v2`
+binds the operation manifest hash, target and exact output hashes/lengths.
+`reconcile` performs exact read-only custody/content/receipt verification. It
+reconstructs outputs from the same approved inputs but does not demand old live
+before pins after adoption; it cannot seal, repair or replay anything. Unknown
+files, incomplete receipts or changed inputs remain held for Root reconciliation.
+
+The bootstrap contains only source, nonsecret assets and the publisher observer.
+Canonical prepared captures, final validator settings, alignment and final
+operator qualification occur later in their existing sequence. None is a
+circular prerequisite to bootstrap. The sealer never executes its copied helper.
