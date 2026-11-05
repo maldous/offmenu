@@ -308,10 +308,12 @@ def _intake_unit(graph):
 
 def _original_ref(reference):
     """Original immutable bytes are evidence, never a current policy parser."""
-    settings.exact_reference(reference)
+    settings.lexical_reference(reference)
     path = reference['path']
     need(not any(path == prefix or path.startswith(prefix + '/') for prefix in
-        ('/etc/offmenu-publisher', '/opt/offmenu-publisher', '/proc', '/sys', '/dev')), 'private_original_reference')
+        ('/etc/offmenu-publisher', '/opt/offmenu-publisher', '/var/lib/offmenu-publisher',
+         '/proc', '/sys', '/dev')), 'private_original_reference')
+    settings.exact_reference(reference)
     raw = settings.read(path)
     need(settings.sha(raw) == reference['sha256'], 'original_raw_reference_drift')
     return raw

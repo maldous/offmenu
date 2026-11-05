@@ -566,6 +566,44 @@ class ConsumerValidatorTests(unittest.TestCase):
                 C.validate_wire(S.actor_wire(f.op_ref,other),capture=True)
             self.assertEqual(capture.call_count,1)
 
+    def test_original_private_refs_refused_before_resolve_stat_or_read(self):
+        for root in ('/etc/offmenu-publisher', '/opt/offmenu-publisher',
+                     '/var/lib/offmenu-publisher', '/proc', '/sys', '/dev'):
+            for path in (root, root + '/original-policy.json'):
+                with self.subTest(path=path), \
+                     patch.object(Path,'resolve') as resolve, \
+                     patch.object(Path,'stat') as stat, \
+                     patch.object(S,'exact_reference',wraps=S.exact_reference) as exact, \
+                     patch.object(S,'read') as read:
+                    with self.assertRaisesRegex(ValueError,'private_original_reference'):
+                        C._original_ref({'path':path,'sha256':'a'*64})
+                    resolve.assert_not_called();stat.assert_not_called()
+                    exact.assert_not_called();read.assert_not_called()
+        with patch.object(Path,'resolve') as resolve, patch.object(S,'read') as read:
+            for reference in ({'path':'/tmp/../etc/offmenu-publisher/policy','sha256':'a'*64},
+                              {'path':'/tmp/original-policy','sha256':'invalid'}):
+                with self.subTest(reference=reference),self.assertRaises(ValueError):
+                    C._original_ref(reference)
+            resolve.assert_not_called();read.assert_not_called()
+
+    def test_original_permitted_policy_attempt_refs_keep_canonical_and_hash_checks(self):
+        for name,raw in (('original-policy.json',b'{"policy":"synthetic"}'),
+                         ('original-attempt.json',b'{"result":"synthetic"}')):
+            path=self.f.root/name;path.write_bytes(raw)
+            reference={'path':str(path),'sha256':S.sha(raw)}
+            with self.subTest(name=name), \
+                 patch.object(S,'exact_reference',wraps=S.exact_reference) as exact, \
+                 patch.object(S,'read',wraps=S.read) as read:
+                self.assertEqual(C._original_ref(reference),raw)
+                exact.assert_called_once_with(reference);read.assert_called_once_with(str(path))
+            with self.assertRaisesRegex(ValueError,'original_raw_reference_drift'):
+                C._original_ref(dict(reference,sha256='a'*64))
+            with patch.object(Path,'resolve',return_value=path.parent/'different'), \
+                 patch.object(S,'read') as read, \
+                 self.assertRaisesRegex(ValueError,'canonical_v1_reference_path'):
+                C._original_ref(reference)
+            read.assert_not_called()
+
     def test_baseline_calls_original_record_reader_not_absent_origin_api(self):
         f=self.f;f.baseline_original()
         with patch.object(f.prepare,'owner_policy_qualification_record',wraps=f.prepare.owner_policy_qualification_record)as record_reader,\
