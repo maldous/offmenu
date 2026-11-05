@@ -1,5 +1,13 @@
 # Native-platform harness contract
 
+The next coherent native adoption uses **one canonical V1**, specified by
+[the common schema](../../contracts/native-adoption-v1.schema.json) and
+[the field/actor contract](project-aware-intake.md#canonical-v1-operation-and-current-inputs).
+There is no active adoption adapter, conversion or dual-version reader. Earlier
+source cuts and accepted components below are historical scoped evidence, not
+canonical V1 readiness. The installed service is unchanged by this specification;
+final composed source and actual stage proofs remain unknown until qualified.
+
 This maintained guide implements the source decision in ADR 0009 and
 `config/delivery-release-policy.json`. Source adoption and runtime readiness are
 separate. UIF-120 owns the outcome; UIF-121–130 divide the reviewed implementation.
@@ -23,16 +31,20 @@ Foo-local ceiling and separate eight durable ceiling are upper limits, not quota
 
 ## General framework and qualified project bindings
 
+The product display name is CQ and its CLI is `cq`. Verified repository, package,
+configuration and API identifiers retain their bindings; display naming does not
+authorize a blanket namespace rename or change CQ ownership/admission.
+
 UIF is the general delivery harness for subprojects, including OffMenu and
-CircularQuay. Its design covers source selection, admitted execution, validation,
+CQ. Its design covers source selection, admitted execution, validation,
 independent review, publication and recovery under each project's authority.
 The implementation in this repository currently qualifies specific OffMenu/UIF
 bindings. Two Linear project routes do not establish two repository adapters or
-general multi-project delivery. OffMenu checks cannot establish CircularQuay
+general multi-project delivery. OffMenu checks cannot establish CQ
 support, toolchain compatibility or permission to operate that project.
 
 Each project's existing coordinator retains its requirements and subtasks;
-CircularQuay's ultimate coordinator continues to own CircularQuay work. Root/Gateway
+CQ's ultimate coordinator continues to own CQ work. Root/Gateway
 use the established owner routes for framework changes and exceptions. This
 design adds no planner, controller, queue or competing project coordinator.
 
@@ -54,7 +66,7 @@ paths and test counts belong to the OffMenu adapter's reviewed authority. Shared
 contract, source, lifecycle and publisher code that rejects other repositories
 is a separate generalization gap; renaming those constants would not qualify it.
 
-This clarification does not admit CircularQuay, extend rights or alter runtime
+This clarification does not admit CQ, extend rights or alter runtime
 policy. It proceeds independently of the current OffMenu adoption cut. Further
 implementation needs a bounded unit with actual second-project inputs, exact
 owner and source/profile/publication contracts, followed by independent review.
@@ -73,7 +85,7 @@ source identity, private job branch and owner-reviewed assessment output remain
 distinct. These source milestones do not establish live CQ admission or BAU.
 
 The [subproject contracts](delivery-architecture.md#subproject-contracts) describe
-OffMenu and CircularQuay purposes, repositories, toolchains and authority/privacy
+OffMenu and CQ purposes, repositories, toolchains and authority/privacy
 boundaries. Concrete CQ configuration preparation runs now alongside OffMenu
 fixes. Shared code changes require an explicitly appointed smallest source cut;
 the existing Go1.27.3/profile and repository restrictions cannot be resolved by
@@ -164,17 +176,52 @@ through its qualified configuration; an in-flight or unknown operation retains
 its original source, inputs, authority, effect identity and evidence. Do not
 replace a protected allowlist with task-supplied identity or weaken a schema
 check in the name of dynamism. Adding another project, profile or schema version
-requires its genuine compatibility, rights and migration qualification.
+requires genuine rights and schema qualification. Current adoption inputs are
+established directly as canonical V1, not translated from historical payloads.
 
 Acceptance is scoped to the changed path and affected project contracts. Show a
 first ordinary cycle and a warranted successor using changed configuration or
 accepted source, plus supported upgrade, retry/idempotency, partial/unknown
 reconciliation and wrong-project refusal evidence. Keep source tests, synthetic
 checks, installed behavior and real effects distinct. OffMenu evidence does not
-qualify CircularQuay; the CQ coordinator retains its units and handover. This
+qualify CQ; the CQ coordinator retains its units and handover. This
 adds no controller, queue, broad audit or gate on unaffected eligible work.
 Read-only or no-op reconciliation must remain available within the supported
 boundary: report original state and unknown effects without manufacturing a new
 operation or claiming an external change. This guidance does not qualify a
 generic implementation, its tests or live adoption; concurrent source work and
 future composed artifacts retain their own review and adoption evidence.
+
+Every active project-owned operation, current fact, configuration, policy, grant,
+review template, selected header, package, settings and proof follows the V1
+definitions. A historical `new_work.version=2` or `native-review-template-v2`
+body is evidence only: construct new V1 data directly from authoritative
+requirements and fresh authorized grant facts, not a numeric tag replacement.
+Retain ordered grants, roles/profiles and inert unknowns; refuse unknown
+authority. External language/library/provider/standard versions are untouched.
+
+The operation is intent and present facts. It has no mandatory future stage
+capture, rendered settings, activated receipt or PID prerequisite. All actors
+consume the same operation reference, with actual phase proofs supplied later.
+Fixed sibling closure, Root custody and identity boundaries, seven-consumer and
+whole-header checks remain required. Schema-valid data establishes no permission,
+implementation, test success or live adoption.
+
+## Current unit authority and actor evidence
+
+The [intake contract](project-aware-intake.md#original-unit-and-invocation-preservation)
+binds original identity to the actual gate dict or qualified retained-intake
+record, with raw source refs and category-qualified generation. An intake phase
+selects exactly one original unit explicitly; it cannot guess from issue IDs.
+
+UID984 samples and Root transport observations are separate records. Every actor
+consumes the exact operation/phase reference pair; final stage evidence binds
+raw stdin including newline and raw stdout sample only, without self-hashing.
+Platform publisher configuration grants capability/fixed prepare only; fresh
+unit configuration requires the full qualified unit and exact inherited policy.
+
+Invocation state uses only `native-publisher-invocation-state-v1`; privileged
+per-call receipts retain `native-publisher-invocation-record-v1`. Original UUIDs,
+capabilities and unknown holds survive observation and recovery. Unit merge/
+refill never implies full-issue Done: the nullable full-issue acceptance pin and
+separate qualified authority/proof must pass before whole-issue completion.

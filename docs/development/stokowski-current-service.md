@@ -1,5 +1,11 @@
 # Current Stokowski service lifecycle
 
+The next coherent adoption follows
+[one canonical V1](project-aware-intake.md#canonical-v1-operation-and-current-inputs).
+This specification does not change the installed service or qualify earlier
+source as V1-ready. No active V2/V3 reader, adapter, prepared-input conversion
+or historical-receipt relabeling is permitted.
+
 This guide describes the intended service lifecycle and its handover boundary.
 The existing [UIF-120](https://linear.app/maldous/issue/UIF-120) and
 [UIF-130](https://linear.app/maldous/issue/UIF-130) records hold current acceptance;
@@ -64,7 +70,7 @@ bindings must retain their own repository/source, toolchain, rights, workspace,
 review, outcome/publication and recovery identities; see the
 [subproject contracts](delivery-architecture.md#subproject-contracts).
 
-CircularQuay's coordinator retains active product source, tasks and leases until
+CQ's coordinator retains active product source, tasks and leases until
 a verified per-unit handover. Its first selected unit, [UIF-179](https://linear.app/maldous/issue/UIF-179),
 is a narrowly read-only Sonar analyzer-version assessment. It does not require a
 Go build or publisher mutation. Exact inputs, assessment executor/output checks
@@ -149,3 +155,51 @@ queue, controller, routine operator workflow or blanket audit follows.
 Supported read-only/no-op reconciliation does not start, stop, publish or advance
 an unresolved operation. Report the original evidence and any remaining hold;
 source tooling and tests alone do not prove installed recovery or live adoption.
+
+## Current V1 preparation, effects and evidence
+
+The common operation binds actual baseline/selected target, current V1 facts,
+proposal/package and source acceptance/impact/alignment. No future captures,
+settings, activation or PID receipt is required before approved pure byte-copy
+bootstrap. Unknown final source means no sealed instance, not a guessed hash.
+
+Root and qualified UID984/UID1000 actors consume that same operation with finite
+phase input under existing custody/identity boundaries. Actual stage observations
+are separate V1 proofs. Fresh facts bind ordered authorized grant/role/profile
+preservation, before/target template bytes and whole selected-header invariants.
+Old installed bytes, original qualification and attempts are evidence only,
+not permission to convert or replay incompatible current inputs.
+
+Before effects check V1 detection/current impact/alignment, actual Root kernel
+quiescence, three locks and approved closures; create the durable attempt before
+stop. After installation verify all seven semantic IDs/axes and original intake,
+then actual activated PID/config/source before completion. Unknown/partial
+stop/start/effects hold without replay. Inspection, schema-valid JSON, rendered
+bytes or source-only fixtures establish neither live readiness nor authority.
+
+Existing source owners implement these obligations; Root retains sole final
+integration/live action. This specification creates no new service, registry,
+controller, recurring manual workflow or other-project admission.
+
+## Exact observation and recovery inputs
+
+The [actor and unit contract](project-aware-intake.md#original-unit-and-invocation-preservation)
+requires an explicit selected original unit for intake and preserves actual
+gate-dict/intake identity, raw source and category-qualified generation. Resource
+ceilings retain positive integer CPU/memory, nonnegative output bytes and exact
+eighth I/O weights from `0.125`, checked by the actual capacity reader.
+
+Observer/consumer stdin is the exact operation/phase reference pair in sorted
+compact ASCII JSON plus newline. UID984 emits only its sample. Root records the
+independent final observation with process/exit, raw stdin and raw stdout sample
+hashes; stage evidence uses that composite. Separate kernel evidence remains
+required. Fresh platform and unit publisher configuration have distinct kinds
+and purposes, with no dummy unit facts or policy expansion.
+
+CurrentWork invocation state is `native-publisher-invocation-state-v1`; existing
+privileged per-call receipt kind/body stays unchanged. Unknown calls preserve
+their UUID and original capability. Only actual Root-authorized same-operation
+continuation with terminal/stopped proof can advance; historical incompatible
+graphs remain read-only reconciliation holds without conversion or replay.
+Unit outcome/refill cannot mark an issue Done without separately qualified
+full-issue authority, non-null acceptance pin and matching raw proof.
