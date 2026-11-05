@@ -604,11 +604,17 @@ class CanonicalGuardTests(unittest.TestCase):
         with adoption.sqlite3.connect(database) as db:
             db.execute('CREATE TABLE leases (id TEXT,status TEXT)');db.execute("INSERT INTO leases VALUES ('original','finished')")
         (runtime/'capacity-policy.json').write_bytes(adoption.wire(dict(symphony=dict(pool_path=str(pool)))))
+        (runtime/'capacity-policy.json').chmod(0o600)
         state=self.root/'publisher-state';(state/'integration').mkdir(parents=True)
         locks=(runtime.parent/'coordinator.lock',runtime/'coordinator.lock',state/'integration/repository-owner.lock')
         fds=[]
-        for path in locks:
-            path.write_bytes(b'');path.chmod(0o600);fd=os.open(path,os.O_RDWR);fds.append(fd);self.addCleanup(os.close,fd)
+        for index,path in enumerate(locks):
+            path.write_bytes(b'');path.chmod(0o664 if index<2 else 0o600)
+            fd=os.open(path,os.O_RDWR);fds.append(fd);self.addCleanup(os.close,fd)
+        mutable=adoption._BoundMutableData(str(runtime),str(self.root))
+        for path in locks[:2]:mutable.allow(path,'lock')
+        mutable.allow(runtime/'capacity-policy.json','capacity')
+        mutable.capacity_sha256=adoption.digest((runtime/'capacity-policy.json').read_bytes())
         package=f.value(f.operation['source_package']);package['locations'].update(
             installed_runtime_root=str(runtime),installed_source_root=str(self.root/'source'))
         f.operation['source_package']=f.put('kernel-package.json',package)
@@ -623,9 +629,9 @@ class CanonicalGuardTests(unittest.TestCase):
         real_fstat=os.fstat;real_lstat=Path.lstat
         def root_info(info):
             values=list(info);values[4]=0;return os.stat_result(values)
-        def fstat(fd): return root_info(real_fstat(fd)) if fd in fds else real_fstat(fd)
+        def fstat(fd): return root_info(real_fstat(fd)) if fd==fds[2] else real_fstat(fd)
         def lstat(path,*args,**kwargs):
-            info=real_lstat(path,*args,**kwargs);return root_info(info) if path in locks else info
+            info=real_lstat(path,*args,**kwargs);return root_info(info) if path==locks[2] else info
         def pinned(ref):
             path=Path(ref['path'])
             return path.read_bytes() if ref['path'].startswith(str(self.root)) and path.is_file() else b'approved'
@@ -638,16 +644,17 @@ class CanonicalGuardTests(unittest.TestCase):
             context.enter_context(patch.object(Path,'lstat',autospec=True,side_effect=lstat))
             for name,value in (('STATE',str(state)),('_KERNEL_PROC',proc),('_KERNEL_CGROUP',cgroup)):
                 context.enter_context(patch.object(adoption,name,value))
-            observation=adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds))
+            observation=adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds),mutable_data=mutable)
             self.assertEqual(observation['actor_uid'],0);self.assertEqual(len(observation['locks']),3)
+            self.assertEqual([row['uid'] for row in observation['locks']],[1000,1000,0])
             self.assertEqual(observation['owned_pids'],[]) # CQ is not this runtime/service.
             (cq/'cmdline').write_bytes(('/usr/bin/python\0'+str(self.root/'source/tools/delivery/worker.py')+'\0').encode())
             with self.assertRaisesRegex(ValueError,'actual_descendants_locks_or_freshness'):
-                adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds))
+                adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds),mutable_data=mutable)
             (cq/'cmdline').write_bytes(b'/usr/bin/python\0/home/user/src/cq/tools/worker.py\0')
             with adoption.sqlite3.connect(database) as db: db.execute("UPDATE leases SET status='uncertain'")
             with self.assertRaisesRegex(ValueError,'actual_pool_inflight_or_unknown'):
-                adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds))
+                adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds),mutable_data=mutable)
 
     def test_render_references_exact_git_backed_file_unchanged_across_operations(self):
         f=self.fixture;repo=self.root/'git';relative='tools/delivery/native_adoption_operator.py'
@@ -675,7 +682,7 @@ class CanonicalGuardTests(unittest.TestCase):
 
     def test_standalone_file_has_only_stdlib_top_level_imports(self):
         tree=ast.parse(Path(adoption.__file__).read_text())
-        allowed={'argparse','ast','copy','ctypes','dataclasses','fcntl','sqlite3','time','datetime','hashlib','json','os',
+        allowed={'argparse','ast','contextlib','copy','ctypes','dataclasses','fcntl','sqlite3','time','datetime','hashlib','json','os','signal',
                  'pathlib','re','stat','subprocess','sys'}
         imports=set()
         for node in tree.body:
@@ -1510,7 +1517,7 @@ class CompletedReconcileTests(unittest.TestCase):
             '-c','user.name=Fixture','-c','user.email=fixture@example.invalid','-C',str(self.source),*args],stderr=subprocess.DEVNULL).decode().strip()
         self.git=git;git('init','-q');git('add','.');git('commit','-qm','target')
         self.target=dict(head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'))
-        selection=dict(binding=dict(original='unit'),packet={},context={});selection_ref=save('actual-selection',selection)
+        selection=dict(binding=dict(original='unit'),packet={},context={});selection_ref=save('actual-selection.json',selection);Path(selection_ref['path']).chmod(0o600)
         policy=save('actual-policy',dict(fresh=True));template=save('actual-template',dict(fresh=True))
         self.cfg=dict(owner_intake_policy=policy,native_review_template=template,native_harness_boundaries={'UIF-161':selection_ref})
         self.config_ref=save('actual-config',self.cfg)
@@ -1526,7 +1533,7 @@ class CompletedReconcileTests(unittest.TestCase):
         before=dict(config_sha256=self.config_ref['sha256'],pid=1234,tasks={'UIF-161':dict(native_harness=dict(selection_sha256='a'*64))})
         self.state=dict(before,pid=5678,intake={'UIF-150':dict(web_qualifications={self.unit['generation']:original_record})},
             unrelated_live_progress=dict(counter=99))
-        self.runtime=self.root/'runtime';self.runtime.mkdir();(self.runtime/'current-owner.json').write_bytes(adoption.wire(self.state))
+        self.runtime=self.root/'runtime';self.runtime.mkdir();(self.runtime/'current-owner.json').write_bytes(adoption.wire(self.state));(self.runtime/'current-owner.json').chmod(0o600)
         proposal=dict(configuration=self.config_ref,target_state=save('reviewed-target-state',before),
             target_selection=save('reviewed-target-selections',{'UIF-161':selection}),
             selected_header=save('selected-header',dict(selected_identifiers=['UIF-161'],allowed_header_changes=[
@@ -1549,7 +1556,9 @@ class CompletedReconcileTests(unittest.TestCase):
             attempt=attempt_ref,installed_stage=stage,installed_seven=save('seven',{}),original_intake=intake,
             kernel_after=save('kernel',{}),configuration_sha256=self.config_ref['sha256'])
         path=adoption._root_operation_path(self.context,'activated.json');path.write_bytes(adoption.wire(activation))
-        for seam in (patch.object(adoption,'root_custody'),patch.object(adoption,'_CURRENT_CONFIG',Path(self.config_ref['path'])),
+        scope=adoption._BoundMutableData(str(self.runtime),str(self.root),forbidden=[str(self.source)])
+        for ref in self.cfg.get('native_harness_boundaries',{}).values():scope.allow(ref['path'],'selection')
+        for seam in (patch.object(adoption,'_root_mutable',return_value=scope),patch.object(adoption,'root_custody'),patch.object(adoption,'_CURRENT_CONFIG',Path(self.config_ref['path'])),
             patch.object(adoption,'publisher_sample_transport',side_effect=lambda *args:(adoption.wire(self.sample),{})),
             patch.object(adoption,'_root_service',return_value=dict(ActiveState='active',SubState='running',MainPID='5678'))):
             seam.start();self.addCleanup(seam.stop)
@@ -1607,15 +1616,15 @@ class InstallDestinationTests(unittest.TestCase):
             return dict(path=str(path),sha256=adoption.digest(raw))
         self.save=save
         config_path=protected/'current.json';config_path.write_bytes(b'opaque actual old configuration\n')
-        state_path=self.runtime/'current-owner.json';state_path.write_bytes(b'{"unknown_history":"preserved"}\n')
-        catalog=self.root/'catalog';catalog.write_bytes(b'actual catalog\n')
+        state_path=self.runtime/'current-owner.json';state_path.write_bytes(b'{"unknown_history":"preserved"}\n');state_path.chmod(0o600)
+        catalog=self.root/'catalog';catalog.write_bytes(b'actual catalog\n');catalog.chmod(0o600)
         self.binding=dict(schema='protected-current-owner-v1',runtime=str(self.runtime),
             source_root=str(self.source),config_sha256=adoption.digest(config_path.read_bytes()),
             catalog_sha256=adoption.digest(catalog.read_bytes()),python_sha256='a'*64)
         binding_path=protected/'binding.json';binding_path.write_bytes(adoption.wire(self.binding)+b'\n')
         selected_ref=dict(path=str(self.runtime/'new-selection.json'),sha256='b'*64)
         policy=save('policy',dict(fresh='policy'));template=save('template',dict(fresh='template'))
-        self.configuration=dict(runtime_root=str(self.root/'global-parent'),catalog=str(catalog),
+        self.configuration=dict(runtime_root=str(self.root),catalog=str(catalog),
             owner_intake_policy=dict(path=str(protected/'new-policy.json'),sha256=policy['sha256']),
             native_review_template=dict(path=str(self.runtime/'new-template.json'),sha256=template['sha256']),
             native_harness_boundaries={'UIF-161':selected_ref})
@@ -1630,6 +1639,12 @@ class InstallDestinationTests(unittest.TestCase):
             guard=SimpleNamespace(python=dict(path='/unused/pinned-python',sha256='a'*64)))
         self.context['guard'].operation=save('operation-ref',dict(synthetic=True))
         self.target_binding=save('new-binding',dict(self.binding,config_sha256=self.proposal['configuration']['sha256']))
+        self.data_scope=adoption._BoundMutableData(str(self.runtime),str(self.root),forbidden=[str(self.source),str(prepared)])
+        self.data_scope.allow(catalog,'catalog');self.data_scope.catalog_sha256=self.binding['catalog_sha256']
+        self.data_scope.allow(selected_ref['path'],'selection')
+        self.data_scope.allow(self.configuration['native_review_template']['path'],'review_template')
+        self.context['_mutable_data']=self.data_scope
+
         def pinned(ref):
             raw=Path(ref['path']).read_bytes();self.assertEqual(adoption.digest(raw),ref['sha256']);return raw
         for seam in (patch.object(adoption,'_CURRENT_CONFIG',config_path),patch.object(adoption,'_CURRENT_BINDING',binding_path),
@@ -1807,6 +1822,7 @@ class InstallDestinationTests(unittest.TestCase):
         cut=self.save('test-cut',dict(quiescent_state=self.header['current_state']))
         kernel=self.save('test-kernel',dict(evidence=cut))
         with patch.object(adoption,'_root_boundary') as boundary,patch.object(adoption,'_root_evidence_bytes',side_effect=retain),\
+             patch.object(self.data_scope,'private_capture_custody'),\
              patch.object(adoption,'_root_cut_state',return_value=self.proposal['target_state']):
             adoption._root_install_runtime(self.context,qualified,self.target_binding,(7,8,9),kernel_before=kernel)
         self.assertGreater(boundary.call_count,len(manifest['files']))
@@ -2471,7 +2487,8 @@ class QuiescentCutTests(unittest.TestCase):
             raw=Path(ref['path']).read_bytes()
             if adoption.digest(raw)!=ref['sha256']:raise ValueError('test actual SHA mismatch')
             return raw
-        for seam in (patch.object(adoption,'root_custody'),
+        scope=adoption._BoundMutableData(str(self.runtime),str(self.root),forbidden=[str(self.source)])
+        for seam in (patch.object(adoption,'_root_mutable',return_value=scope),patch.object(adoption,'root_custody'),
                 patch.object(adoption,'_root_directory',side_effect=lambda p:Path(p)),
                 patch.object(adoption,'_root_existing_slot',side_effect=slot),patch.object(adoption,'_root_boundary',side_effect=boundary),
                 patch.object(adoption,'_root_git',side_effect=git),patch.object(adoption,'_guard_protected',side_effect=protected),
@@ -2530,6 +2547,379 @@ class QuiescentCutTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'independent_installed_bytes'):check(bad)
         bad=dict(cut,kernel_observation=self.save('bad-raw-kernel',dict(self.kernel,inflight=1)))
         with self.assertRaisesRegex(ValueError,'raw_kernel_join'):check(bad)
+
+
+class BoundMutableDataFDTests(unittest.TestCase):
+    """Real user-ancestor namespaces/syscalls; only Root authority is synthetic."""
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory(dir=Path(adoption.__file__).resolve().parents[2]/'.delivery')
+        self.addCleanup(temp.cleanup);self.base=Path(temp.name)
+        self.approved=self.base/'approved';self.approved.mkdir()
+        self.app=self.base/'application';self.app.mkdir();self.app.chmod(0o775)
+        self.runtime=self.app/'owner';self.runtime.mkdir();self.runtime.chmod(0o700)
+        self.state=self.runtime/'current-owner.json';self.state.write_bytes(b'{"whole":"F","unknown":[1,2]}\n');self.state.chmod(0o600)
+        self.catalog=self.app/'catalog.json';self.catalog.write_bytes(b'{"original":"catalog"}\n');self.catalog.chmod(0o600)
+        self.template=self.runtime/'review-template.json';self.template.write_bytes(b'{"review":"old"}\n');self.template.chmod(0o640)
+        self.capacity=self.runtime/'capacity-policy.json';self.capacity.write_bytes(b'{"symphony":{"pool_path":"synthetic"}}\n');self.capacity.chmod(0o600)
+        selections=self.app/'task';selections.mkdir();self.selection=selections/'selection.json'
+        self.selection.write_bytes(b'{"original":"selected"}\n');self.selection.chmod(0o600)
+        self.source=self.base/'code';self.source.mkdir()
+        def root_data(name,value):
+            path=self.approved/name;raw=adoption.wire(value)+b'\n';path.write_bytes(raw);path.chmod(0o444)
+            return dict(path=str(path),sha256=adoption.digest(raw))
+        self.root_data=root_data
+        authority=root_data('authority.json',dict(synthetic='Root-authority-only fixture'))
+        cfg=dict(runtime_root=str(self.app),catalog=str(self.catalog),policy_sha256=adoption.digest(self.capacity.read_bytes()),
+            native_review_template=dict(path=str(self.template),sha256=adoption.digest(self.template.read_bytes())),
+            native_harness_boundaries={'UNIT-A':dict(path=str(self.selection),sha256=adoption.digest(self.selection.read_bytes()))})
+        cfgref=root_data('current-declaration.json',cfg)
+        initial=dict(references={'UNIT-A':dict(runtime=str(selections))},tasks={})
+        state=root_data('F.json',initial);target=root_data('T0.json',initial)
+        header=root_data('header.json',dict(current_state=state,selected_identifiers=['UNIT-A']))
+        baseline=dict(head='a'*40,tree='b'*40)
+        envelope=root_data('configuration-fact.json',dict(kind='native-adoption-runtime-facts-v1',payload_type='configuration',
+            source=baseline,authority=authority,authorised_payload=cfgref))
+        template_fact=root_data('template-fact.json',dict(payload_type='review-template',
+            observed=root_data('template-snapshot.json',dict(review='old'))))
+        facts=root_data('facts.json',dict(configuration=envelope,review_template=template_fact,authority=authority))
+        self.binding=dict(schema='protected-current-owner-v1',runtime=str(self.runtime),source_root=str(self.source),
+            config_sha256='c'*64,catalog_sha256=adoption.digest(self.catalog.read_bytes()),python_sha256='d'*64)
+        self.binding_ref=root_data('binding.json',self.binding)
+        self.context=dict(directory=self.approved,operation=dict(operation_id='e'*64,current_facts=facts,baseline=baseline),
+            proposal=dict(configuration=cfgref,target_state=target,selected_header=header),
+            package=dict(locations=dict(installed_runtime_root=str(self.runtime),installed_source_root=str(self.source),
+                prepared_source_root=str(self.source/'prepared'),artifact_root=str(self.base/'sealed'),root_directory=str(self.base/'sealed/root'))))
+        real_custody=adoption.root_custody
+        def authority_custody(path):
+            if Path(path).is_relative_to(self.approved):return
+            return real_custody(path)
+        def approved(ref):
+            self.assertTrue(Path(ref['path']).is_relative_to(self.approved))
+            raw=Path(ref['path']).read_bytes();self.assertEqual(adoption.digest(raw),ref['sha256']);return raw
+        real_directory=adoption._root_directory
+        def authority_directory(path):
+            return Path(path) if Path(path)==self.approved else real_directory(path)
+        for seam in (patch.object(adoption.os,'getuid',return_value=0),patch.object(adoption.os,'geteuid',return_value=0),
+                patch.object(adoption,'_CURRENT_BINDING',Path(self.binding_ref['path'])),
+                patch.object(adoption,'root_custody',side_effect=authority_custody),
+                patch.object(adoption,'_root_directory',side_effect=authority_directory),
+                patch.object(adoption,'_guard_protected',side_effect=approved)):
+            seam.start();self.addCleanup(seam.stop)
+        self.scope=adoption._root_mutable(self.context)
+        # Only unavailable Root-private OUTPUT custody is modelled. Actual
+        # UID1000 data ownership/namespace permissions need no exception.
+        self.real_capture_custody=self.scope.private_capture_custody
+        def root_capture_custody(fd):
+            info=os.fstat(fd);self.assertEqual(info.st_uid,1000)
+            adoption.need(adoption.stat.S_ISDIR(info.st_mode) and adoption.stat.S_IMODE(info.st_mode)==0o700,
+                          'Root_data_private_capture_custody')
+            self.scope.attributes(fd)
+        seam=patch.object(self.scope,'private_capture_custody',side_effect=root_capture_custody)
+        seam.start();self.addCleanup(seam.stop)
+
+    def capture_path(self,path=None):
+        path=self.state if path is None else path
+        return self.approved/('e'*64+'-data-'+adoption.digest(str(path).encode()))
+
+    def write(self,path=None,raw=b'{"whole":"TQ","unknown":[1,2]}\n',metadata=None):
+        path=self.state if path is None else path
+        if metadata is None:metadata=self.scope.read(path)[1]
+        return adoption._root_atomic_file(self.context,path,raw,uid=metadata['uid'],gid=metadata['gid'],mode=metadata['mode'],
+            before=metadata['reference']['sha256'],expected_metadata=metadata)
+
+    def test_real_user_ancestor_state_and_template_CAS_preserve_metadata_attrs_and_other_files(self):
+        self.assertEqual(self.app.stat().st_mode&0o777,0o775)
+        os.setxattr(self.state,'user.custody-test',b'preserve')
+        before=self.scope.read(self.state)[1];catalog=self.catalog.read_bytes();selected=self.selection.read_bytes()
+        self.write(metadata=before)
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),b'{"whole":"F","unknown":[1,2]}\n')
+        self.assertEqual(self.state.read_bytes(),b'{"whole":"TQ","unknown":[1,2]}\n')
+        after=self.scope.read(self.state)[1]
+        self.assertEqual({k:after[k] for k in ('uid','gid','mode','attribute_pins')},
+                         {k:before[k] for k in ('uid','gid','mode','attribute_pins')})
+        self.write(self.template,b'{"review":"target"}\n')
+        self.assertEqual(self.template.read_bytes(),b'{"review":"target"}\n')
+        self.assertEqual(self.catalog.read_bytes(),catalog);self.assertEqual(self.selection.read_bytes(),selected)
+        with self.assertRaises(ValueError):adoption.root_custody(self.runtime)
+
+    def test_actual_destination_and_prepared_catalog_call_chain_uses_only_bound_data_exception(self):
+        # Root code/config/binding custody is the ONLY authority setup seam.
+        # Calling the strict helper on any application directory still fails.
+        original_directory=adoption._root_directory
+        def approved_directory(path):
+            if Path(path).is_relative_to(self.approved) or Path(path)==self.source:return Path(path)
+            return original_directory(path)
+        cfgref=self.context['proposal']['configuration'];cfg=json.loads(Path(cfgref['path']).read_bytes())
+        policy=self.root_data('policy.json',dict(synthetic='immutable policy'))
+        cfg['owner_intake_policy']=policy
+        cfgref=self.root_data('current-with-policy.json',cfg)
+        actual_f=self.root_data('actual-F.json',{})
+        fpath=Path(actual_f['path']);fpath.chmod(0o644);fpath.write_bytes(self.state.read_bytes());fpath.chmod(0o444)
+        actual_f['sha256']=adoption.digest(fpath.read_bytes())
+        header=self.root_data('destination-header.json',dict(current_configuration=cfgref,current_state=actual_f,
+            selected_identifiers=['UNIT-A']))
+        target=self.root_data('actual-T0.json',dict(tasks={}))
+        self.context['proposal'].update(configuration=cfgref,policy=policy,review_template=cfg['native_review_template'],
+            selected_header=header,target_state=target,target_selection=self.root_data('target-selections.json',{'UNIT-A':dict(original='selected')}))
+        # Byte source is a separate Root-approved snapshot, not the live path.
+        self.context['proposal']['review_template']=self.root_data('target-template-bytes.json',dict(review='old'))
+        self.binding['config_sha256']=cfgref['sha256']
+        path=Path(self.binding_ref['path']);path.chmod(0o644);path.write_bytes(adoption.wire(self.binding)+b'\n');path.chmod(0o444)
+        binding=self.root_data('target-binding.json',self.binding)
+        self.context['guard']=SimpleNamespace(python=dict(path='/not-executed',sha256='d'*64))
+        with patch.object(adoption,'_CURRENT_CONFIG',Path(cfgref['path'])),             patch.object(adoption,'_root_directory',side_effect=approved_directory):
+            result=adoption._root_install_destinations(self.context,binding)
+        self.assertEqual(result['slots']['state']['before']['reference']['sha256'],adoption.digest(self.state.read_bytes()))
+        self.assertEqual(result['slots']['review_template']['before']['reference']['sha256'],adoption.digest(self.template.read_bytes()))
+        self.assertEqual(result['selected_before']['UNIT-A']['reference']['sha256'],adoption.digest(self.selection.read_bytes()))
+        self.template.write_bytes(b'{"changed":"outside original observation"}\n')
+        with patch.object(adoption,'_CURRENT_CONFIG',Path(cfgref['path'])),             patch.object(adoption,'_root_directory',side_effect=approved_directory),             self.assertRaisesRegex(ValueError,'original_observed_pin'):
+            adoption._root_install_destinations(self.context,binding)
+
+    def test_catalog_hash_and_readonly_purpose_are_not_mutable_authority(self):
+        self.assertEqual(adoption._root_data_slot(self.context,self.catalog,'catalog')[0],self.catalog.read_bytes())
+        with self.assertRaisesRegex(ValueError,'unapproved_access'):self.write(self.catalog)
+        self.catalog.write_bytes(b'{"changed":"catalog"}\n')
+        with self.assertRaisesRegex(ValueError,'catalog_binding'):adoption._root_data_slot(self.context,self.catalog,'catalog')
+
+    def test_fixed_binding_equality_and_exact_registered_basename_scope(self):
+        for path in (self.approved/'authority.json',self.source/'module.json',self.app/'unregistered.json'):
+            with self.subTest(path=path),self.assertRaises(ValueError):adoption._root_data_slot(self.context,path,'selection')
+        original=Path(self.binding_ref['path']);original.chmod(0o644)
+        original.write_bytes(adoption.wire(dict(self.binding,runtime=str(self.app/'relocated'))));original.chmod(0o444)
+        with self.assertRaisesRegex(ValueError,'relocation_held'):adoption._root_mutable(self.context)
+
+    def test_qualified_ancestor_replacement_cannot_redirect(self):
+        metadata=self.scope.read(self.state)[1];old=self.base/'moved';self.app.rename(old)
+        self.runtime.mkdir(parents=True);self.state.write_bytes(b'new namespace trap');self.state.chmod(0o600)
+        with self.assertRaisesRegex(ValueError,'namespace_changed'):self.write(metadata=metadata)
+        self.assertEqual(self.state.read_bytes(),b'new namespace trap')
+        self.assertEqual((old/'owner/current-owner.json').read_bytes(),b'{"whole":"F","unknown":[1,2]}\n')
+
+    def test_leaf_replacement_with_same_bytes_is_not_the_original_CAS(self):
+        metadata=self.scope.read(self.state)[1];replacement=self.runtime/'replacement.json'
+        replacement.write_bytes(self.state.read_bytes());replacement.chmod(0o600);replacement.replace(self.state)
+        with self.assertRaisesRegex(ValueError,'full_CAS'):self.write(metadata=metadata)
+
+    def test_symlink_and_hardlink_leaf_are_never_followed(self):
+        metadata=self.scope.read(self.state)[1];outside=self.base/'outside.json';outside.write_bytes(b'unchanged')
+        self.state.unlink();self.state.symlink_to(outside)
+        with self.assertRaises((OSError,ValueError)):self.write(metadata=metadata)
+        self.assertEqual(outside.read_bytes(),b'unchanged')
+        self.state.unlink();self.state.write_bytes(b'original');self.state.chmod(0o600)
+        os.link(self.state,self.runtime/'alias.json')
+        with self.assertRaisesRegex(ValueError,'file_metadata'):self.scope.read(self.state)
+
+    def test_directory_symlink_and_namespace_permission_change_refuse(self):
+        metadata=self.scope.read(self.state)[1];old=self.app/'old';self.runtime.rename(old);self.runtime.symlink_to(old,target_is_directory=True)
+        with self.assertRaises((OSError,ValueError)):self.write(metadata=metadata)
+        self.runtime.unlink();old.rename(self.runtime);self.app.chmod(0o777)
+        with self.assertRaises(ValueError):self.write(metadata=metadata)
+
+    def test_permission_attribute_and_whole_Q_drift_refuse(self):
+        metadata=self.scope.read(self.state)[1]
+        self.state.chmod(0o666)
+        with self.assertRaisesRegex(ValueError,'file_metadata'):self.write(metadata=metadata)
+        self.state.chmod(0o600);os.setxattr(self.state,'user.changed',b'new')
+        with self.assertRaisesRegex(ValueError,'full_CAS'):self.write(metadata=metadata)
+        os.removexattr(self.state,'user.changed');self.state.write_bytes(b'{"whole":"differentQ"}\n')
+        with self.assertRaisesRegex(ValueError,'full_CAS'):self.write(metadata=metadata)
+
+    def test_namespace_race_at_replace_writes_only_original_FD_then_holds_unknown_prefix(self):
+        metadata=self.scope.read(self.state)[1];rename=self.scope.rename_no_replace;old=self.base/'original-directory'
+        def rename_before_replace(source,name,target,destination):
+            if destination=='original.json':
+                self.app.rename(old);self.runtime.mkdir(parents=True)
+                self.state.write_bytes(b'substitution trap');self.state.chmod(0o600)
+            return rename(source,name,target,destination)
+        with patch.object(self.scope,'rename_no_replace',side_effect=rename_before_replace),self.assertRaisesRegex(ValueError,'namespace_changed'):
+            self.write(metadata=metadata)
+        self.assertEqual(self.state.read_bytes(),b'substitution trap')
+        self.assertFalse((old/'owner/current-owner.json').exists())
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),b'{"whole":"F","unknown":[1,2]}\n')
+        # A post-effect hold makes no claim that every rename race prevented a
+        # prefix effect; the path swap did NOT redirect the approved FD write.
+
+    def test_lock_file_qualifies_exact_application_role_owner_mode_and_identity(self):
+        path=self.runtime/'coordinator.lock';path.touch();path.chmod(0o664)
+        fd=self.scope.open_lock(path)
+        try:self.assertEqual(os.fstat(fd).st_ino,path.stat().st_ino)
+        finally:os.close(fd)
+        path.chmod(0o666)
+        with self.assertRaisesRegex(ValueError,'file_metadata'):self.scope.open_lock(path)
+
+    def test_unqualified_Root_capture_holds_without_mutating_user_data(self):
+        before=self.state.read_bytes()
+        with patch.object(self.scope,'private_capture_custody',side_effect=self.real_capture_custody),\
+             patch.object(self.scope,'rename_no_replace') as replace,\
+             self.assertRaisesRegex(ValueError,'private_capture_custody'):
+            self.write()
+        replace.assert_not_called();self.assertEqual(self.state.read_bytes(),before)
+        self.assertEqual(list(self.runtime.glob('.*.native-*')),[])
+
+    def test_preexisting_writable_handle_refuses_kernel_lease_before_any_replace(self):
+        before=self.state.read_bytes();writer=os.open(self.state,os.O_WRONLY)
+        try:
+            with patch.object(adoption.os,'replace') as replace,\
+                 self.assertRaisesRegex(ValueError,'kernel_lease_unproved'):self.write()
+            replace.assert_not_called();self.assertEqual(self.state.read_bytes(),before)
+            self.assertEqual(list(self.runtime.glob('.*.native-*')),[])
+        finally:os.close(writer)
+
+    def test_unavailable_kernel_lease_holds_without_lock_or_CAS_fallback(self):
+        before=self.state.read_bytes();real_fcntl=adoption.fcntl.fcntl;commands=[]
+        def unavailable(fd,command,*args):
+            commands.append(command)
+            if command==adoption.fcntl.F_SETLEASE:raise OSError('synthetic unsupported filesystem')
+            return real_fcntl(fd,command,*args)
+        with patch.object(adoption.fcntl,'fcntl',side_effect=unavailable),\
+             patch.object(adoption.os,'replace') as replace,\
+             self.assertRaisesRegex(ValueError,'kernel_lease_unproved'):
+            self.write()
+        replace.assert_not_called();self.assertEqual(self.state.read_bytes(),before)
+        self.assertEqual(commands,[adoption.fcntl.F_SETLEASE])
+
+    def test_same_leaf_writer_after_final_CAS_is_kernel_blocked_and_prefix_holds(self):
+        before=self.state.read_bytes();rename=self.scope.rename_no_replace;attempts=[]
+        def mutate_after_final_CAS(source,name,target,destination):
+            # Exactly the independent125 interval. O_NONBLOCK avoids waiting
+            # for the kernel lease timeout in this single-threaded probe.
+            try:writer=os.open(self.state,os.O_WRONLY|os.O_TRUNC|os.O_NONBLOCK)
+            except BlockingIOError:attempts.append('kernel-blocked-before-truncate')
+            else:
+                try:os.write(writer,b'{"whole":"concurrent-new-Q","unknown":[1,2]}\n')
+                finally:os.close(writer)
+                self.fail('uncooperative final-interval writer was not excluded')
+            self.assertEqual(self.state.read_bytes(),before)
+            return rename(source,name,target,destination)
+        with patch.object(self.scope,'rename_no_replace',side_effect=mutate_after_final_CAS),\
+             self.assertRaisesRegex(ValueError,'write_lease_changed'):
+            self.write()
+        self.assertEqual(attempts,['kernel-blocked-before-truncate'])
+        self.assertFalse(self.state.exists())
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),before)
+        # Actual prestate capture remains; the break-pending kernel condition
+        # holds BEFORE installing TQ. No concurrent Q was overwritten/lost.
+
+    def test_private_capture_permission_drift_holds_before_any_data_capture(self):
+        capture=self.scope.private_capture_custody
+        def unsafe(fd):
+            os.fchmod(fd,0o775);return capture(fd)
+        with patch.object(self.scope,'private_capture_custody',side_effect=unsafe),\
+             self.assertRaisesRegex(ValueError,'private_capture_custody'):self.write()
+        self.assertEqual(self.state.read_bytes(),b'{"whole":"F","unknown":[1,2]}\n')
+
+    def test_final_interval_replaced_leaf_is_retained_and_never_overwritten(self):
+        rename=self.scope.rename_no_replace;concurrent=b'{"whole":"concurrent-new-Q"}\n'
+        replacement=self.runtime/'concurrent.json';replacement.write_bytes(concurrent);replacement.chmod(0o600)
+        def replace_before_capture(source,name,target,destination):
+            if destination=='original.json':os.replace(replacement,self.state)
+            return rename(source,name,target,destination)
+        with patch.object(self.scope,'rename_no_replace',side_effect=replace_before_capture),\
+             self.assertRaisesRegex(ValueError,'captured_prestate_changed'):
+            self.write()
+        self.assertFalse(self.state.exists())
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),concurrent)
+        self.assertEqual((self.capture_path()/'candidate.json').read_bytes(),b'{"whole":"TQ","unknown":[1,2]}\n')
+
+    def test_creation_in_capture_install_gap_wins_without_overwrite(self):
+        rename=self.scope.rename_no_replace;before=self.state.read_bytes();concurrent=b'{"whole":"gap-new-Q"}\n'
+        def create_before_install(source,name,target,destination):
+            if name=='candidate.json':
+                self.assertFalse(self.state.exists());self.state.write_bytes(concurrent);self.state.chmod(0o600)
+            return rename(source,name,target,destination)
+        with patch.object(self.scope,'rename_no_replace',side_effect=create_before_install),\
+             self.assertRaises(FileExistsError):
+            self.write()
+        self.assertEqual(self.state.read_bytes(),concurrent)
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),before)
+        self.assertEqual((self.capture_path()/'candidate.json').read_bytes(),b'{"whole":"TQ","unknown":[1,2]}\n')
+
+    def test_post_install_concurrent_Q_is_preserved_and_readback_holds(self):
+        rename=self.scope.rename_no_replace;before=self.state.read_bytes();concurrent=b'{"whole":"after-install-new-Q"}\n'
+        def update_after_install(source,name,target,destination):
+            result=rename(source,name,target,destination)
+            if name=='candidate.json':self.state.write_bytes(concurrent)
+            return result
+        with patch.object(self.scope,'rename_no_replace',side_effect=update_after_install),\
+             self.assertRaisesRegex(ValueError,'exact_readback'):
+            self.write()
+        self.assertEqual(self.state.read_bytes(),concurrent)
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),before)
+
+    def test_unsupported_cross_device_capture_holds_without_fallback(self):
+        before=self.state.read_bytes()
+        with patch.object(self.scope,'rename_no_replace',side_effect=OSError(18,'synthetic EXDEV')),\
+             self.assertRaises(OSError):
+            self.write()
+        self.assertEqual(self.state.read_bytes(),before)
+        self.assertFalse((self.capture_path()/'original.json').exists())
+        self.assertEqual((self.capture_path()/'candidate.json').read_bytes(),b'{"whole":"TQ","unknown":[1,2]}\n')
+
+    def test_lease_acquisition_signal_window_is_blocked_drained_and_holds(self):
+        real_fcntl=adoption.fcntl.fcntl;before=self.state.read_bytes()
+        previous=adoption.signal.pthread_sigmask(adoption.signal.SIG_BLOCK,set())
+        def break_before_owner_is_cleared(fd,command,*args):
+            result=real_fcntl(fd,command,*args)
+            if command==adoption.fcntl.F_SETLEASE:
+                self.assertIn(adoption.signal.SIGIO,adoption.signal.pthread_sigmask(adoption.signal.SIG_BLOCK,set()))
+                with self.assertRaises(BlockingIOError):os.open(self.state,os.O_WRONLY|os.O_NONBLOCK)
+            return result
+        with patch.object(adoption.fcntl,'fcntl',side_effect=break_before_owner_is_cleared),\
+             self.assertRaisesRegex(ValueError,'write_lease_changed'):
+            self.write()
+        self.assertEqual(adoption.signal.pthread_sigmask(adoption.signal.SIG_BLOCK,set()),previous)
+        self.assertNotIn(adoption.signal.SIGIO,adoption.signal.sigpending())
+        self.assertEqual(self.state.read_bytes(),before)
+
+    def test_kernel_lease_failure_in_transaction_keeps_attempt_and_never_restarts(self):
+        fixture=TransactionFlowTests(methodName='runTest');fixture.setUp();self.addCleanup(fixture.doCleanups)
+        fixture.context['_mutable_data']=self.scope;rename=self.scope.rename_no_replace;calls=[]
+        def break_lease_then_replace(source,name,target,destination):
+            with self.assertRaises(BlockingIOError):os.open(self.state,os.O_WRONLY|os.O_NONBLOCK)
+            calls.append('blocked-writer');return rename(source,name,target,destination)
+        with patch.object(adoption,'_root_install_runtime',side_effect=lambda *a,**kw:self.write()),\
+             patch.object(self.scope,'rename_no_replace',side_effect=break_lease_then_replace):
+            with self.assertRaisesRegex(ValueError,'write_lease_changed'):adoption._root_transaction(fixture.context)
+            events=list(fixture.events);result=adoption._root_transaction(fixture.context)
+        self.assertEqual(result['status'],'attempt-outcome-held');self.assertEqual(events,fixture.events)
+        self.assertNotIn('start',events);self.assertEqual(calls,['blocked-writer'])
+
+    def test_capacity_and_original_observation_are_finite_readonly_data(self):
+        self.assertEqual(self.scope.read(self.capacity)[0],self.capacity.read_bytes())
+        self.capacity.write_bytes(b'{"changed":"capacity"}\n')
+        with self.assertRaisesRegex(ValueError,'capacity_pin'):self.scope.read(self.capacity)
+        path=self.app/'task/attempts/UNIT-A/receipt.json';path.parent.mkdir(parents=True)
+        path.write_bytes(b'{"child_tree_gone":true}\n');path.chmod(0o600)
+        self.assertEqual(adoption._root_data_slot(self.context,path,'original-observation')[0],path.read_bytes())
+        with self.assertRaisesRegex(ValueError,'unapproved_access'):self.write(path,b'changed')
+
+    def test_temporary_filename_substitution_refuses_before_replacement(self):
+        metadata=self.scope.read(self.state)[1];before=self.state.read_bytes();fsync=os.fsync
+        temporary=self.capture_path()/'candidate.json'
+        replaced=[]
+        def replace_temporary(fd):
+            fsync(fd)
+            if temporary.exists() and not replaced:
+                temporary.unlink();temporary.write_bytes(b'filename substitution');temporary.chmod(0o600);replaced.append(True)
+        with patch.object(adoption.os,'fsync',side_effect=replace_temporary),\
+             self.assertRaisesRegex(ValueError,'temporary_substituted'):
+            self.write(metadata=metadata)
+        self.assertFalse(self.state.exists())
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),before)
+
+    def test_physical_namespace_failure_in_transaction_never_starts_or_replays(self):
+        fixture=TransactionFlowTests(methodName='runTest');fixture.setUp();self.addCleanup(fixture.doCleanups)
+        fixture.context['_mutable_data']=self.scope
+        metadata=self.scope.read(self.state)[1]
+        def fail_runtime(*args,**kwargs):
+            self.state.write_bytes(b'{"changed":"Q"}\n')
+            self.write(metadata=metadata)
+        with patch.object(adoption,'_root_install_runtime',side_effect=fail_runtime):
+            with self.assertRaisesRegex(ValueError,'full_CAS'):adoption._root_transaction(fixture.context)
+            events=list(fixture.events);result=adoption._root_transaction(fixture.context)
+        self.assertEqual(result['status'],'attempt-outcome-held');self.assertEqual(events,fixture.events)
+        self.assertNotIn('start',fixture.events)
 
 
 if __name__ == '__main__':
