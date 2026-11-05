@@ -475,7 +475,7 @@ def verify_selected_header(header, *, before_state, target_state, before_selecti
         else:
             need(type(original['generation']) is str and re.fullmatch('[0-9a-f]{64}',original['generation'])
                  and original['generation'] != '0'*64
-                 and identity['reader'] == 'stokowski_prepare.owner_policy_web_intake', 'actual_retained_generation_required')
+                 and identity['reader'] == 'stokowski_prepare.owner_policy_qualification_record', 'actual_retained_generation_required')
         expected = copy.deepcopy(before)
         pending = expected['context'].get('pending_unit_review')
         if pending is not None:
@@ -2240,7 +2240,7 @@ def _root_baseline_original_proof(context, intake_phase_ref):
         stage='baseline',actor=dict(uid=1000),current_work=runtime['evidence'],original_unit=unit,
         configuration=runtime['configuration'],record_fingerprint=identity['fingerprint'],
         observed_at=datetime.now(timezone.utc).isoformat(),apis=['stokowski_prepare.owner_policy_qualification_record',
-            'stokowski_prepare.owner_policy_web_intake(require_admission=False)'],read_only=True,no_replay=True,no_input_rewrite=True,
+            'stokowski_prepare._owner_qualification_proof'],read_only=True,no_replay=True,no_input_rewrite=True,
         evidence=captured['sample'],original_qualification=unit['original_qualification'],finished_pool=unit['original_attempt'],
         original_origin=record_value['owner_policy'],current_admission=dict(mode='original-readback-only',require_admission=False,no_new_claim=True))
     return _root_evidence_bytes(context['directory'],'original-intake-baseline',wire(original)+b'\n')

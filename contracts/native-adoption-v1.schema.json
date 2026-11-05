@@ -2923,7 +2923,7 @@
           "items": {
             "enum": [
               "stokowski_prepare.owner_policy_qualification_record",
-              "stokowski_prepare.owner_policy_web_intake(require_admission=False)",
+              "stokowski_prepare._owner_qualification_proof",
               "stokowski_web_intake.derive_contract"
             ]
           },
@@ -2988,7 +2988,7 @@
               "apis": {
                 "const": [
                   "stokowski_prepare.owner_policy_qualification_record",
-                  "stokowski_prepare.owner_policy_web_intake(require_admission=False)"
+                  "stokowski_prepare._owner_qualification_proof"
                 ]
               }
             }
@@ -3514,7 +3514,7 @@
         "reader": {
           "enum": [
             "CurrentWork.gate_binding",
-            "stokowski_prepare.owner_policy_web_intake"
+            "stokowski_prepare.owner_policy_qualification_record"
           ]
         }
       },
@@ -3546,7 +3546,7 @@
           "then": {
             "properties": {
               "reader": {
-                "const": "stokowski_prepare.owner_policy_web_intake"
+                "const": "stokowski_prepare.owner_policy_qualification_record"
               }
             }
           }
@@ -4505,7 +4505,7 @@
     "Source files are approved code/data members of immutable source package, never a package descriptor containing its own raw SHA. Copy-readset references the stable Root-approved operation outside create-only target; copy record itself is phase evidence, not a mandatory operation input.",
     "Unused generic configuration/policy/state/grant projection envelopes are excluded: no wrapper decoder or retained_fields extraction into service files exists in this contract. Actual runtime objects keep their known fields and current consumer semantics. Existing full runtime state/selections are preserved, not relabeled into an adoption envelope.",
     "Every actual observation is fresh against currentFacts.proof_freshness bound to Root-authorized policy, including future-clock skew; no caller-selected looser default or historical capture freshness is assumed. Missing valid policy/observation holds. Current observations are direct, not converted historical receipts.",
-    "OriginalIntakeProof keeps actual immutable original qualification/attempt/generation/origin/source references. Baseline APIs are actual original-source owner_policy_qualification_record and owner_policy_web_intake(require_admission=False), with real original read-only Pool/intent/result verification. Never claim absent origin_ref or run original source against new configuration. Installed source reopens the independent sealed baseline proof and six-part original facts, then evaluates current web role through current pure derive_contract, never old origin policy through a new active validator. Current admission remains original-readback-only/false/no-new-claim. Missing source, permission, proof link or failed current role is a scoped hold, not a positive installed proof or new job.",
+    "OriginalIntakeProof keeps actual immutable original qualification/attempt/generation/origin/source references. Baseline APIs are actual pinned original-source owner_policy_qualification_record and _owner_qualification_proof, with real original read-only Pool/intent/result verification. Never claim absent origin_ref or run original source against new configuration. Installed source reopens the independent sealed baseline proof and six-part original facts, then evaluates current web role through current pure derive_contract, never old origin policy through a new active validator. Current admission remains original-readback-only/false/no-new-claim. Missing source, permission, proof link or failed current role is a scoped hold, not a positive installed proof or new job.",
     "Root kernel proof is actual UID0 observation under the three existing locks before/after effects, independent of publisher/consumer assertions. No caller JSON or capability object substitutes for kernel/ownership proof. Copy readset limits come from exact Root-authorized bounds; compare actual count/length/total before byte copies, with no fixed target member count.",
     "CurrentFacts configuration/policy/review_template/state/selection each resolve runtimeFacts of matching payload_type. Its observed reference binds fresh full installed raw bytes as evidence, not canonical readiness; authorised_payload is a full typed current V1 fact declaration directly authorized by requirements and current grant facts, not a parser translation or a file to install. Root independently binds both semantic fingerprints and authority. Only targetProposal actual payload refs identify files eligible for write. No retained_fields extraction, wrapper decode, numeric version retag or old prepared payload reading is allowed.",
     "For baseline actual CurrentWork observation the existing installed source reads its actual installed payloads; the new adoption actor records only directly obtained observations. Do not feed an authorized fact declaration into the installed engine or substitute it for actual observed config/state. Prepared/installed target checks use the actual canonical V1 target bytes and aligned target readers. This is an observation boundary, not an active dual-version adoption reader.",
@@ -4516,7 +4516,7 @@
     "Pure assets/settings CLI uses --operation-ref JSON --phase-ref JSON and finite mode. Sealer uses same reference pair as Root-only approved stdlib program. UID1000 renderer uses same fixed stdlib Root-approved program with refs as data; never arbitrary executable. Consumer settings comes from phase.proofs.consumer_settings; its API settings ref must equal that exact ref. Mode derives from finite semantic/intake phase, never caller selector.",
     "native-integration-binding-v1 is one exact19field version1 shape, including required full_issue_acceptance_sha256 SHA|null. pr_number=null for fresh intent or positive integer only with independently qualified actual PR at admission, same full source/plan/qualification/owner/permissions/journal. Null intent is immutable; later created PR goes only in original journal. No old PR-first/source_projection/retag case.",
     "full_issue_acceptance_sha256 is canonical native_harness_contract.fingerprint of the actual seven-field acceptance body, not raw proof-file SHA. NULL permits only unit-scoped outcome/existing-unit-refill and explicit merge-verified/full-issue-acceptance-unbound; no KeyError and never whole-issue Done. Non-null alone grants nothing: actual current owner/profile qualified full-issue authority, all criteria, independent Root-authorized validator/raw proof and issue/project/owner/scope evidence must match. Actual protected authority/proof stays separate; no fabricated producer, AI metadata or unit/source/project/merge acceptance substitutes. Missing producer/proof holds only whole-issue completion.",
-    "OriginalUnit identityRef resolves unitIdentity. Native-unit identity fingerprint is fingerprint(actual CurrentWork.gate_binding DICT), not raw artifact SHA; retained-intake identity is independently qualified original intake record fingerprint from fixed owner_policy_web_intake/original store. Identity reader/category must agree. invariant_identity equals this verified fingerprint. invariant_source equals sourceRef raw SHA and loaded original authoritative task source (actual seven fields where applicable), never controller H. Native-unit generation MUST be null with proven category/absence; retained-intake generation is original actual SHA. Null is not unknown and no fabricated generation hash is allowed.",
+    "OriginalUnit identityRef resolves unitIdentity. Native-unit identity fingerprint is fingerprint(actual CurrentWork.gate_binding DICT), not raw artifact SHA; retained-intake identity is independently qualified original intake record fingerprint from fixed original-source owner_policy_qualification_record/original store. Identity reader/category must agree. invariant_identity equals this verified fingerprint. invariant_source equals sourceRef raw SHA and loaded original authoritative task source (actual seven fields where applicable), never controller H. Native-unit generation MUST be null with proven category/absence; retained-intake generation is original actual SHA. Null is not unknown and no fabricated generation hash is allowed.",
     "Intake phase requires selected_original_unit ref matching exactly ONE currentFacts.original_units entry and actual project/role/identity/source. Never choose first entry, issue constant or argv selector. Response contains only the one selected retained-intake original proof; semantic mode separately checks all seven fixed slots. Missing unit facts hold affected unit only, never all history.",
     "Platform config exact native-publisher-platform-config-v1 has actual fresh Root App/installation/repository/actor/owner/source/code/Python/native_policy facts only. No binding/snapshot/plan/workspace/admission/continuation/dummy IDs/old unit clone. Capability/fixed prepare only; refuse unit effects/workspace/credential use before actual unit association. Validate actual integer primitive types/safe range, fixed actual Root identities and policy; JSON schema is not identity authority.",
     "Unit config exact native-publisher-unit-config-v1 inherits every common platform fact and EXACT authorized native_policy, adds actual freshly qualified complete binding/snapshot.native_runtime six fields/plan/workspace/current integration_admission. selected_config is only producer-owned transaction native-config for actual unit operation, no base-binding-fingerprint fallback. derived_config validates explicit platform-to-fresh-unit purpose, all facts and policy inheritance; not adapter. Worker cannot expand policy or add continuation; continuation is separate actual Root same-operation grant. Owner129 protects installer/loader and publisher; owner127 fresh producer.",

@@ -8,6 +8,15 @@ source cuts and accepted components below are historical scoped evidence, not
 canonical V1 readiness. The installed service is unchanged by this specification;
 final composed source and actual stage proofs remain unknown until qualified.
 
+Retained-intake baseline identity uses the actual pinned original-source
+`stokowski_prepare.owner_policy_qualification_record` reader. Its baseline proof
+names that reader and `stokowski_prepare._owner_qualification_proof`, preserving
+the original six-part proof, references and finished Pool joins. It does not
+derive the old web role. Current-role qualification remains a separate mandatory
+installed-stage `stokowski_web_intake.derive_contract` check. Keep the historical
+old `web_paths` refusal as failure evidence; this attribution correction does not
+rewrite historical records or establish runtime acceptance.
+
 This maintained guide implements the source decision in ADR 0009 and
 `config/delivery-release-policy.json`. Source adoption and runtime readiness are
 separate. UIF-120 owns the outcome; UIF-121–130 divide the reviewed implementation.

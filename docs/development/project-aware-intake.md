@@ -703,8 +703,8 @@ qualification/attempt refs, and uses `identityRef`, `sourceRef` and nullable
 `category`, `fingerprint`, `evidence` and a named fixed `reader`. For `native-unit`,
 compute the fingerprint of the actual `CurrentWork.gate_binding` **dict** and
 prove generation absent/null. For `retained-intake`, use the independently
-qualified original intake record from fixed `owner_policy_web_intake`/original
-store and retain its actual generation SHA. No fabricated generation hash or
+qualified original intake record from the actual pinned original-source
+`owner_policy_qualification_record`/original store and retain its actual generation SHA. No fabricated generation hash or
 raw artifact SHA replaces semantic identity.
 
 Header `invariant_identity` equals that verified fingerprint;
@@ -751,7 +751,7 @@ Original qualification and current admission are separate. The fixed consumer
 `--capture-original` flag uses the same canonical two-reference stdin and
 intake-phase settings, with stage **baseline only**. Under the actual original
 source/runtime it calls `owner_policy_qualification_record` and
-`owner_policy_web_intake(..., require_admission=False)`, requalifies the real
+`_owner_qualification_proof`, requalifies the real
 original Pool/intent/result association and returns only the existing raw
 six-part `{spec,authority,intent,result,output,pool}` observation. It creates no
 lease, job, claim or evidence file. Root's fixed parent verifies actual actor,
