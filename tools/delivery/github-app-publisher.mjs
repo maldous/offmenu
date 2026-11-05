@@ -65,38 +65,61 @@ export function protectedRead(path,{uid=0,gid,mode=0o440,max=LIMIT,io=fs}={}) {
     const b=io.readFileSync(fd);check(b.length===after.size && b.length<=max);return b;
   } finally {io.closeSync(fd);}
 }
+function isRelease(c) {
+  return c.version===1 && c.kind==='native-publisher-unit-config-v1' && c.binding?.version===1 && c.binding.kind==='release-promotion-v1';
+}
+
+export function qualifyNativeIntegrationBinding(b) {
+  const uuid=v=>typeof v==='string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v) &&
+    v!=='00000000-0000-0000-0000-000000000000';
+  check(exact(b,['version','kind','repository','pr_number','issue_id','project_id','owner','unit_sha256',
+    'packet_sha256','head','base','tree','head_branch','policy_sha256','capacity_policy_sha256',
+    'validation_operation_key','outputs','publication','full_issue_acceptance_sha256']) && b.version===1 &&
+    b.kind==='native-integration-binding-v1' && b.repository==='maldous/offmenu' &&
+    (b.pr_number===null || positive(b.pr_number)) &&
+    uuid(b.issue_id) && uuid(b.project_id) && typeof b.owner==='string' && b.owner.trim().length>0 &&
+    ['unit_sha256','packet_sha256','policy_sha256','capacity_policy_sha256','validation_operation_key'].every(k=>hex(b[k])) &&
+    ['head','base','tree'].every(k=>hex(b[k],40)) && typeof b.head_branch==='string' &&
+    /^(feature|bugfix)\/[a-z0-9][a-z0-9/-]{0,159}$/.test(b.head_branch) && !b.head_branch.includes('//') &&
+    !b.head_branch.endsWith('/') && b.outputs && Object.getPrototypeOf(b.outputs)===Object.prototype &&
+    Object.keys(b.outputs).length>0 && Object.entries(b.outputs).every(([p,h])=>pathOK(p) && hex(h)) &&
+    exact(b.publication,['plan_sha256','qualification_sha256']) && Object.values(b.publication).every(v=>hex(v)) &&
+    (b.full_issue_acceptance_sha256===null || hex(b.full_issue_acceptance_sha256)));
+  return b;
+}
+
+const CONFIG_COMMON=['version','kind','appId','installationId','repositoryId','publisherUid','publisherGid',
+  'logicalOwner','sourceHead','codePins','pythonSha256'];
 export function validateConfig(c, identity) {
-  const optional=['integration_admission','nativeContinuation','native_policy'].filter(k=>Object.hasOwn(c,k));
-  check(exact(c,['version','appId','installationId','repositoryId','publisherUid','publisherGid',
-    'logicalOwner','sourceHead','codePins','pythonSha256','binding','snapshot','plan','workspace',...optional]));
-  check([1,2].includes(c.version) && [c.appId,c.installationId,c.publisherUid,c.publisherGid].every(positive) &&
+  const platform=c.kind==='native-publisher-platform-config-v1';
+  check(c.version===1 && (platform ? exact(c,[...CONFIG_COMMON,'native_policy']) :
+    c.kind==='native-publisher-unit-config-v1' && exact(c,[...CONFIG_COMMON,'native_policy','binding','snapshot','plan','workspace','integration_admission'])));
+  check([c.appId,c.installationId,c.publisherUid,c.publisherGid].every(positive) &&
     ![0,1000].includes(c.publisherUid) && ![0,1000].includes(c.publisherGid) &&
     c.repositoryId===1416253963 && identity.uid===c.publisherUid && identity.euid===c.publisherUid &&
     identity.gid===c.publisherGid && identity.egid===c.publisherGid &&
-    typeof c.logicalOwner==='string' && c.logicalOwner.length>0 &&
-    c.binding.owner===c.logicalOwner && c.binding.repository==='maldous/offmenu' &&
-    hex(c.sourceHead,40) && hex(c.pythonSha256) &&
-    (c.version===2 ? c.binding.version===3 && c.binding.kind==='release-promotion-v1' &&
-      same(c.plan,{kind:'release-promotion-v1'}) &&
-      c.snapshot.qualification_sha256===fingerprint(c.binding.qualification) :
-      c.binding.version===2 && c.binding.pr_number===null &&
-      c.binding.publication.plan_sha256===fingerprint(c.plan) &&
-      c.binding.publication.qualification_sha256===fingerprint(c.snapshot)));
+    typeof c.logicalOwner==='string' && c.logicalOwner.trim().length>0 && hex(c.sourceHead,40) && hex(c.pythonSha256));
+  if(!platform) {
+    qualifyNativeIntegrationBinding(c.binding);
+    check(c.binding.owner===c.logicalOwner && c.binding.repository==='maldous/offmenu' &&
+      (isRelease(c) ? same(c.plan,{kind:'release-promotion-v1'}) &&
+        c.snapshot.qualification_sha256===fingerprint(c.binding.qualification) :
+        qualifyNativeIntegrationBinding(c.binding) &&
+        c.binding.publication.plan_sha256===fingerprint(c.plan) &&
+        c.binding.publication.qualification_sha256===fingerprint(c.snapshot)) &&
+      typeof c.workspace==='string' && c.workspace.startsWith('/') && !c.workspace.includes('/../'));
+  }
   const required=['tools/delivery/github-app-publisher.mjs','tools/delivery/github-app-adapter.mjs',
     'tools/delivery/integration-gateway.mjs','src/offmenu/delivery/integration.py',
     'src/offmenu/delivery/engine.py','src/offmenu/__init__.py','src/offmenu/delivery/__init__.py'];
-  if(c.version===2) required.push('tools/delivery/native_harness_contract.py','contracts/schemas/delivery-handoff-v1.schema.json','tools/delivery/release_qualification.py');
-  if(c.version===1 && Object.hasOwn(c.binding,'source_projection')) required.push('src/offmenu/delivery/identity_source_projection.py');
+  if(isRelease(c))required.push('tools/delivery/native_harness_contract.py','contracts/schemas/delivery-handoff-v1.schema.json','tools/delivery/release_qualification.py');
   check(c.codePins && required.every(p=>hex(c.codePins[p])) &&
-    Object.entries(c.codePins).every(([p,h])=>required.includes(p)&&hex(h)) &&
-    typeof c.workspace==='string' && c.workspace.startsWith('/') && !c.workspace.includes('/../') &&
-    (c.version===2 || /^(feature|bugfix)\/[a-z0-9][a-z0-9/-]{0,159}$/.test(c.binding.head_branch) &&
-    !c.binding.head_branch.includes('//') && !c.binding.head_branch.endsWith('/')));
+    Object.entries(c.codePins).every(([p,h])=>required.includes(p)&&hex(h)));
   bytesJSON(c);
-  if(Object.hasOwn(c,'native_policy')) qualifyNativePolicy(c);
-  qualifySourceProjection(c);
-  qualifyIntegrationAdmission(c);
-  qualifyNativeContinuation(c);
+  qualifyNativePolicy(c);
+  if(!platform) {
+    qualifySourceProjection(c);qualifyIntegrationAdmission(c);qualifyNativeContinuation(c);
+  }
   return c;
 }
 
@@ -305,7 +328,7 @@ function qualifyWebContractAlignment(c,profile,proof,role) {
 }
 
 export function qualifyJavascriptPublication(c) {
-  const p=qualifyNativePolicy(c),n=c.snapshot.native_runtime,b=c.binding,o=c.integration_admission.native_origin;
+  const p=qualifyNativePolicy(c),n=c.snapshot.native_runtime,b=qualifyNativeIntegrationBinding(c.binding),o=c.integration_admission.native_origin;
   check(o.profile==='delivery-javascript-focused');
   const supplied=qualifyJavascriptProfile(o.javascript_profile);
   if(Object.hasOwn(o,'web_intake')) {
@@ -322,6 +345,7 @@ export function qualifyJavascriptPublication(c) {
 }
 
 export function qualifyNativePolicy(c) {
+  check(c.version===1 && ['native-publisher-platform-config-v1','native-publisher-unit-config-v1'].includes(c.kind));
   const p=c.native_policy;
   const extra=['project_source','javascript_validation','web_intake'].filter(k=>Object.hasOwn(p??{},k));
   check(c.version===1 && exact(p,['version','kind','owner','project_ids','controller_runtime',
@@ -375,18 +399,8 @@ export function qualifyNativePolicy(c) {
 /** Root-sealed permission and original review association, not future API facts. */
 export function qualifyIntegrationAdmission(c) {
   if(!Object.hasOwn(c,'integration_admission')) return null;
-  const a=c.integration_admission,p=qualifySourceProjection(c),n=c.snapshot.native_runtime;
-  if (!p) return qualifyNativeSourceAdmission(c);
-  check(p && exact(a,['version','kind','binding_sha256','unit_sha256','review_sha256',
-    'permission_sha256','automatic_integration_enabled']) && a.version===1 &&
-    a.kind==='native-reviewed-integration-v1' && a.binding_sha256===fingerprint(c.binding) &&
-    a.unit_sha256===n.unit_sha256 && a.unit_sha256===p.unit_sha256 &&
-    a.review_sha256===p.review_sha256 && a.review_sha256===c.snapshot.review.evidence_source?.sha256 &&
-    hex(a.review_sha256) && hex(a.permission_sha256) &&
-    a.automatic_integration_enabled===true && c.snapshot.review.independent===true &&
-    c.snapshot.review.verdict==='accept' && same(c.snapshot.review.findings,[]) &&
-    typeof c.snapshot.review.evidence_id==='string' && c.snapshot.review.evidence_id.length>0);
-  return a;
+  qualifySourceProjection(c);
+  return qualifyNativeSourceAdmission(c);
 }
 
 function qualifyNativeSourceAdmission(c) {
@@ -395,13 +409,14 @@ function qualifyNativeSourceAdmission(c) {
   const ref=r=>exact(r,['path','sha256']) && hex(r.sha256) && typeof r.path==='string' &&
     /^\/[a-zA-Z0-9_./-]{1,511}$/.test(r.path) && !r.path.includes('//') &&
     !r.path.split('/').some(v=>v==='.'||v==='..');
-  check(c.version===1 && b.version===2 && !Object.hasOwn(b,'source_projection') &&
+  check(c.version===1 && qualifyNativeIntegrationBinding(b) && !Object.hasOwn(b,'source_projection') &&
     exact(a,['version','kind','binding_sha256','unit_sha256','review_sha256',
       'permission_sha256','automatic_integration_enabled','native_origin']) && a.version===1 &&
     a.kind==='native-source-reviewed-integration-v1' && a.binding_sha256===fingerprint(b) &&
     hex(a.permission_sha256) && a.automatic_integration_enabled===true &&
     exact(n,['issue_id','project_id','owner','unit_sha256','packet_sha256','source']) &&
-    n.owner===b.owner && n.issue_id===b.issue_id && (!b.project_id || n.project_id===b.project_id) &&
+    n.owner===b.owner && n.issue_id===b.issue_id && (isRelease(c) ? (!b.project_id || n.project_id===b.project_id) :
+      n.project_id===b.project_id && n.unit_sha256===b.unit_sha256 && n.packet_sha256===b.packet_sha256) &&
     [n.issue_id,n.project_id].every(v=>typeof v==='string' &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)) &&
     hex(n.unit_sha256) && hex(n.packet_sha256) && a.unit_sha256===n.unit_sha256 &&
@@ -470,49 +485,23 @@ function qualifyFreshIntegrationFacts(c,facts) {
       positive(r.reviewer_id) && r.head===b.head && ['APPROVED','COMMENTED','DISMISSED'].includes(r.state)));
 }
 
-/** Optional sealed association: original reviewed commit, distinct API target.
- * Git/Journal/unit proof qualification remains with the authenticated owner.
- * This never relabels the original validation or manufactures a new candidate.
- */
+/** Historical projection bindings are not active canonical inputs. */
 export function qualifySourceProjection(c) {
-  const b=c.binding;
-  if(!Object.hasOwn(b,'source_projection')) return null;
-  const p=b.source_projection,s=p?.source,t=p?.target,n=c.snapshot.native_runtime;
-  check(c.version===1 && exact(p,['version','profile','source','target','merge_tree','outputs',
-    'unit_sha256','operation_key','receipt','review_sha256']) && p.version===1 &&
-    p.profile==='identity-client-focused' && exact(s,['head','base','tree','branch']) &&
-    exact(t,['base','tree']) && [s.head,s.base,s.tree,t.base,t.tree,p.merge_tree].every(v=>hex(v,40)) &&
-    s.head===b.head && s.tree===b.tree && s.branch===b.head_branch && t.base===b.base &&
-    same(p.outputs,b.outputs) && p.outputs && Object.getPrototypeOf(p.outputs)===Object.prototype &&
-    Object.entries(p.outputs).length>0 && Object.entries(p.outputs).every(([path,pin])=>
-      pathOK(path) && hex(pin) && !['docs/development/','tools/delivery/','tests/delivery/',
-        'src/offmenu/delivery/'].some(prefix=>path.startsWith(prefix))) &&
-    hex(p.unit_sha256) && hex(p.review_sha256) &&
-    hex(p.operation_key) && p.operation_key===b.validation_operation_key &&
-    exact(p.receipt,['path','sha256']) && hex(p.receipt.sha256) &&
-    typeof p.receipt.path==='string' && /^\/[a-zA-Z0-9_./-]{1,511}$/.test(p.receipt.path) &&
-    !p.receipt.path.includes('//') && !p.receipt.path.split('/').some(v=>v==='.'||v==='..') &&
-    n?.unit_sha256===p.unit_sha256 && n.source?.base===s.base &&
-    n.source?.head===s.head && n.source?.tree===s.tree && n.source?.branch===s.branch &&
-    c.snapshot.source_tree===s.tree &&
-    c.snapshot.validation?.head===s.head && c.snapshot.validation?.base===s.base &&
-    c.snapshot.validation?.operation_key===p.operation_key &&
-    same(c.snapshot.validation?.outputs,p.outputs) &&
-    c.snapshot.review?.head===s.head && c.snapshot.review?.base===s.base &&
-    c.snapshot.review?.independent===true && c.snapshot.review?.verdict==='accept' &&
-    same(c.snapshot.review?.findings,[]));
-  return p;
+  check(!Object.hasOwn(c.binding,'source_projection'));
+  return null;
 }
 export function loadProtectedConfig({io=fs,identity={uid:process.getuid(),euid:process.geteuid(),
   gid:process.getgid(),egid:process.getegid()}}={}) {
   check(![0,1000].includes(identity.uid) && identity.uid===identity.euid);
   const c=validateConfig(JSON.parse(protectedRead(CONFIG,{io}).toString('utf8')),identity);
+  check(c.kind==='native-publisher-platform-config-v1');
   const d=io.lstatSync('/etc/offmenu-publisher');
   check(d.isDirectory() && d.uid===0 && d.gid===c.publisherGid && (d.mode&0o7777)===0o750);
   const s=io.lstatSync(CONFIG);check(s.gid===c.publisherGid);
   return c;
 }
 export function loadProtectedKey(c,{io=fs}={}) {
+  check(c.version===1 && c.kind==='native-publisher-unit-config-v1');
   // Fixed path only. Tests never call the real filesystem at this path.
   const d=io.lstatSync('/etc/offmenu-publisher');
   check(d.isDirectory() && d.uid===0 && d.gid===c.publisherGid && (d.mode&0o7777)===0o750);
@@ -541,14 +530,13 @@ function nativeStateRead(c,name,{io=fs,key=fingerprint(c.binding)}={}) {
 }
 
 export function selectNativeConfig(base,request,{readAdmission}={}) {
-  if(request.operation_id===fingerprint(base.binding)) return base;
+  check(base.version===1 && base.kind==='native-publisher-platform-config-v1');
   const policy=qualifyNativePolicy(base);check(hex(request.operation_id));
   const value=readAdmission ? readAdmission(request.operation_id) :
     nativeStateRead(base,'native-config.json',{key:request.operation_id});
-  const names=Object.keys(base).filter(k=>k!=='nativeContinuation');
-  check(exact(value,names));
-  const mutable=['binding','snapshot','plan','workspace','integration_admission','nativeContinuation'];
-  check(Object.entries(base).every(([k,v])=>mutable.includes(k)||same(value[k],v)) &&
+  const common=[...CONFIG_COMMON.filter(k=>k!=='kind'),'native_policy'];
+  check(exact(value,[...common,'kind','binding','snapshot','plan','workspace','integration_admission']) &&
+    value.kind==='native-publisher-unit-config-v1' && common.every(k=>same(value[k],base[k])) &&
     fingerprint(value.binding)===request.operation_id && value.workspace===`${CLAIM}/transaction-${request.operation_id}` &&
     policy.project_ids.includes(value.snapshot.native_runtime.project_id) &&
     value.integration_admission.permission_sha256===fingerprint(policy));
@@ -618,8 +606,10 @@ const objectOperation=(kind,expected,body)=>({kind,method:'POST',path:`${ROOT}/g
  * cat-file types+SHAs, no arbitrary revision, command, executable or shell.
  */
 export async function qualifyCandidate(c,{readObject,readChangedFile,branchHead}) {
-  const b=c.binding;
-  const projection=qualifySourceProjection(c),sourceBase=projection?.source.base ?? b.base;
+  check(c.version===1 && c.kind==='native-publisher-unit-config-v1');
+  const b=qualifyNativeIntegrationBinding(c.binding);
+  qualifySourceProjection(c);
+  const sourceBase=b.base;
   check(branchHead===b.head && exact(c.plan,['operations','changedFiles']) &&
     Array.isArray(c.plan.operations) && c.plan.operations.length<=128);
   const object=async(type,id)=>{
@@ -631,10 +621,7 @@ export async function qualifyCandidate(c,{readObject,readChangedFile,branchHead}
   // Base headers can be signed/merge commits; only its immutable tree is needed.
   const baseRaw=await object('commit',sourceBase);
   const baseTree=/^tree ([0-9a-f]{40})\n/.exec(baseRaw.toString('utf8'))?.[1];check(baseTree);
-  if(projection) {
-    const target=await object('commit',b.base);
-    check(/^tree ([0-9a-f]{40})\n/.exec(target.toString('utf8'))?.[1]===projection.target.tree);
-  }
+
   const operations=[],changedFiles={},seen=new Set();
   const add=operation=>{if(!seen.has(operation.expected)){seen.add(operation.expected);operations.push(operation);}};
   async function trees(head,base,prefix='',depth=0) {
@@ -658,8 +645,7 @@ export async function qualifyCandidate(c,{readObject,readChangedFile,branchHead}
   }
   await trees(commit.tree,baseTree);
   check(Object.keys(changedFiles).length>0 && same(changedFiles,c.plan.changedFiles) &&
-    Object.entries(b.outputs).every(([p,h])=>changedFiles[p]===h) &&
-    (!projection || same(changedFiles,b.outputs)));
+    Object.entries(b.outputs).every(([p,h])=>changedFiles[p]===h));
   operations.push(objectOperation('commit',b.head,commit));
   const tail=c.plan.operations.slice(operations.length);
   check(tail.length>=2 && tail.length<=3 && tail[0].kind==='ref' && tail[1].kind==='create-pr' &&
@@ -711,6 +697,8 @@ export function canonicalPublication(operation,result,binding,number) {
  * `controller` is the fixed Python bridge in normal use, never a JSON callback.
  */
 export async function publicationStep({config:c,controller,adapterFactory,qualify,readOnly=false}) {
+  check(c.version===1 && c.kind==='native-publisher-unit-config-v1');qualifyNativeIntegrationBinding(c.binding);
+  check(c.binding.pr_number===null); // Existing-PR admission never creates another PR.
   await qualify();
   let state=await controller(readOnly?'observe':'prepare');
   const pub=state.publication;check(pub && pub.next<c.plan.operations.length);
@@ -759,10 +747,12 @@ export async function publicationStep({config:c,controller,adapterFactory,qualif
  * Root-admitted exact review facts must still match fresh canonical API facts.
  */
 export async function integrationStep({config:c,controller,adapterFactory,advanceIntegration,readOnly=false}) {
+  check(c.version===1 && c.kind==='native-publisher-unit-config-v1');qualifyNativeIntegrationBinding(c.binding);
   const admission=qualifyIntegrationAdmission(c);
   const state=await controller(readOnly?'observe':'status');
   const number=state.publication?.pr_number;
-  check(state.publication?.effect==='verified' && positive(number));
+  check(state.publication?.effect==='verified' && positive(number) &&
+    (c.binding.pr_number===null || c.binding.pr_number===number));
   const b=c.binding;
   const action={kind:'merge-pr',repository:b.repository,pr_number:number,
     expected_head_sha:b.head,expected_head_branch:b.head_branch,expected_base_sha:b.base,
@@ -779,8 +769,9 @@ export async function integrationStep({config:c,controller,adapterFactory,advanc
       github:{repository:b.repository,number,merged:p.merged,state:p.merged?'closed':'open',
         head:p.head_sha,base:p.base_sha,head_branch:p.head,base_branch:p.base,
         draft:p.draft,mergeable:p.mergeable}};
-    // No whole-issue completion is synthesized by this GitHub-only helper.
-    delete snapshot.linear;delete snapshot.full_issue_acceptance;
+    // Preserve the exact independently admitted static proof. GitHub observations
+    // supply no whole-issue authority or current Linear readback.
+    delete snapshot.linear;
     if(p.merged) {
       check(hex(p.merge_commit_sha,40));
       const facts=await github.readCanonicalFacts(p.merge_commit_sha);
@@ -812,7 +803,9 @@ export async function integrationStep({config:c,controller,adapterFactory,advanc
 
 /** Existing fixed credential invocation, separately admitted frozen release. */
 export async function releaseStep({config:c,controller,adapterFactory,advanceRelease,readOnly=false}) {
-  check(c.version===2 && c.binding.version===3);
+  // Standalone ReleaseController has its own trusted API. No release publisher
+  // unit configuration is admitted by the current canonical contract.
+  fail();
   const b=c.binding,s=b.candidate.source;
   // Python constructor validates candidate/policy and immutable authority before auth.
   await controller(readOnly?'observe':'status');
@@ -860,22 +853,25 @@ export function qualifyNativeRequest(c,request) {
   reviewWireBytes(request);check(exact(request,nativeKeys) && request.version===1 &&
     ['observe','step','publish'].includes(request.mode));
   const n=c.snapshot.native_runtime,b=c.binding,s=n?.source;
-  const projection=qualifySourceProjection(c);
+  check(c.version===1 && c.kind==='native-publisher-unit-config-v1');
+  qualifyNativeIntegrationBinding(b);
+  qualifySourceProjection(c);
   if(request.mode==='publish') check(qualifyIntegrationAdmission(c)?.kind==='native-source-reviewed-integration-v1');
   check(exact(n,['issue_id','project_id','owner','unit_sha256','packet_sha256','source']) &&
     hex(n.unit_sha256) && hex(n.packet_sha256) &&
     n.owner===c.logicalOwner && n.owner===b.owner && n.issue_id===b.issue_id &&
-    (!b.project_id || n.project_id===b.project_id) &&
+    (isRelease(c) ? (!b.project_id || n.project_id===b.project_id) :
+      n.project_id===b.project_id && n.unit_sha256===b.unit_sha256 && n.packet_sha256===b.packet_sha256) &&
     [n.issue_id,n.project_id].every(v=>typeof v==='string' &&
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)) &&
     s && s.repository===b.repository &&
-    (c.version===2 ? same(s,b.candidate.source) && s.branch==='develop' && s.target==='main' :
-      s.branch===b.head_branch && s.base===(projection?.source.base ?? b.base) &&
+    (isRelease(c) ? same(s,b.candidate.source) && s.branch==='develop' && s.target==='main' :
+      s.branch===b.head_branch && s.base===b.base &&
       s.head===b.head && s.tree===b.tree && s.target==='develop'));
   const identity={operation_id:fingerprint(b),issue_id:n.issue_id,project_id:n.project_id,owner:n.owner,
     unit_sha256:n.unit_sha256,packet_sha256:n.packet_sha256,source_sha256:fingerprint(s)};
   check(Object.entries(identity).every(([key,value])=>request[key]===value));
-  return {...identity,phase:c.version===2?'release':'integration'};
+  return {...identity,phase:isRelease(c)?'release':'integration'};
 }
 export function nativeJournalStatus(view,release=false,native=false) {
   check(exact(view,['state','claim_current','claim_available']) &&
@@ -905,10 +901,13 @@ export function nativeJournalStatus(view,release=false,native=false) {
  */
 export async function nativePublisherRequest({config:c,request,controller,adapterFactory,qualify}) {
   const identity=qualifyNativeRequest(c,request);
-  const release=c.version===2;
+  const release=isRelease(c);
   const native=c.integration_admission?.kind==='native-source-reviewed-integration-v1';
   const publicationOnly=request.mode==='publish';
   let view=await controller('observe');
+  const checkBindingPR=()=>check(release || c.binding.pr_number===null ||
+    view.state?.publication?.pr_number===c.binding.pr_number);
+  checkBindingPR();
   let status=nativeJournalStatus(view,release,native);
   const reconcile=request.mode==='observe' || status!=='ready';
   async function controlled(op,data) {
@@ -943,7 +942,7 @@ export async function nativePublisherRequest({config:c,request,controller,adapte
       await publicationStep({config:c,controller:controlled,adapterFactory:publicationFactory,
         qualify:reconcile?async()=>{}:qualify,readOnly:reconcile});
     }
-    view=await controller('observe');status=nativeJournalStatus(view,release,native);
+    view=await controller('observe');checkBindingPR();status=nativeJournalStatus(view,release,native);
   }
   // Process cleanup is intentionally absent: the caller must wait/reap the
   // fixed child and establish that fact independently of this JSON response.
@@ -1009,6 +1008,7 @@ export async function main() {
   const request=native?readNativeStdin():null;
   const base=loadProtectedConfig();
   const c=native?selectNativeConfig(base,request):base;
+  check(c.kind==='native-publisher-unit-config-v1');
   installedTree(INSTALL); // no writable code, Python packages, native extension or import path
   for(const [path,pin] of Object.entries(c.codePins))
     check(hash(protectedRead(`${INSTALL}/${path}`,{mode:0o444}))===pin);
@@ -1028,7 +1028,7 @@ export async function main() {
   if(native) {
     const qualify=async()=>{
       if(c!==base) return qualifyPreparedObjects(c,nativeStateRead(c,'native-objects.json'));
-      if(c.version===2) {
+      if(isRelease(c)) {
         const source=c.binding.candidate.source;
         const raw=await fixedGit(c,['cat-file','commit',source.head]);
         check(objectHash('commit',raw)===source.head && raw.toString().startsWith(`tree ${source.tree}\n`));
@@ -1042,7 +1042,7 @@ export async function main() {
     return nativePublisherRequest({config:c,request,controller:(op,data)=>fixedController(c,op,data,true),qualify,
       adapterFactory:options=>createRepositoryGitHubAppAdapter({...options,loadPrivateKey:async()=>loadProtectedKey(c)})});
   }
-  if(c.version===2) {
+  if(isRelease(c)) {
     const s=c.binding.candidate.source;
     const raw=await fixedGit(c,['cat-file','commit',s.head]);
     check(objectHash('commit',raw)===s.head && raw.toString().startsWith(`tree ${s.tree}\n`));

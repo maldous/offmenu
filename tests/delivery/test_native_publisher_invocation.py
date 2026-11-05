@@ -26,13 +26,20 @@ spec.loader.exec_module(runner)
 def fixture():
     source = dict(repository='maldous/offmenu', branch='feature/synthetic', base='a'*40,
                   head='b'*40, tree='c'*40, target='develop', policy_sha256='d'*64)
-    binding = dict(repository=source['repository'], owner='fixture-owner',
+    binding = dict(version=1,kind='native-integration-binding-v1',pr_number=None,
+                   repository=source['repository'], owner='fixture-owner',
                    issue_id='12345678-1234-1234-1234-123456789abc', project_id='ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0',
-                   head_branch=source['branch'], **{k: source[k] for k in ('base', 'head', 'tree')})
+                   unit_sha256='e'*64,packet_sha256='f'*64,full_issue_acceptance_sha256=None,head_branch=source['branch'],
+                   policy_sha256='d'*64,capacity_policy_sha256='c'*64,validation_operation_key='4'*64,
+                   outputs={'src/synthetic.py':'5'*64},publication={'plan_sha256':'6'*64,'qualification_sha256':'7'*64},
+                   **{k: source[k] for k in ('base', 'head', 'tree')})
     native = dict(issue_id=binding['issue_id'], project_id=binding['project_id'], owner=binding['owner'],
                   unit_sha256='e'*64, packet_sha256='f'*64, source=source)
-    config = dict(version=1, publisherUid=984, publisherGid=976, logicalOwner=binding['owner'],
-                  binding=binding, snapshot={'native_runtime': native})
+    config = dict(version=1,kind='native-publisher-unit-config-v1',appId=12,installationId=34,repositoryId=1416253963,
+                  publisherUid=984,publisherGid=976,logicalOwner=binding['owner'],sourceHead='8'*40,
+                  codePins=platform_fixture()['codePins'],pythonSha256='2'*64,
+                  binding=binding,snapshot={'native_runtime': native},plan={},workspace='/synthetic/candidate',
+                  native_policy=platform_fixture()['native_policy'],integration_admission={})
     inner = dict(version=1, mode='step', operation_id=module.fingerprint(binding),
                  issue_id=native['issue_id'], project_id=native['project_id'], owner=native['owner'],
                  unit_sha256=native['unit_sha256'], packet_sha256=native['packet_sha256'],
@@ -41,9 +48,25 @@ def fixture():
     return config, envelope
 
 
+def platform_fixture():
+    """Direct synthetic platform facts: no unit exists or is retagged here."""
+    pins={p:'2'*64 for p in ('tools/delivery/github-app-publisher.mjs','tools/delivery/github-app-adapter.mjs',
+        'tools/delivery/integration-gateway.mjs','src/offmenu/delivery/integration.py',
+        'src/offmenu/delivery/engine.py','src/offmenu/__init__.py','src/offmenu/delivery/__init__.py')}
+    policy=dict(version=1,kind='native-source-publication-policy-v1',owner='fixture-owner',
+        project_ids=['ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0'],
+        controller_runtime='/home/user/src/offmenu/.delivery/stokowski/synthetic',source_head='8'*40,
+        source_sha256={'tools/delivery/native_publisher_invocation.py':'1'*64},owner_python_sha256='9'*64,
+        profiles={'enrichment-resilience-focused':{'allowed_paths':['tools/delivery/synthetic.py']}},
+        automatic_integration_enabled=True)
+    return dict(version=1,kind='native-publisher-platform-config-v1',appId=12,installationId=34,
+        repositoryId=1416253963,publisherUid=984,publisherGid=976,logicalOwner='fixture-owner',
+        sourceHead='8'*40,codePins=pins,pythonSha256='2'*64,native_policy=policy)
+
+
 def javascript_fixture():
     """Sealed synthetic policy plus original native admission, no host effects."""
-    c,_=fixture();b=c['binding'];b.update(version=2,validation_operation_key='4'*64,
+    c,_=fixture();b=c['binding'];b.update(validation_operation_key='4'*64,
         outputs={'apps/web/src/focused.js':'5'*64},policy_sha256='6'*64,capacity_policy_sha256='7'*64)
     c['sourceHead']='8'*40
     js=dict(issue_id=b['issue_id'],project_id=b['project_id'],
@@ -264,6 +287,68 @@ def isolated(raw, root, scenario):
 
 
 class InvocationTests(unittest.TestCase):
+    def test_fresh_prepare_cannot_bypass_same_unit_historical_or_current_graph(self):
+        _,outer=fixture();unit=outer['request']
+        binding={k:unit[k] for k in ('issue_id','project_id','owner','packet_sha256','operation_id','unit_sha256')}
+        binding['phase']='integration'
+        for record,reason in [({'version':1,'binding':binding},'historical-operation'),
+                              ({'version':2,'binding':binding},'historical-operation'),
+                              ({'version':1,'kind':'native-publisher-invocation-state-v1','binding':binding},'original-operation')]:
+            state={'native_harness_publisher_invocations':{binding['operation_id']:record}}
+            original=copy.deepcopy(state)
+            with self.subTest(record=record),self.assertRaisesRegex(module.InvocationHold,reason):
+                module.require_fresh_unit_invocation(state,unit)
+            self.assertEqual(state,original)
+        other={'version':2,'binding':dict(binding,unit_sha256='0'*64,packet_sha256='1'*64)}
+        module.require_fresh_unit_invocation({'native_harness_publisher_invocations':{'other':other}},unit)
+        module.require_fresh_unit_invocation({},unit)
+
+    def test_direct_platform_has_no_unit_and_cannot_authorize_unit_association(self):
+        platform=platform_fixture();before=copy.deepcopy(platform)
+        self.assertEqual(module.publisher_config_purpose(platform),'native-publisher-platform-config-v1')
+        view=module.native_publication_capabilities(platform)
+        self.assertEqual(view['owner'],platform['logicalOwner']);self.assertNotIn('binding',platform)
+        self.assertNotIn('appId',view);self.assertEqual(platform,before)
+        _,request=fixture()
+        with self.assertRaises(module.InvocationHold):module.association(platform,request['request'])
+        for key,value in [('binding',{}),('nativeContinuation',{}),('workspace','/invented')]:
+            with self.subTest(key=key),self.assertRaises(module.InvocationHold):
+                module.publisher_config_purpose(dict(platform,**{key:value}))
+        # No legacy binding lookup. This synthetic test only proves fixed
+        # admission routing; derived_config authority remains separately tested.
+        with patch.object(module,'_directory'),patch.object(module,'_read',return_value=b'{}') as read,\
+             patch.object(module,'derived_config',side_effect=module.InvocationHold('fixture-not-qualified')):
+            with self.assertRaisesRegex(module.InvocationHold,'fixture-not-qualified'):
+                module.selected_config(platform,request['request'])
+            self.assertEqual(read.call_args.args[0].name,'native-config.json')
+
+    def test_one_canonical_binding_rejects_history_and_rebound_unit(self):
+        config,envelope=fixture();binding=config['binding']
+        self.assertEqual(module.native_integration_binding(binding),binding)
+        missing=copy.deepcopy(binding);missing.pop('full_issue_acceptance_sha256')
+        with self.assertRaises(module.InvocationHold):module.native_integration_binding(missing)
+        self.assertEqual(module.association(config,envelope['request']),'integration')
+        release=copy.deepcopy(config)
+        release['binding']={'version':1,'kind':'release-promotion-v1'}
+        with self.assertRaises(module.InvocationHold):module.publisher_config_purpose(release)
+        with self.assertRaises(module.InvocationHold):module.association(release,envelope['request'])
+        for change in ({'version':2},{'version':True},{'kind':'historical-binding'},
+                       {'pr_number':True},{'pr_number':0},{'source_projection':{}},{'project_id':None},
+                       {'full_issue_acceptance_sha256':True}):
+            with self.subTest(change=change),self.assertRaises(module.InvocationHold):
+                module.native_integration_binding(dict(binding,**change))
+        self.assertEqual(module.native_integration_binding(dict(binding,pr_number=145))['pr_number'],145)
+        self.assertEqual(module.require_binding_pr(dict(binding,pr_number=145),145),145)
+        with self.assertRaisesRegex(module.InvocationHold,'journal_pr'):
+            module.require_binding_pr(dict(binding,pr_number=145),146)
+        for key in ('unit_sha256','packet_sha256','project_id'):
+            wrong=copy.deepcopy(config);wrong['binding'][key]='0'*64
+            request=dict(envelope['request'],operation_id=module.fingerprint(wrong['binding']))
+            with self.subTest(key=key),self.assertRaises(module.InvocationHold):module.association(wrong,request)
+        for version in (2,True):
+            with self.subTest(version=version),self.assertRaises(module.InvocationHold):
+                module.association(dict(config,version=version),envelope['request'])
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix='publisher-invocation-')
         self.addCleanup(self.temp.cleanup)
@@ -312,13 +397,16 @@ class InvocationTests(unittest.TestCase):
         import stokowski_prepare as prepare
         from types import SimpleNamespace
         with tempfile.TemporaryDirectory() as directory:
-            c=origin_web_role_fixture(Path(directory).resolve());before=copy.deepcopy(c)
+            c=origin_web_role_fixture(Path(directory).resolve())
+            c['workspace']=str(module.CLAIM/('transaction-'+module.fingerprint(c['binding'])))
+            original_unit=copy.deepcopy(c)
+            before=platform_fixture();before['native_policy']=copy.deepcopy(c['native_policy'])
             profile=c['integration_admission']['native_origin']['javascript_profile']
             self.assertEqual(module.javascript_publication(c),profile)
             n=c['snapshot']['native_runtime'];inner=dict(version=1,mode='observe',operation_id=module.fingerprint(c['binding']),
                 **{k:n[k] for k in ('issue_id','project_id','owner','unit_sha256','packet_sha256')},source_sha256=module.fingerprint(n['source']))
             self.assertEqual(module.derived_config(before,c,inner),c)
-            self.assertEqual(c,before)
+            self.assertEqual(c,original_unit)
             # Actual Host prepare application with sealed actor/UID/closure,
             # fixed reader subprocess and final commit as explicit seams.
             host=module._Host();p=c['native_policy']
@@ -327,18 +415,20 @@ class InvocationTests(unittest.TestCase):
             def file_pin(path,*args,**kwargs):
                 if path==module.OWNER_PYTHON:return p['owner_python_sha256']
                 return p['source_sha256'][str(path.relative_to(module.OWNER_SOURCE))]
-            with patch.object(host,'_sealed',return_value=(c,'a'*64)), \
+            with patch.object(host,'_sealed',return_value=(before,'a'*64)), \
                  patch.object(module,'_directory'),patch.object(module,'_file_hash',side_effect=file_pin), \
                  patch.object(module.subprocess,'run',return_value=SimpleNamespace(returncode=0,
                     stdout=module.wire({'config':c,'objects':{}},module.PREPARE_REPLY_LIMIT))) as rpc, \
                  patch.object(module,'commit_native_preparation',return_value={'synthetic':'prepared'}) as commit, \
+                 patch.dict(sys.modules,{'offmenu.delivery.integration':SimpleNamespace(
+                    publisher_request=lambda *args,**kwargs: self.fail('commit seam must not execute Controller'))}), \
                  patch.object(sys,'path',list(sys.path)):
                 self.assertEqual(host.prepare(request),{'synthetic':'prepared'})
                 self.assertEqual(commit.call_args.args[0],c)
                 self.assertIn('--qualify-native',rpc.call_args.args[0])
             # Actual protected transaction-data recovery reader, disposable
             # UID-local namespace only; no claim or original mutation replay.
-            base=copy.deepcopy(c);base['binding']['head']='d'*40
+            base=copy.deepcopy(before)
             claims=Path(directory)/'claims';claims.mkdir(mode=0o700)
             transaction=claims/('transaction-'+inner['operation_id']);transaction.mkdir(mode=0o700)
             config_path=transaction/'native-config.json';config_path.write_bytes(module.wire(c,1048576));config_path.chmod(0o600)
@@ -417,9 +507,12 @@ class InvocationTests(unittest.TestCase):
         with self.assertRaises(module.InvocationHold):module.native_publication_capabilities(broken)
 
     def test_javascript_policy_and_publication_require_exact_sealed_association(self):
-        c=javascript_fixture();before=copy.deepcopy(c)
+        c=javascript_fixture()
+        c['workspace']=str(module.CLAIM/('transaction-'+module.fingerprint(c['binding'])))
+        original_unit=copy.deepcopy(c)
+        before=platform_fixture();before['native_policy']=copy.deepcopy(c['native_policy'])
         self.assertEqual(module.javascript_publication(c),c['native_policy']['javascript_validation']['contracts']['UIF-142'])
-        self.assertEqual(c,before)
+        self.assertEqual(c,original_unit)
         n=c['snapshot']['native_runtime']
         inner=dict(version=1,mode='observe',operation_id=module.fingerprint(c['binding']),
             **{k:n[k] for k in ('issue_id','project_id','owner','unit_sha256','packet_sha256')},
@@ -439,7 +532,7 @@ class InvocationTests(unittest.TestCase):
             lambda c:c['snapshot']['native_runtime'].update(issue_id='00000000-0000-0000-0000-000000000001'),
             lambda c:c['native_policy']['javascript_validation']['contracts']['UIF-142'].update(test_paths=['tests/web/*.mjs']),
         ):
-            candidate=copy.deepcopy(before);change(candidate)
+            candidate=copy.deepcopy(original_unit);change(candidate)
             with self.subTest(change=change),self.assertRaises((module.InvocationHold,KeyError)):
                 module.javascript_publication(candidate)
 
@@ -468,18 +561,24 @@ class InvocationTests(unittest.TestCase):
 
     def test_pending_review_exports_original_checkpoint_readonly_and_restores_numbers(self):
         # Real graph/checkpoint, synthetic private custody and subprocess only.
-        from test_integration_controller import IntegrationControllerTests
         from offmenu.delivery.integration import Controller
         import stokowski_unit_review as consumer
-        f = IntegrationControllerTests(methodName='runTest'); f.setUp()
-        self.addCleanup(f.doCleanups)
-        snapshot = f.snapshot
-        snapshot['original_numeric'] = 1.0
-        plan = {'operations': [], 'changedFiles': f.binding['outputs']}
-        binding = dict(f.binding, version=2, pr_number=None,
-            publication=dict(plan_sha256=module.fingerprint(plan),
-                             qualification_sha256=module.fingerprint(snapshot)))
-        root = f.root/'integration'; root.mkdir(mode=0o700)
+        # Fresh canonical V1 declarations, not a retagged PR-first fixture.
+        declared,_=fixture();binding=copy.deepcopy(declared['binding'])
+        n=copy.deepcopy(declared['snapshot']['native_runtime'])
+        snapshot=dict(observed_at=time.time(),publisher_owner=binding['owner'],native_runtime=n,
+            github=dict(repository=binding['repository'],number=145,merged=False,state='open',draft=False,
+                head=binding['head'],base=binding['base'],head_branch=binding['head_branch'],base_branch='develop',mergeable=True),
+            policy_sha256=binding['policy_sha256'],capacity_policy_sha256=binding['capacity_policy_sha256'],
+            validation=dict(operation_key=binding['validation_operation_key'],status='succeeded',head=binding['head'],
+                base=binding['base'],outputs=binding['outputs'],capacity_policy_sha256=binding['capacity_policy_sha256'],
+                child_tree_gone=True,reconcile_required=False),
+            review=dict(head=binding['head'],base=binding['base'],independent=True,evidence_id='original-review',
+                verdict='accept',findings=[]),unresolved_findings=[],source_tree=binding['tree'],source_clean=True,
+            publication_triggers_actions=False,automatic_integration_enabled=True,original_numeric=1.0)
+        plan={'operations':[],'changedFiles':binding['outputs']}
+        binding['publication']=dict(plan_sha256=module.fingerprint(plan),qualification_sha256=module.fingerprint(snapshot))
+        root=Path(self.temp.name)/'integration';root.mkdir(mode=0o700)
         directory = root/('transaction-'+module.fingerprint(binding))
         controller = Controller(directory,binding,root)
         controller.prepare_publication(plan,snapshot)

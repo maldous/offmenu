@@ -111,6 +111,67 @@ def uuid(value):
         raise InvocationHold('uuid') from None
 
 
+def native_integration_binding(binding):
+    """One fresh immutable publication intent; PR outcomes live in the journal."""
+    require(exact(binding, {'version','kind','repository','pr_number','issue_id','project_id','owner',
+        'unit_sha256','packet_sha256','head','base','tree','head_branch','policy_sha256',
+        'capacity_policy_sha256','validation_operation_key','outputs','publication','full_issue_acceptance_sha256'})
+        and type(binding['version']) is int and binding['version'] == 1
+        and binding['kind'] == 'native-integration-binding-v1'
+        and binding['repository'] == 'maldous/offmenu'
+        and (binding['pr_number'] is None or (type(binding['pr_number']) is int and binding['pr_number']>0)),
+        'canonical_integration_binding')
+    uuid(binding['issue_id']);uuid(binding['project_id'])
+    require(type(binding['owner']) is str and bool(binding['owner'].strip()),'canonical_binding_owner')
+    for key in ('unit_sha256','packet_sha256','policy_sha256','capacity_policy_sha256','validation_operation_key'):
+        require(hex64(binding[key]),'canonical_binding_pin')
+    for key in ('head','base','tree'):
+        require(type(binding[key]) is str and re.fullmatch('[0-9a-f]{40}',binding[key]),'canonical_binding_source')
+    branch=binding['head_branch']
+    require(type(branch) is str and re.fullmatch(r'(?:feature|bugfix)/[a-z0-9][a-z0-9/-]{0,159}',branch)
+        and '//' not in branch and not branch.endswith('/'),'canonical_binding_branch')
+    require(type(binding['outputs']) is dict and binding['outputs'] and all(
+        type(path) is str and len(path)<=512 and re.fullmatch(r'[a-zA-Z0-9_.@+/-]+',path)
+        and not path.startswith('/') and not path.startswith('.github/workflows/')
+        and all(part not in ('','.','..','.git') for part in path.split('/'))
+        and hex64(pin) for path,pin in binding['outputs'].items()),'canonical_binding_outputs')
+    require(exact(binding['publication'],{'plan_sha256','qualification_sha256'})
+        and all(hex64(pin) for pin in binding['publication'].values()),'canonical_binding_publication')
+    require(binding['full_issue_acceptance_sha256'] is None or hex64(binding['full_issue_acceptance_sha256']),
+            'canonical_binding_full_issue_scope')
+    return binding
+
+
+def require_binding_pr(binding,number):
+    if binding['pr_number'] is not None:
+        require(type(number) is int and number==binding['pr_number'],'canonical_binding_journal_pr')
+    return number
+
+
+PLATFORM_COMMON={'version','kind','appId','installationId','repositoryId','publisherUid','publisherGid',
+    'logicalOwner','sourceHead','codePins','pythonSha256'}
+
+
+def publisher_config_purpose(config):
+    """Closed protected platform/unit purposes; neither kind grants effects."""
+    require(type(config) is dict and type(config.get('version')) is int and config['version']==1,
+            'publisher_config_version')
+    kind=config.get('kind')
+    if kind=='native-publisher-platform-config-v1':
+        require(exact(config,PLATFORM_COMMON|{'native_policy'}),'publisher_platform_fields')
+    else:
+        require(kind=='native-publisher-unit-config-v1' and exact(config,
+            PLATFORM_COMMON|{'native_policy','binding','snapshot','plan','workspace','integration_admission'}),'publisher_unit_fields')
+        native_integration_binding(config['binding'])
+    require(all(type(config[k]) is int and config[k]>0 for k in ('appId','installationId','publisherUid','publisherGid'))
+        and config['publisherUid']==984 and config['publisherGid']==976
+        and config['repositoryId']==1416253963 and type(config['logicalOwner']) is str and config['logicalOwner'].strip()
+        and type(config['sourceHead']) is str and re.fullmatch('[0-9a-f]{40}',config['sourceHead'])
+        and hex64(config['pythonSha256']) and type(config['codePins']) is dict and config['codePins']
+        and all(type(p) is str and hex64(h) for p,h in config['codePins'].items()),'publisher_platform_identity')
+    return kind
+
+
 def _javascript_branch(value):
     return (isinstance(value,str) and bool(re.fullmatch(r'(?:feature|bugfix)/[a-z0-9][a-z0-9/-]{0,159}',value))
             and not value.endswith('/') and '//' not in value)
@@ -361,7 +422,7 @@ def web_contract_publication_alignment(config, profile, proof, role):
 
 def javascript_publication(config):
     """A packet must reproduce one exact Root-sealed per-issue association."""
-    p=native_policy(config);n=config['snapshot']['native_runtime'];b=config['binding']
+    p=native_policy(config);n=config['snapshot']['native_runtime'];b=native_integration_binding(config['binding'])
     origin=config['integration_admission']['native_origin']
     require(origin['profile']=='delivery-javascript-focused','native_javascript_profile')
     supplied=validate_javascript_profile(origin.get('javascript_profile'))
@@ -388,7 +449,8 @@ def native_policy(config):
         'source_head','source_sha256','owner_python_sha256','profiles','automatic_integration_enabled'} | optional), 'native_policy_fields')
     require(type(p['version']) is int and p['version'] == 1
         and p['kind'] == 'native-source-publication-policy-v1'
-        and p['owner'] == config['logicalOwner'] and config['version'] == 1
+        and p['owner'] == config['logicalOwner'] and type(config['version']) is int and config['version'] == 1
+        and config.get('kind') in ('native-publisher-platform-config-v1','native-publisher-unit-config-v1')
         and p['automatic_integration_enabled'] is True,
         'native_policy_identity')
     require(type(p['project_ids']) is list and 1 <= len(p['project_ids']) <= 2
@@ -586,7 +648,7 @@ def canonical_checkpoint(directory, inner, *, uid=984):
     """Read the actual existing Controller checkpoint, without running its graph."""
     state=decode(_read(directory/'state.json',uid,0o600))
     binding=decode(_read(directory/'binding.json',uid,0o600))
-    require(fingerprint(binding) == inner['operation_id'] and binding['version'] == 2
+    require(fingerprint(native_integration_binding(binding)) == inner['operation_id']
         and 'source_projection' not in binding and state.get('binding_sha256') == inner['operation_id']
         and state.get('status') == 'merge-verified' and state.get('merge_effect') == 'verified'
         and hex64(state.get('qualification_sha256')),'accepted_source_unverified')
@@ -602,7 +664,7 @@ def canonical_checkpoint(directory, inner, *, uid=984):
         'accepted_source_checkpoint')
     decoded=accepted_checkpoint_json(row[1])
     channels=decoded['channel_values'];observation=channels['observation'];commit=observation.get('merge_commit',{})
-    github=observation.get('github',{});pr=state.get('publication',{}).get('pr_number')
+    github=observation.get('github',{});pr=require_binding_pr(binding,state.get('publication',{}).get('pr_number'))
     require(channels['result'] == state and github.get('merged') is True
         and github.get('repository') == 'maldous/offmenu' and github.get('number') == pr
         and type(pr) is int and pr>0 and state.get('publication',{}).get('effect') == 'verified'
@@ -704,13 +766,37 @@ def prepare_request(value):
     return value
 
 
+def require_fresh_unit_invocation(state, unit):
+    """A new prepare cannot replace an existing same-unit invocation graph.
+
+    Existing operations use original-operation observation/qualified continuation,
+    not this fresh-admission constructor. Unrelated unit history is not selected.
+    Historical identity metadata is used only to retain its hold, never admitted.
+    """
+    records=state.get('native_harness_publisher_invocations',{})
+    require(type(records) is dict,'selected_unit_invocation_scope_unknown')
+    for record in records.values():
+        prior=record.get('binding',{}) if type(record) is dict else {}
+        if type(prior) is not dict:continue
+        same_unit=(prior.get('unit_sha256')==unit['unit_sha256'] or
+            (prior.get('issue_id')==unit['issue_id'] and prior.get('project_id')==unit['project_id']
+             and prior.get('owner')==unit['owner'] and prior.get('packet_sha256')==unit['packet_sha256']))
+        if not same_unit:continue
+        require(record.get('version')==1 and record.get('kind')=='native-publisher-invocation-state-v1',
+                'historical-operation-reconciliation-required')
+        raise InvocationHold('same-unit-original-operation-observation-required')
+
+
 def derived_config(base, value, inner):
     """Check the fixed Root template against publisher-owned admission output."""
     p=native_policy(base)
-    mutable={'binding','snapshot','plan','workspace','integration_admission'}
-    require(type(value) is dict and set(value) == (set(base)-{'nativeContinuation'})
-        and all(value[k] == v for k,v in base.items() if k not in mutable | {'nativeContinuation'}),
+    require(publisher_config_purpose(base)=='native-publisher-platform-config-v1','native_platform_required')
+    common=(PLATFORM_COMMON-{'kind'})|{'native_policy'}
+    require(type(value) is dict and set(value)==common|{'kind','binding','snapshot','plan','workspace','integration_admission'}
+        and value['kind']=='native-publisher-unit-config-v1' and all(value[k]==base[k] for k in common),
         'native_prepare_template')
+    publisher_config_purpose(value)
+    require(value['workspace']==str(CLAIM/('transaction-'+fingerprint(value['binding']))),'native_prepare_workspace')
     n=value['snapshot']['native_runtime'];a=value['integration_admission'];b=value['binding']
     require(n['project_id'] in p['project_ids'] and n['owner'] == p['owner']
         and a['kind'] == 'native-source-reviewed-integration-v1'
@@ -723,8 +809,7 @@ def derived_config(base, value, inner):
 
 
 def selected_config(base, inner, *, root=CLAIM, uid=984):
-    if inner['operation_id'] == fingerprint(base['binding']):
-        return base
+    require(publisher_config_purpose(base)=='native-publisher-platform-config-v1','native_platform_required')
     native_policy(base)
     path=root/('transaction-'+inner['operation_id'])/'native-config.json'
     _directory(path.parent,uid,0o700)
@@ -823,6 +908,7 @@ def native_publication_plan(repository, source, issue, *, objects=None):
 
 def qualify_native_publication(base, envelope, current):
     """Read original owner evidence under its controlled actor; no side effects."""
+    require(publisher_config_purpose(base)=='native-publisher-platform-config-v1','native_platform_required')
     from types import SimpleNamespace
     from stokowski_adapter import read_record, file_sha
     from stokowski_unit_review import qualify_native_review
@@ -839,6 +925,7 @@ def qualify_native_publication(base, envelope, current):
         'native_prepare_original')
     unit=current.gate_binding(issue,observation=True)
     require(fingerprint(unit) == r['unit_sha256'],'native_prepare_unit')
+    require_fresh_unit_invocation(current.state,r)
     path=runtime/'native-publication-packet.json';packet=read_record(current.private(str(path)))
     require(fingerprint(packet) == r['packet_sha256'] and exact(packet,{'policy','handoff','candidate','linear','release'})
         and packet['candidate'] is None and packet['release'] is None,'native_prepare_packet')
@@ -948,7 +1035,9 @@ def qualify_native_publication(base, envelope, current):
         if alignment is None:alignment_inputs=None
     n=dict(issue_id=issue.id,project_id=r['project_id'],owner=p['owner'],unit_sha256=r['unit_sha256'],
         packet_sha256=r['packet_sha256'],source=source)
-    b=dict(version=2,repository='maldous/offmenu',pr_number=None,owner=p['owner'],issue_id=issue.id,
+    b=dict(version=1,kind='native-integration-binding-v1',repository='maldous/offmenu',pr_number=None,
+        owner=p['owner'],issue_id=issue.id,project_id=r['project_id'],unit_sha256=r['unit_sha256'],packet_sha256=r['packet_sha256'],
+        full_issue_acceptance_sha256=None,
         head=source['head'],base=source['base'],tree=source['tree'],head_branch=source['branch'],
         validation_operation_key=selected['operation_key'],outputs=spec['outputs'],
         policy_sha256=fingerprint(p),capacity_policy_sha256=spec['policy_sha256'])
@@ -966,8 +1055,8 @@ def qualify_native_publication(base, envelope, current):
     objects={}
     plan=native_publication_plan(Path(reviewed['root']),dict(source,outputs=spec['outputs']),issue.identifier,objects=objects)
     b['publication']=dict(plan_sha256=fingerprint(plan),qualification_sha256=fingerprint(snapshot))
-    result={k:v for k,v in base.items() if k != 'nativeContinuation'}
-    result.update(binding=b,snapshot=snapshot,plan=plan,workspace=str(CLAIM/('transaction-'+fingerprint(b))),integration_admission=dict(
+    result={k:base[k] for k in (PLATFORM_COMMON-{'kind'})|{'native_policy'}}
+    result.update(kind='native-publisher-unit-config-v1',binding=b,snapshot=snapshot,plan=plan,workspace=str(CLAIM/('transaction-'+fingerprint(b))),integration_admission=dict(
         version=1,kind='native-source-reviewed-integration-v1',binding_sha256=fingerprint(b),unit_sha256=r['unit_sha256'],
         review_sha256=review['receipt']['sha256'],permission_sha256=fingerprint(p),
         automatic_integration_enabled=p['automatic_integration_enabled'],
@@ -1091,6 +1180,91 @@ def original_receipt_closure(record, current_closure, grant):
     return current_closure
 
 
+def root_continuation(identity, closure):
+    """Read-only actual Root grant, selected by operation and sealed closure.
+
+    No config/context field, caller path, mkdir, permission repair or fallback.
+    Missing metadata means no grant. Current call receipts still independently
+    prove original identities, exact receipt pins and terminal/stopped outcomes.
+    """
+    require(hex64(identity.get('operation_id')) and hex64(closure),'root_continuation_identity')
+    directory=os.open('/',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+    leaf=None
+    try:
+        parts=('etc','offmenu-publisher','continuations',identity['operation_id'])
+        for index,part in enumerate(parts):
+            st=os.fstat(directory)
+            require(stat.S_ISDIR(st.st_mode) and st.st_uid==0 and not st.st_mode&0o022,
+                    'root_continuation_directory')
+            require(not {'system.posix_acl_access','system.posix_acl_default'}&set(os.listxattr(directory)),
+                    'root_continuation_acl')
+            child=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=directory)
+            os.close(directory);directory=child
+            if index>=1:
+                st=os.fstat(directory)
+                require(st.st_uid==0 and st.st_gid==976 and stat.S_IMODE(st.st_mode)==0o750,
+                        'root_continuation_namespace')
+        st=os.fstat(directory)
+        require(not {'system.posix_acl_access','system.posix_acl_default'}&set(os.listxattr(directory)),
+                'root_continuation_acl')
+        leaf=os.open(closure+'.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
+        before=os.fstat(leaf)
+        require(stat.S_ISREG(before.st_mode) and before.st_uid==0 and before.st_gid==976
+            and before.st_nlink==1 and stat.S_IMODE(before.st_mode)==0o440 and 0<before.st_size<=LIMIT,
+            'root_continuation_custody')
+        require(not {'system.posix_acl_access','system.posix_acl_default'}&set(os.listxattr(leaf)),
+                'root_continuation_acl')
+        with os.fdopen(leaf,'rb',closefd=False) as stream:raw=stream.read(LIMIT+1)
+        after=os.fstat(leaf)
+        keys=('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns')
+        require(len(raw)==before.st_size and all(getattr(before,k)==getattr(after,k) for k in keys),
+                'root_continuation_drift')
+        grant=continuation(decode(raw),identity)
+        require(raw==wire(grant)+b'\n','root_continuation_canonical_bytes')
+        require(grant['previous_capability']['closure_sha256']!=closure,'root_continuation_new_closure')
+        return grant
+    except FileNotFoundError:
+        return None
+    except OSError:
+        raise InvocationHold('root_continuation_custody') from None
+    finally:
+        if leaf is not None:os.close(leaf)
+        os.close(directory)
+
+
+def continuation_request(value):
+    require(exact(value,INNER) and type(value['version']) is int and value['version']==1
+            and value['mode']=='observe','continuation_observation_request')
+    for key in ('operation_id','unit_sha256','packet_sha256','source_sha256'):
+        require(hex64(value[key]),'continuation_observation_identity')
+    uuid(value['issue_id']);uuid(value['project_id'])
+    owner=value['owner']
+    require(type(owner) is str and 0<len(owner)<=200 and owner==owner.strip()
+            and all(ord(c)>=32 and ord(c)!=127 for c in owner),'continuation_observation_owner')
+    return value
+
+
+def qualify_native_continuation(base, envelope, current):
+    """Fixed UID1000 CurrentWork read-only seam; no preparation or effects."""
+    require(publisher_config_purpose(base)=='native-publisher-platform-config-v1','native_platform_required')
+    p=native_policy(base);r=continuation_request(envelope)
+    require(r['owner']==p['owner'] and r['project_id'] in p['project_ids']
+        and str(current.runtime)==p['controller_runtime'] and current.owner_custody and current.read_only is True
+        and current.config['source_head']==p['source_head']
+        and all(current.config['source_sha256'].get(k)==v for k,v in p['source_sha256'].items()),
+        'continuation_current_owner_source')
+    current.guard()
+    # Owned by127: exact-one selected issue/selection, ALL inner identities,
+    # actual canonical previous record/selection/history and terminal receipts.
+    # Import failure is a hold; never substitute prepare or worker context data.
+    try:
+        from native_harness_runtime import qualify_current_continuation
+    except ImportError:
+        raise InvocationHold('continuation_current_qualifier_unavailable') from None
+    value=qualify_current_continuation(current,r)
+    return None if value is None else continuation(value,r)
+
+
 def request(raw):
     value = decode(raw, WIRE_LIMIT)
     require(exact(value, {'version', 'mode', 'invocation_id', 'request'})
@@ -1114,10 +1288,12 @@ def request(raw):
 def association(config, inner):
     """Only sealed byte association; independent127 checks remain authoritative."""
     try:
-        require(type(config['version']) is int and config['version'] in (1, 2)
+        require(config.get('kind')=='native-publisher-unit-config-v1'
+                and type(config['version']) is int and config['version'] == 1
                 and type(config['publisherUid']) is int and config['publisherUid'] == 984
                 and type(config['publisherGid']) is int and config['publisherGid'] == 976, 'config_identity')
         binding, n = config['binding'], config['snapshot']['native_runtime']
+        native_integration_binding(binding)
         require(inner['mode'] != 'publish' or (config['version'] == 1
                 and 'source_projection' not in binding
                 and config.get('integration_admission', {}).get('kind') ==
@@ -1132,40 +1308,16 @@ def association(config, inner):
         for key in ('base', 'head', 'tree'):
             require(type(s[key]) is str and re.fullmatch('[0-9a-f]{40}', s[key]), 'source_hash')
         require(hex64(s['policy_sha256']), 'source_policy')
-        if config['version'] == 2:
-            require(s == binding['candidate']['source'] and s['branch'] == 'develop'
-                    and s['target'] == 'main', 'release_source')
-        else:
-            source_base = binding['base']
-            if 'source_projection' in binding:
-                p = binding['source_projection']
-                require(exact(p, {'version','profile','source','target','merge_tree','outputs',
-                    'unit_sha256','operation_key','receipt','review_sha256'})
-                    and binding.get('version') == 2
-                    and type(p['version']) is int and p['version'] == 1
-                    and p['profile'] == 'identity-client-focused'
-                    and exact(p['source'], {'head','base','tree','branch'})
-                    and exact(p['target'], {'base','tree'})
-                    and p['source'] == {key:s[key] for key in ('head','base','tree','branch')}
-                    and p['target']['base'] == binding['base']
-                    and all(type(v) is str and re.fullmatch('[0-9a-f]{40}', v)
-                            for v in (p['target']['base'],p['target']['tree'],p['merge_tree']))
-                    and p['outputs'] == binding['outputs']
-                    and p['unit_sha256'] == n['unit_sha256'] and hex64(p['unit_sha256'])
-                    and p['operation_key'] == binding['validation_operation_key'] and hex64(p['operation_key'])
-                    and hex64(p['review_sha256']) and exact(p['receipt'], {'path','sha256'})
-                    and type(p['receipt']['path']) is str and p['receipt']['path'].startswith('/')
-                    and hex64(p['receipt']['sha256'])
-                    and hex64(config['codePins'].get('src/offmenu/delivery/identity_source_projection.py')),
-                    'integration_projection')
-                source_base = p['source']['base']
-            require(s['base'] == source_base and all(s[key] == binding[key] for key in ('head', 'tree'))
-                    and s['branch'] == binding['head_branch'] and s['target'] == 'develop', 'integration_source')
+        require(binding['unit_sha256'] == n['unit_sha256'] and binding['packet_sha256'] == n['packet_sha256'],
+                'canonical_binding_unit_packet')
+        source_base = binding['base']
+        require(s['base'] == source_base and all(s[key] == binding[key] for key in ('head', 'tree'))
+                and s['branch'] == binding['head_branch'] and s['target'] == 'develop', 'integration_source')
         identity = dict(operation_id=fingerprint(binding), issue_id=n['issue_id'],
                         project_id=n['project_id'], owner=n['owner'], unit_sha256=n['unit_sha256'],
                         packet_sha256=n['packet_sha256'], source_sha256=fingerprint(s))
         require(all(inner[key] == value for key, value in identity.items()), 'sealed_association')
-        return 'release' if config['version'] == 2 else 'integration'
+        return 'integration'
     except (KeyError, TypeError, AttributeError):
         raise InvocationHold('sealed_config') from None
 
@@ -1275,8 +1427,8 @@ class _Host:
     command = (str(NODE), str(PUBLISHER), '--native-rpc')
     timeout = TIMEOUT
 
-    def prepare(self, envelope):
-        base,closure=self._sealed();p=native_policy(base);r=prepare_request(envelope)
+    def _owner_qualification(self,base,r):
+        p=native_policy(base)
         require(r['owner'] == p['owner'] and r['project_id'] in p['project_ids'],'native_prepare_owner')
         # Fixed read-only actor boundary: private owner evidence stays private.
         # Root's one-time exact sudo rule permits only this sealed program/flag.
@@ -1293,7 +1445,11 @@ class _Host:
             str(code),'--qualify-native'],input=wire(dict(config=base,request=r),1048576),
             stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=60,cwd=INSTALL,env=ENV)
         require(child.returncode == 0 and len(child.stdout) <= PREPARE_REPLY_LIMIT,'native_prepare_reader')
-        value=decode(child.stdout,PREPARE_REPLY_LIMIT)
+        return decode(child.stdout,PREPARE_REPLY_LIMIT)
+
+    def prepare(self, envelope):
+        base,closure=self._sealed();r=prepare_request(envelope)
+        value=self._owner_qualification(base,r)
         require(exact(value,{'config','objects'}),'native_prepare_reader_fields')
         wire(value['config'],1048576);wire(value['objects'],1048576)
         config=value['config'];n=config['snapshot']['native_runtime'];key=fingerprint(config['binding'])
@@ -1327,6 +1483,7 @@ class _Host:
             _directory(path, 0)
         raw = _read(CONFIG, 0, 0o440, 1048576)
         config = decode(raw, 1048576)
+        require(publisher_config_purpose(config)=='native-publisher-platform-config-v1','native_platform_required')
         require(CONFIG.stat().st_gid == 976, 'config_group')
         manifest_raw = _read(CLOSURE, 0, 0o444, MANIFEST_LIMIT)
         manifest = validate_closure(manifest_raw, config['sourceHead'])
@@ -1366,8 +1523,13 @@ class _Host:
         _read(directory/'state.json', 984, 0o600, 1048576)
         claim = decode(_read(CLAIM/'active-owner.json', 984, 0o600))
         require(claim == dict(binding_sha256=inner['operation_id'], directory=str(directory), owner=inner['owner']), 'existing_owner_claim')
-        self.continuation = (continuation(config['nativeContinuation'], inner)
-                             if 'nativeContinuation' in config else None)
+        self.continuation=None
+        grant=root_continuation(inner,closure)
+        if grant is not None:
+            observed=self._owner_qualification(base,continuation_request(dict(inner,mode='observe')))
+            require(observed is not None and wire(continuation(observed,inner))==wire(grant),
+                    'continuation_independent_current_body_mismatch')
+            self.continuation=grant
         sys.path.insert(0, str(INSTALL/'tools/delivery'))
         self.runner = importlib.import_module('windmill_runner')
         return directory, phase, closure
@@ -1395,7 +1557,7 @@ def pending_review(directory, inner, closure, *, root, uid):
                 and stat.S_IMODE(st.st_mode) == 0o600, 'review_lock')
         fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
         binding = decode(_read(directory/'binding.json', uid, 0o600, 1048576), 1048576)
-        require(fingerprint(binding) == inner['operation_id'] and binding['version'] == 2
+        require(fingerprint(native_integration_binding(binding)) == inner['operation_id']
                 and binding['issue_id'] == inner['issue_id'] and binding['owner'] == inner['owner'],
                 'review_binding')
         claim = decode(_read(root/'active-owner.json', uid, 0o600))
@@ -1414,6 +1576,8 @@ def pending_review(directory, inner, closure, *, root, uid):
                 and state.get('status') == 'merge-intent' and state.get('merge_effect') == 'pending'
                 and not state.get('helper_consumed')
                 and state.get('action', {}).get('kind') == 'merge-pr', 'review_pending')
+        require_binding_pr(binding,state.get('publication',{}).get('pr_number'))
+        require_binding_pr(binding,state['action'].get('pr_number'))
         # Open read-only, retain typed checkpoint bytes for the existing v2 decoder.
         # Check consumed inode custody; SQLite receives no caller-supplied path.
         database = directory/'graph.sqlite'
@@ -1736,8 +1900,13 @@ def main():
         require(current.config['source_head'] == p['source_head']
             and all(current.config['source_sha256'].get(k) == v for k,v in p['source_sha256'].items()),
             'native_prepare_reader_source')
-        value=qualify_native_publication(body['config'],body['request'],current)
-        wire(value['config'],1048576);wire(value['objects'],1048576)
+        mode=body['request'].get('mode') if isinstance(body['request'],dict) else None
+        if mode=='prepare':
+            value=qualify_native_publication(body['config'],body['request'],current)
+            wire(value['config'],1048576);wire(value['objects'],1048576)
+        else:
+            require(mode=='observe','native_qualification_purpose')
+            value=qualify_native_continuation(body['config'],body['request'],current)
         sys.stdout.buffer.write(wire(value,PREPARE_REPLY_LIMIT))
         return
     require(len(sys.argv) == 1, 'arguments')

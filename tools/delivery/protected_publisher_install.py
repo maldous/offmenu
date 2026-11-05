@@ -644,3 +644,220 @@ def _pristine(host, fd, allowed):
     _check(stat.S_ISDIR(s.st_mode) and s.st_uid == 984 and s.st_gid == 976
            and stat.S_IMODE(s.st_mode) == 0o700 and set(os.listdir(fd)) <= allowed,
            'Existing publisher state held')
+
+
+# Current canonical V1 fixed-slot validation; historical one-shot above is unchanged.
+def _platform_config(raw, expected_hash, source_pins, dependency_pins, *, source_head):
+    """Private installed slot is platform-only; independent pins remain required.
+
+    This stdlib byte-association check does not qualify permission or execute
+    application code. Root must independently qualify actual source/policy facts.
+    Fresh unit configs belong to their qualified transaction, never this slot.
+    """
+    _check(type(raw) is bytes and 0<len(raw)<=MAX_JSON and _hex(expected_hash)
+           and _hash(raw)==expected_hash,'Independent config pin mismatch')
+    c=_parse(raw)
+    try:
+        _check(set(c)=={'version','kind','appId','installationId','repositoryId','publisherUid','publisherGid',
+            'logicalOwner','sourceHead','codePins','pythonSha256','native_policy'}
+            and type(c['version']) is int and c['version']==1
+            and c['kind']=='native-publisher-platform-config-v1','Canonical platform config required')
+        for key,value in dict(appId=5554359,installationId=177187048,repositoryId=1416253963,
+                              publisherUid=984,publisherGid=976).items():
+            _check(type(c[key]) is int and c[key]==value,'Fixed identity mismatch')
+        _check(_hex(source_head,40) and c['sourceHead']==source_head,'Independent source head mismatch')
+        _check(type(c['logicalOwner']) is str and c['logicalOwner'].strip())
+        _check(type(source_pins) is dict and set(REQUIRED)<=set(source_pins)
+            and all(_hex(h) for h in source_pins.values())
+            and c['codePins']=={name:source_pins[name] for name in REQUIRED})
+        _check(type(dependency_pins) is dict and dependency_pins and len(dependency_pins)<=MAX_ENTRIES
+            and all(_path(p) and _hex(h) for p,h in dependency_pins.items()))
+        _check({'bin/python','pyvenv.cfg'}<=dependency_pins.keys()
+            and c['pythonSha256']==dependency_pins['bin/python'] and _hex(c['pythonSha256']))
+        policy=c['native_policy']
+        required={'version','kind','owner','project_ids','controller_runtime','source_head','source_sha256',
+            'owner_python_sha256','profiles','automatic_integration_enabled'}
+        optional={k for k in ('project_source','javascript_validation','web_intake') if k in policy}
+        _check(type(policy) is dict and set(policy)==required|optional and type(policy['version']) is int
+            and policy['version']==1 and policy['kind']=='native-source-publication-policy-v1'
+            and policy['owner']==c['logicalOwner'] and policy['source_head']==source_head
+            and policy['automatic_integration_enabled'] is True and _hex(policy['owner_python_sha256']))
+        _check(type(policy['project_ids']) is list and policy['project_ids']
+            and len(policy['project_ids'])==len(set(policy['project_ids'])))
+        for project in policy['project_ids']:
+            _check(type(project) is str and str(UUID(project))==project and UUID(project).int!=0)
+        runtime=policy['controller_runtime']
+        _check(type(runtime) is str and runtime.startswith('/home/user/src/offmenu/.delivery/stokowski/')
+            and re.fullmatch(r'/[a-zA-Z0-9_./-]{1,511}',runtime) and '//' not in runtime
+            and all(part not in ('.','..') for part in runtime.split('/')))
+        _check(type(policy['source_sha256']) is dict and policy['source_sha256']
+            and all(_path(path) and _hex(pin) for path,pin in policy['source_sha256'].items()))
+        _check(type(policy['profiles']) is dict and policy['profiles'])
+        for profile,scope in policy['profiles'].items():
+            _check(type(profile) is str and type(scope) is dict and set(scope)=={'allowed_paths'}
+                and type(scope['allowed_paths']) is list and scope['allowed_paths']
+                and len(scope['allowed_paths'])==len(set(scope['allowed_paths']))
+                and all(_path(path) for path in scope['allowed_paths']))
+        return c
+    except (KeyError,TypeError,ValueError,AttributeError) as exc:
+        raise InstallError('Invalid canonical platform config') from exc
+
+
+def _slot_ref(host, ref):
+    """Root-custodied immutable input; never follow a supplied symlink."""
+    _check(type(ref) is dict and set(ref)=={'path','sha256'} and _hex(ref['sha256']))
+    raw_path=ref['path']
+    _check(type(raw_path) is str and raw_path.startswith('/') and not raw_path.startswith('//')
+        and '\\' not in raw_path and not any(ord(c)<32 or ord(c)==127 for c in raw_path)
+        and all(part not in ('','.','..') for part in raw_path.split('/')[1:]),
+        'Canonical raw metadata path required')
+    path=PurePosixPath(ref['path'])
+    _check(type(ref['path']) is str and path.is_absolute() and str(path)==ref['path']
+           and all(part not in ('.','..') for part in path.parts))
+    _check(not any(str(path)==root or str(path).startswith(root+'/') for root in
+        (CONFIG_DIR,TARGET,STATE)),'Private publisher reference forbidden')
+    with host.directory(str(path.parent)) as directory:
+        raw,_=_read(host,directory,path.name)
+    _check(_hash(raw)==ref['sha256'],'Slot input pin changed')
+    return raw
+
+
+def _slot_record(host, ref, kind):
+    value=_parse(_slot_ref(host,ref),MAX_MANIFEST)
+    _check(type(value) is dict and type(value.get('version')) is int
+           and value['version']==1 and value.get('kind')==kind,'Slot input purpose')
+    return value
+
+
+def _slot_locks(host, paths, descriptors):
+    import fcntl
+    _check(type(descriptors) is list and len(descriptors)==3 and len(set(descriptors))==3
+           and all(type(fd) is int and fd>2 for fd in descriptors),'Three inherited locks required')
+    identities=[]
+    for path,fd in zip(paths,descriptors):
+        actual=host.metadata(fd)
+        _check(stat.S_ISREG(actual.st_mode) and actual.st_uid==0 and actual.st_nlink==1
+               and not actual.st_mode & 0o022,'Unsafe inherited lock')
+        path=PurePosixPath(path)
+        with host.directory(str(path.parent)) as parent:
+            probe=os.open(path.name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+            try:
+                named=host.metadata(probe)
+                _check((actual.st_dev,actual.st_ino)==(named.st_dev,named.st_ino),'Lock path changed')
+            finally:
+                os.close(probe)
+        fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        identities.append((actual.st_dev,actual.st_ino))
+    return identities
+
+
+def _slot_current(host, directory):
+    fd=os.open('config.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory)
+    try:
+        s=host.metadata(fd)
+        _check(stat.S_ISREG(s.st_mode) and s.st_uid==0 and s.st_gid==976
+               and s.st_nlink==1 and stat.S_IMODE(s.st_mode)==0o440
+               and 0<s.st_size<=MAX_JSON,'Existing platform slot custody')
+    finally:
+        os.close(fd)
+    raw,_=_read(host,directory,'config.json')
+    return raw
+
+
+def replace_platform_slot(request, *, _host=None):
+    """Replace only the existing fixed config slot under the parent's locks.
+
+    Root's pinned operator owns full operation admission, freshness, effect intent
+    and unknown-outcome reconciliation BEFORE calling this bounded child. This
+    function creates no journal, lock, lease, receipt or claim. An already-target
+    slot is read-only; an uncertain call must be reconciled by the original parent.
+    The original one-shot prepare/install path above is never called here.
+    """
+    host=_host or _Host()
+    _check(host.identity()==(0,0),'Root owner required')
+    _check(type(request) is dict and set(request)=={'operation_ref','phase_ref',
+        'expected_before_sha256','before_evidence_ref','lock_fds'},'Closed slot request required')
+    operation=_slot_record(host,request['operation_ref'],'native-adoption-operation-v1')
+    phase=_slot_record(host,request['phase_ref'],'native-adoption-phase-v1')
+    _check(phase['operation']==request['operation_ref'] and phase['phase']=='apply','Same apply phase required')
+    package=_slot_record(host,operation['source_package'],'native-adoption-source-package-v1')
+    proposal=_slot_record(host,operation['target_proposal'],'native-adoption-target-proposal-v1')
+    _check(package['source']==proposal['target']==operation['target']
+           and proposal['operation_id']==operation['operation_id']
+           and proposal['current_facts']==operation['current_facts'],'Slot operation source changed')
+    prepared=_slot_record(host,phase['proofs']['prepared_stage'],'native-adoption-stage-proof-v1')
+    _check(prepared['operation']==request['operation_ref'] and prepared['stage']=='prepared'
+        and prepared['source']==operation['target'],'Prepared stage binding changed')
+    observation=_slot_record(host,prepared['evidence'],'native-adoption-publisher-observation-v1')
+    sample_raw=_slot_ref(host,observation['sample'])
+    sample=_parse(sample_raw,MAX_MANIFEST)
+    sample_phase=_slot_record(host,observation['phase'],'native-adoption-phase-v1')
+    _check(observation['operation']==request['operation_ref'] and observation['stage']=='prepared'
+        and observation['actor']=={'uid':0} and observation['source']==operation['target']
+        and observation['transport']['root_actor_uid']==0 and observation['transport']['exit_code']==0
+        and type(observation['transport']['process_pid']) is int and observation['transport']['process_pid']>0
+        and observation['transport']['evidence_sha256']==_hash(sample_raw)
+        and observation['transport']['submitted_payload_sha256']==_hash(_wire(dict(
+            operation_ref=request['operation_ref'],phase_ref=observation['phase']))+b'\n')
+        and sample_phase['operation']==request['operation_ref'] and sample_phase['phase']=='prepared'
+        and type(sample.get('version')) is int and sample['version']==1
+        and sample['kind']=='native-adoption-publisher-sample-v1' and sample['stage']=='prepared'
+        and sample['actor']=={'uid':984,'gid':976} and sample['source']==operation['target']
+        and sample['operation']==request['operation_ref'] and sample['phase']==observation['phase'],
+        'Prepared actor observation mismatch')
+    raw=_slot_ref(host,proposal['publisher_patch'])
+    config=_platform_config(raw,proposal['publisher_patch']['sha256'],package['files'],
+                           sample['dependency_pins'],source_head=operation['target']['head'])
+    policy=config['native_policy']
+    _check(sample['publisher_configuration_sha256']==_hash(raw)
+        and sample['publisher_project_ids']==observation['publisher_project_ids']==policy['project_ids']
+        and sample['owner_python_sha256']==observation['owner_python_sha256']==policy['owner_python_sha256']
+        and sample['publisher_policy_provenance']==observation['publisher_policy_provenance']==dict(
+            source_ref=proposal['publisher_patch'],phase='prepared',source_role='target',
+            mode='candidate-approved-public-spec'),'Prepared platform policy mismatch')
+    before_ref=request['before_evidence_ref']
+    _check(_hex(request['expected_before_sha256']) and before_ref['sha256']==request['expected_before_sha256']
+        and PurePosixPath(before_ref['path']).is_relative_to(PurePosixPath(package['locations']['artifact_root'])),
+        'Original opaque before evidence required')
+    # Read preserved old bytes ONLY for exact SHA association; never parse them.
+    _slot_ref(host,before_ref)
+    runtime=PurePosixPath(package['locations']['installed_runtime_root'])
+    paths=(str(runtime.parent/'coordinator.lock'),str(runtime/'coordinator.lock'),
+           STATE+'/integration/repository-owner.lock')
+    locks=_slot_locks(host,paths,request['lock_fds'])
+    with host.directory(CONFIG_DIR) as directory:
+        s=host.metadata(directory)
+        _check(s.st_uid==0 and s.st_gid==976 and stat.S_IMODE(s.st_mode)==0o750,'Slot directory custody')
+        current=_slot_current(host,directory)
+        if current==raw:
+            return dict(status='already-target-readonly',effects=False,sha256=_hash(raw))
+        _check(_hash(current)==request['expected_before_sha256'],'Existing slot before SHA changed')
+        _check(_hex(operation['operation_id']),'Operation identity required')
+        name='.config-'+operation['operation_id']+'.tmp'
+        # O_EXCL intentionally preserves any prior uncertain partial write.
+        _write(host,directory,name,raw,0o440,976)
+        _check(_slot_locks(host,paths,request['lock_fds'])==locks
+            and _slot_current(host,directory)==current,'Slot changed before replace')
+        os.replace(name,'config.json',src_dir_fd=directory,dst_dir_fd=directory)
+        os.fsync(directory)
+        _check(_slot_current(host,directory)==raw,'Replacement readback changed')
+    return dict(status='platform-slot-replaced',effects=True,sha256=_hash(raw))
+
+
+def _slot_main():
+    import sys
+    try:
+        _check(sys.argv[1:]==['--replace-platform-slot'],'Fixed slot entry required')
+        raw=sys.stdin.buffer.read(MAX_MANIFEST+1)
+        request=_parse(raw,MAX_MANIFEST)
+        _check(raw==_wire(request)+b'\n','Canonical slot request bytes required')
+        result=replace_platform_slot(request)
+    except (InstallError,OSError,KeyError,TypeError,AttributeError,RecursionError):
+        sys.stderr.write('publisher-slot-held\n')
+        return 1
+    sys.stdout.buffer.write(_wire(result)+b'\n')
+    return 0
+
+
+if __name__=='__main__':
+    raise SystemExit(_slot_main())
