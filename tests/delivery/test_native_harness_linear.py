@@ -311,92 +311,102 @@ class NativeLinearTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
-    """Real LinearClient and CurrentWork.save; only the sealed policy is synthetic."""
+    """Real CurrentWork/gate/save; disposable Source/Git/custody and HTTP seams."""
+    def setUp(self):
+        self.provider_fetch=LinearClient.fetch_candidate_issues
+        ReusableAdmittedParentTests.setUp(self)
+        import stokowski_adapter as adapter
+        custody={'fixture':'qualified owner'}
+        # Real config/catalog bytes and actual constructor checks; only the
+        # protected Root namespace/custody qualification is a synthetic seam.
+        catalog=self.current.catalog
+        self.enterContext(patch.object(adapter,'PROTECTED_OWNER',catalog.parent))
+        def selected_config(runtime):
+            path=runtime/'current.json'
+            return adapter.read_record(path),path,custody
+        def protected_bytes(path):
+            self.assertEqual(Path(path),catalog)
+            return catalog.read_bytes()
+        self.enterContext(patch.object(adapter,'protected_owner_bytes',side_effect=protected_bytes))
+        self.enterContext(patch.object(adapter,'current_config',side_effect=selected_config))
+        self.current.owner_custody=custody
+        fixture_git=self.fixture.git.side_effect
+        def source_git(argv,**kwargs):
+            # Root-owned SOURCE uses Git's explicit-directory trust form. The
+            # existing disposable source fixture recognizes its normalized form.
+            if argv[:4]==['git','-c','safe.directory='+str(self.fixture.source),'-C']:
+                argv=['git',*argv[3:]]
+            return fixture_git(argv,**kwargs)
+        self.fixture.git.side_effect=source_git
+        # A genuine restart qualifies the native-harness controller closure,
+        # not only the gate files used by the original admitted-parent fixture.
+        import shutil
+        import stokowski_adapter as current_adapter
+        source=Path(__file__).resolve().parents[2]
+        for name in ('tools/delivery/native_harness_runtime.py','tools/delivery/native_harness_contract.py',
+                     'tools/delivery/linear_delivery.py','tools/delivery/release_qualification.py',
+                     'src/offmenu/delivery/engine.py','src/offmenu/delivery/status.py'):
+            target=self.fixture.source/name;target.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(source/name,target)
+            self.current.config['source_sha256'][name]=current_adapter.file_sha(target)
+        self.fixture.write(self.current.config_path,self.current.config)
+        self.current.config_sha=current_adapter.file_sha(self.current.config_path)
+        self.current.state['config_sha256']=self.current.config_sha
+        self.current.save();self.current.guard()
+
     async def asyncSetUp(self):
         import copy
-        import native_harness_linear as linear
-        self.linear = linear
-        self.temp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        self.path = self.root / 'current-owner.json'
-        self.current = CurrentFixture(self.path)
-        fixture = planner_fixtures.LinearDeliveryTests()
-        fixture.setUp()
-        self.packet = dict(policy=fixture.policy, handoff=copy.deepcopy(fixture.handoff),
-                           candidate=None, linear=copy.deepcopy(fixture.request), release=None)
-        self.source_pins = {'tools/delivery/native_harness_linear.py': '8'*64}
-        producer = dict(kind='code-test', source_path='tools/delivery/native_harness_linear.py', source_sha256='8'*64)
-        self.signal = self.pin('signal.json', {'check': 'synthetic-case', 'failure': 'bounded reproducible signal'})
-        self.proposal = dict(schema='offmenu-new-work-proposal/1', parent_id=ISSUE, project_id=PROJECT,
-            team_id=planner_fixtures.TEAM, title='Handle the demonstrated bounded failure',
-            behavior='Preserve successful records when the bounded input is rejected.',
-            scope=['tools/delivery/native_harness_linear.py'], rights='source-only-synthetic',
-            acceptance=['Independent focused validation and source review.'],
-            source=self.packet['handoff']['source'], producer=producer, signal=self.signal,
-            warrant='A distinct reproducible defect is evidenced by the retained synthetic check.')
-        self.policy = {'new_work': {'version': 1, 'grants': [
-            {k: self.proposal[k] for k in ('parent_id', 'project_id', 'team_id', 'producer', 'scope', 'rights', 'acceptance')}]}}
-        policy = patch('native_harness_linear._source_policy', side_effect=lambda current: self.policy)
-        policy.start(); self.addCleanup(policy.stop)
-        self.nodes = []; self.writes = []; self.calls = []; self.mode = 'normal'
-        self.created_id = 'a30e157c-49d6-4e25-b53c-4dfe2f1fafed'
-        self.client = LinearClient(endpoint='https://linear.invalid/graphql', api_key='synthetic-test-only')
+        self.root=self.current.runtime;self.path=self.current.state_path
+        self.source_pins=self.current.config['source_sha256']
+        self.nodes=[];self.writes=[];self.calls=[];self.mode='normal'
+        self.created_id='a30e157c-49d6-4e25-b53c-4dfe2f1fafed'
+        self.client=LinearClient(endpoint='https://linear.invalid/graphql',api_key='synthetic-test-only')
         await self.client._client.aclose()
-        self.client._client = httpx.AsyncClient(transport=httpx.MockTransport(self.transport))
+        self.client._client=httpx.AsyncClient(transport=httpx.MockTransport(self.transport))
         self.addAsyncCleanup(self.client.close)
+        self.unit=ReusableAdmittedParentTests.select_parent(self,0)
+        self.signal=self.proposal['signal']
+        self.baseline_entries=copy.deepcopy(self.current.entries)
+        self.baseline_intake=copy.deepcopy(self.current.state.get('intake',{}))
         self.rebind()
 
-    def pin(self, name, value):
+    def pin(self,name,value):
         import hashlib
-        path = self.root/name
-        raw = json.dumps(value, sort_keys=True).encode()
-        path.write_bytes(raw)
-        return {'path': str(path), 'sha256': hashlib.sha256(raw).hexdigest()}
-
-    def private_pin(self, reference):
-        import hashlib
-        path = Path(reference['path'])
-        if not path.is_relative_to(self.root) or path.is_symlink():
-            raise LinearEffectHold('fixture_private_pin')
-        raw = path.read_bytes()
-        if hashlib.sha256(raw).hexdigest() != reference['sha256']:
-            raise LinearEffectHold('fixture_private_pin')
-        return json.loads(raw)
+        path=self.root/name;self.fixture.write(path,value)
+        return dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
 
     def rebind(self):
         from dataclasses import asdict
-        ref = self.pin('proposal-'+fingerprint(self.proposal)+'.json', self.proposal)
-        self.packet['handoff']['evidence'] = [self.signal, ref]
-        self.packet['linear']['new_work'] = ref
-        self.packet['linear']['changes'][0]['handoff'] = self.packet['handoff']
-        preliminary = Binding(ISSUE, PROJECT, 'root-owner', fingerprint(self.packet), '0'*64, 'linear', 'b'*64)
-        self.packet['handoff']['owner'] = 'root-owner'
-        self.current.config['source_sha256'] = self.source_pins
-        self.current._private_pin = self.private_pin
-        self.current.routes = [{'project_id': PROJECT}]
-        self.packet['handoff']['origin']['evidence'] = self.signal
-        actions = self.linear.plan_native_linear(self.current, preliminary, self.packet)['actions']
-        self.action = next(a for a in actions if a['kind'] == 'linear-ensure-issue')
-        self.bound = replace(preliminary, packet_sha256=fingerprint(self.packet), operation_id=self.action['action_id'])
-        packet_ref = self.pin('packet-'+fingerprint(self.packet)+'.json', self.packet)
-        self.selected = {'binding': asdict(self.bound), 'packet': packet_ref}
-        self.current._native_harness_selection = lambda identifier: self.selected
-        self.current._private_pin = self.private_pin
-        self.adapter = NativeLinearAdapter(self.client)
+        from stokowski_adapter import file_sha
+        ref=self.pin('proposal-'+fingerprint(self.proposal)+'.json',self.proposal)
+        self.packet['handoff']['evidence']=[self.signal,ref]
+        self.packet['linear']['new_work']=ref
+        self.packet['linear']['changes'][0]['handoff']=self.packet['handoff']
+        preliminary=Binding(self.issue.id,self.project,self.owner,fingerprint(self.packet),'0'*64,
+                            'linear',fingerprint(self.unit))
+        actions=self.linear.plan_native_linear(self.current,preliminary,self.packet)['actions']
+        self.action=next(a for a in actions if a['kind']=='linear-ensure-issue')
+        self.bound=replace(preliminary,operation_id=self.action['action_id'])
+        self.selected=dict(binding=asdict(self.bound),packet=self.pin('packet-'+self.bound.packet_sha256+'.json',self.packet),context={})
+        selected_ref=self.pin('selection-'+self.bound.operation_id+'.json',self.selected)
+        self.current.config['native_harness_boundaries'][self.issue.identifier]=selected_ref
+        self.fixture.write(self.current.config_path,self.current.config)
+        self.current.config_sha=file_sha(self.current.config_path);self.current.state['config_sha256']=self.current.config_sha
+        self.current.save();self.current.guard();self.adapter=NativeLinearAdapter(self.client)
 
     def reopen(self):
-        self.current = CurrentFixture(self.path)
-        self.current.config['source_sha256'] = self.source_pins
-        self.current.routes = [{'project_id': PROJECT}]
-        self.current._native_harness_selection = lambda identifier: self.selected
-        self.current._private_pin = self.private_pin
-        self.adapter = NativeLinearAdapter(self.client)
+        self.current=CurrentWork(self.current.runtime)
+        def selected(identifier):
+            with patch.object(self.current,'owner_custody',{'fixture':'qualified owner'}):
+                return CurrentWork._native_harness_selection(self.current,identifier)
+        self.current._native_harness_selection=selected
+        self.source_pins=self.current.config['source_sha256']
+        self.adapter=NativeLinearAdapter(self.client)
 
     def node(self, identifier=None):
         return dict(id=identifier or self.created_id, identifier='UIF-999', title=self.proposal['title'],
-                    description=self.linear.new_work_body(self.proposal), project={'id': PROJECT},
-                    team={'id': planner_fixtures.TEAM}, parent={'id': ISSUE})
+                    description=self.linear.new_work_body(self.proposal), project={'id': self.project},
+                    team={'id': planner_fixtures.TEAM}, parent={'id': self.issue.id})
 
     def transport(self, request):
         content = json.loads(request.content); self.calls.append(content)
@@ -436,7 +446,7 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
         nodes = [] if self.mode == 'paged' and after is None else self.nodes
         info = {'hasNextPage': self.mode == 'paged' and after is None, 'endCursor': 'page-two'}
         return httpx.Response(200, json={'data': {
-            'issue': {'id': ISSUE, 'project': {'id': PROJECT}, 'team': {'id': planner_fixtures.TEAM}},
+            'issue': {'id': self.issue.id, 'project': {'id': self.project}, 'team': {'id': planner_fixtures.TEAM}},
             'issues': {'nodes': nodes, 'pageInfo': info}}})
 
     async def step(self):
@@ -450,8 +460,8 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
         self.reopen(); self.assertEqual((await self.step())['status'], 'verified')
         self.assertEqual(len(self.writes), 1)
         # Creation starts no coding and adds no local catalog entry or queue.
-        self.assertEqual(self.current.entries, {'UIF-123': {'issue_id': ISSUE}})
-        self.assertNotIn('intake', self.current.state)
+        self.assertEqual(self.current.entries,self.baseline_entries)
+        self.assertEqual(self.current.state.get('intake',{}),self.baseline_intake)
 
     async def test_semantic_native_duplicate_on_later_page_is_reused(self):
         self.nodes = [self.node()]; self.mode = 'paged'
@@ -459,13 +469,17 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.writes, [])
         self.assertEqual(len(self.calls), 2)
 
-    async def test_later_ordinary_native_poll_still_applies_state_selection(self):
-        self.assertEqual((await self.step())['status'], 'verified')
-        self.assertEqual(await self.client.fetch_candidate_issues('synthetic-project', ['Todo']), [])
-        candidates = await self.client.fetch_candidate_issues('synthetic-project', ['Backlog'])
-        self.assertEqual([issue.id for issue in candidates], [self.created_id])
-        self.assertEqual(self.current.entries, {'UIF-123': {'issue_id': ISSUE}})
-        self.assertEqual(len(self.writes), 1)
+    async def test_later_native_provider_poll_still_applies_state_selection(self):
+        self.assertEqual((await self.step())['status'],'verified')
+        # Exercise the real product provider reader captured before the gate
+        # fixture installs its Orchestrator fetch mock. Fetching metadata is
+        # separate from CurrentWork admission: it never creates a local child.
+        route=self.current.route['project_slug']
+        self.assertEqual(await self.provider_fetch(self.client,route,['Todo']),[])
+        candidates=await self.provider_fetch(self.client,route,['Backlog'])
+        self.assertEqual([issue.id for issue in candidates],[self.created_id])
+        self.assertEqual(self.current.entries,self.baseline_entries)
+        self.assertEqual(len(self.writes),1)
 
     async def test_lost_reply_is_resolved_by_original_native_identity(self):
         self.mode = 'lost-reply'
@@ -492,7 +506,7 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(LinearEffectHold, 'new_work_native_text_bounds'):
                 await self.step()
         self.assertEqual(self.writes, [])
-        self.assertFalse(self.path.exists())
+        self.assertNotIn(self.bound.operation_id,json.loads(self.path.read_text()).get(STORE,{}))
 
     async def test_body_digest_precedes_create_and_returned_uuid_precedes_read_hash(self):
         digest = self.linear.native_text_digest
@@ -501,7 +515,7 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
         def checked_digest(body):
             nonlocal before_create
             if not self.writes:
-                self.assertFalse(self.path.exists())
+                self.assertNotIn(self.bound.operation_id,json.loads(self.path.read_text()).get(STORE,{}))
                 before_create += 1
             else:
                 record = json.loads(self.path.read_text())[STORE][self.bound.operation_id]
@@ -638,14 +652,15 @@ class WarrantedWorkTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(LinearEffectHold, 'grant_scope'):
             self.rebind()
         self.policy = original
-        self.source_pins['tools/delivery/native_harness_linear.py'] = '9'*64
+        self.source_pins[self.producer['source_path']] = '9'*64
         with self.assertRaisesRegex(LinearEffectHold, 'producer_pin'):
             self.rebind()
         self.assertEqual(self.calls, [])
 
     async def test_signal_and_selected_packet_hashes_are_rechecked_before_transport(self):
         Path(self.signal['path']).write_text('{}')
-        with self.assertRaises(LinearEffectHold):
+        from symphony_capacity import AdmissionError
+        with self.assertRaises((LinearEffectHold,AdmissionError)):
             await self.step()
         self.assertEqual(self.calls, [])
 
@@ -683,7 +698,7 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
         pin = 'tools/delivery/stokowski_adapter.py'
         self.producer = dict(kind='code-test', source_path=pin,
                             source_sha256=self.current.config['source_sha256'][pin])
-        self.grant = dict(parent_id=self.parents[0][0].id, project_id=self.project,
+        self.grant = dict(parent_role='native-coding-v1', project_id=self.project,
             team_id=self.team, producer=self.producer, scope=[pin], rights='source-only-synthetic',
             acceptance=['Independent focused validation and source review.'])
         self.policy = {'new_work': {'version': 1, 'grants': [copy.deepcopy(self.grant)]}}
@@ -784,23 +799,35 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
     async def step(self):
         return await self.adapter.step(self.current, self.bound, self.action)
 
-    async def test_v1_exact_parent_does_not_authorize_second_admitted_parent(self):
-        self.select_parent(0)
-        self.assertEqual((await self.step())['status'], 'verified')
-        other = self.parents[1][0]
-        self.assertEqual(self.current.gate_binding(other, observation=True)['issue_id'], other.id)
-        with self.assertRaisesRegex(LinearEffectHold, 'new_work_grant_scope'):
-            self.select_parent(1)
-        self.assertEqual(len(self.writes), 1)
+    async def test_historical_parent_id_v1_policy_refuses_both_actual_parents(self):
+        historical = dict(version=1,grants=[dict(parent_id=self.parents[0][0].id,
+            project_id=self.project,team_id=self.team,producer=self.producer,scope=self.grant['scope'],
+            rights='source-only-synthetic',acceptance=self.grant['acceptance'])])
+        self.policy={'new_work':historical}
+        for index in (0,1):
+            self.assertEqual(self.current.gate_binding(self.parents[index][0],observation=True)['issue_id'],
+                             self.parents[index][0].id)
+            with self.subTest(index=index),self.assertRaisesRegex(LinearEffectHold,'new_work_grant_shape'):
+                self.select_parent(index)
+        self.assertEqual(self.calls,[]);self.assertEqual(self.writes,[])
 
-    def reusable(self):
-        import copy
-        grant = {key: value for key, value in self.grant.items() if key != 'parent_id'}
-        self.policy = {'new_work': {'version': 2, 'grants': [
-            {**copy.deepcopy(grant), 'parent_role': 'native-coding-v1'}]}}
+    async def test_historical_v2_role_policy_is_refused_before_transport(self):
+        historical=dict(version=2,grants=[dict(parent_role='native-coding-v1',project_id=self.project,
+            team_id=self.team,producer=self.producer,scope=self.grant['scope'],rights='source-only-synthetic',
+            acceptance=self.grant['acceptance'])])
+        self.policy={'new_work':historical}
+        with self.assertRaisesRegex(LinearEffectHold,'new_work_not_delegated'):self.select_parent(0)
+        self.assertEqual(self.calls,[]);self.assertEqual(self.writes,[])
 
-    async def test_one_v2_role_grant_serves_two_actual_admitted_selected_parents(self):
-        self.reusable()
+    def canonical_policy(self):
+        # Constructed from actual admitted state/source facts in setUp; never a
+        # historical policy retag or converter. Each test starts with fresh V1.
+        self.assertEqual(self.policy['new_work']['version'],1)
+        self.assertTrue(all(g['parent_role']=='native-coding-v1' and 'parent_id' not in g
+                            for g in self.policy['new_work']['grants']))
+
+    async def test_one_v1_role_grant_serves_two_actual_admitted_selected_parents(self):
+        self.canonical_policy()
         grant_pin = fingerprint(self.policy)
         for index in (0, 1):
             unit = self.select_parent(index)
@@ -813,7 +840,7 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({node['parent']['id'] for node in self.nodes},
                          {parent[0].id for parent in self.parents})
 
-    async def test_v1_policy_and_action_bytes_stay_default_exact_parent(self):
+    async def test_current_v1_policy_and_action_bytes_are_exact(self):
         import copy
         original = copy.deepcopy(self.policy['new_work'])
         self.assertEqual(self.linear.validate_new_work_policy(original), original)
@@ -823,8 +850,8 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.action, {**body, 'action_id': fingerprint(body)})
         self.assertEqual(self.policy['new_work'], original)
 
-    async def test_v2_does_not_accept_parent_wildcards_or_other_roles(self):
-        self.reusable()
+    async def test_v1_does_not_accept_parent_wildcards_or_other_roles(self):
+        self.canonical_policy()
         grant = self.policy['new_work']['grants'][0]
         grant['parent_role'] = '*'
         with self.assertRaisesRegex(LinearEffectHold, 'new_work_parent_role'):
@@ -837,8 +864,8 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
             self.select_parent(0)
         self.assertEqual(self.calls, [])
 
-    async def test_v2_unselected_binding_and_unadmitted_parent_cannot_use_existing_issue(self):
-        self.reusable(); self.select_parent(0)
+    async def test_v1_unselected_binding_and_unadmitted_parent_cannot_use_existing_issue(self):
+        self.canonical_policy(); self.select_parent(0)
         self.bound = replace(self.bound, unit_sha256='e'*64)
         with self.assertRaisesRegex(LinearEffectHold, 'new_work_selected_binding'):
             await self.step()
@@ -847,8 +874,8 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
             await self.step()
         self.assertEqual(self.calls, [])
 
-    async def test_v2_changed_native_unit_receipt_is_not_an_admitted_role(self):
-        self.reusable(); self.select_parent(0)
+    async def test_v1_changed_native_unit_receipt_is_not_an_admitted_role(self):
+        self.canonical_policy(); self.select_parent(0)
         path = Path(self.proposal['signal']['path'])
         receipt = json.loads(path.read_text()); receipt['extra'] = 'changed original bytes'
         self.fixture.write(path, receipt)
@@ -857,14 +884,14 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
             await self.step()
         self.assertEqual(self.calls, [])
 
-    async def test_v2_actual_admission_source_base_must_match_not_just_proposal_text(self):
-        self.reusable()
+    async def test_v1_actual_admission_source_base_must_match_not_just_proposal_text(self):
+        self.canonical_policy()
         with self.assertRaisesRegex(LinearEffectHold, 'new_work_native_parent_source'):
             self.select_parent(0, source_base='e'*40)
         self.assertEqual(self.calls, [])
 
-    async def test_v2_wrong_owner_and_foreign_grant_project_team_are_held(self):
-        self.reusable(); self.select_parent(0)
+    async def test_v1_wrong_owner_and_foreign_grant_project_team_are_held(self):
+        self.canonical_policy(); self.select_parent(0)
         original = self.bound
         self.bound = replace(original, owner='other-owner')
         with self.assertRaisesRegex(LinearEffectHold, 'linear_owner_scope'):
@@ -877,8 +904,8 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
             self.grant[key] = value
         self.assertEqual(self.calls, [])
 
-    async def test_v2_authoritative_parent_project_and_team_readback_required(self):
-        self.reusable(); self.select_parent(0)
+    async def test_v1_authoritative_parent_project_and_team_readback_required(self):
+        self.canonical_policy(); self.select_parent(0)
         for parent in (dict(id=SECOND, project={'id':self.project}, team={'id':self.team}),
                        dict(id=self.issue.id, project={'id':SECOND}, team={'id':self.team}),
                        dict(id=self.issue.id, project={'id':self.project}, team={'id':SECOND})):
@@ -887,9 +914,9 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
                 await self.step()
         self.assertEqual(self.writes, [])
 
-    async def test_v2_producer_scope_and_rights_expansion_still_refuse(self):
+    async def test_v1_producer_scope_and_rights_expansion_still_refuse(self):
         import copy
-        self.reusable()
+        self.canonical_policy()
         original = copy.deepcopy(self.grant)
         for key, value in (('producer', {**self.producer, 'source_sha256':'e'*64}),
                            ('scope', ['apps/web/src/index.js']), ('rights', 'production')):
@@ -899,24 +926,26 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.calls, [])
 
     def web_grant(self):
-        import copy
-        self.reusable()
-        legacy=copy.deepcopy(self.policy['new_work']['grants'][0])
+        self.canonical_policy()
         producer=dict(kind='agent',source_path='tools/delivery/stokowski_worker.py',
             source_sha256=self.current.config['source_sha256']['tools/delivery/stokowski_worker.py'])
-        # Same producer is deliberate: the old grant must remain usable beside
-        # the disjoint bounded web grant without widening its Python scope.
-        legacy['producer']=producer
+        # Two direct current grants share an actual producer but retain disjoint
+        # native/web scopes, role authority and explicit initial-state meaning.
+        native_grant=dict(parent_role='native-coding-v1',project_id=self.project,team_id=self.team,
+            producer=producer,scope=['tools/delivery/stokowski_adapter.py'],rights='source-only-synthetic',
+            acceptance=['Independent focused validation and source review.'])
         self.initial_state=dict(id='00000000-0000-4000-8000-000000000777',name='Todo',type='unstarted')
-        self.grant=dict(legacy,scope=['apps/web/src/role.js','tests/web/role.test.mjs'])
+        self.grant=dict(parent_role='native-coding-v1',project_id=self.project,team_id=self.team,
+            producer=producer,scope=['apps/web/src/role.js','tests/web/role.test.mjs'],rights='source-only-synthetic',
+            acceptance=['Independent focused validation and source review.'])
         role=dict(project_id=self.project,team_id=self.team,producer=producer,
             allowed_files=self.grant['scope'],test_paths=['tests/web/role.test.mjs'],tap_tests=1,
             resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912),
             timeout_seconds=30,rights=self.grant['rights'],acceptance=self.grant['acceptance'])
-        self.policy['web_intake']=dict(version=1,roles={'synthetic-web':role})
-        self.policy['new_work']['grants']=[legacy,dict(self.grant,web_role='synthetic-web',initial_state=self.initial_state)]
+        self.policy=dict(web_intake=dict(version=1,roles={'synthetic-web':role}),
+            new_work=dict(version=1,grants=[native_grant,dict(self.grant,web_role='synthetic-web',initial_state=self.initial_state)]))
 
-    async def test_v2_web_disjoint_grant_creates_todo_then_preserves_human_progress(self):
+    async def test_v1_web_disjoint_grant_creates_todo_then_preserves_human_progress(self):
         self.web_grant();self.select_parent(0)
         self.assertEqual(self.action['initial_state'],self.initial_state)
         self.assertEqual((await self.step())['status'],'verified')
@@ -929,7 +958,7 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
         self.grant=self.policy['new_work']['grants'][0]
         self.select_parent(1);self.assertNotIn('initial_state',self.action)
 
-    async def test_v2_web_state_and_role_authority_refuse_before_create(self):
+    async def test_v1_web_state_and_role_authority_refuse_before_create(self):
         import copy
         self.web_grant();original=copy.deepcopy(self.policy)
         for key,value in (('scope',['apps/web/src/foreign.js']),('team_id',SECOND),
@@ -947,7 +976,7 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaisesRegex(LinearEffectHold,'new_work_initial_state_native'):await self.step()
         self.assertEqual(self.writes,[])
 
-    async def test_v2_web_duplicate_or_overlapping_grants_refuse(self):
+    async def test_v1_web_duplicate_or_overlapping_grants_refuse(self):
         import copy
         self.web_grant();original=copy.deepcopy(self.policy)
         self.policy['new_work']['grants'].append(copy.deepcopy(self.policy['new_work']['grants'][1]))
@@ -957,7 +986,7 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(LinearEffectHold,'new_work_grant_scope'):self.select_parent(0)
         self.assertEqual(self.calls,[])
 
-    async def test_v2_web_unknown_absence_and_wrong_created_state_never_recreate(self):
+    async def test_v1_web_unknown_absence_and_wrong_created_state_never_recreate(self):
         self.web_grant();self.select_parent(0);self.web_create_mode='unknown-no-effect'
         self.assertEqual((await self.step())['status'],'unknown')
         self.assertEqual((await self.step())['status'],'unknown');self.assertEqual(len(self.writes),1)
@@ -966,7 +995,7 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(LinearEffectHold,'new_work_created_state'):await self.step()
         self.assertEqual(len(self.writes),2)
 
-    async def test_v2_web_state_option_cannot_be_added_to_v1_or_plain_grant(self):
+    async def test_v1_web_state_requires_role_pair_and_rejects_historical_parent_grants(self):
         import copy
         self.web_grant();original=copy.deepcopy(self.policy)
         del self.policy['new_work']['grants'][1]['web_role']
@@ -974,7 +1003,7 @@ class ReusableAdmittedParentTests(unittest.IsolatedAsyncioTestCase):
         self.policy=copy.deepcopy(original);self.policy['new_work']['version']=1
         for grant in self.policy['new_work']['grants']:
             del grant['parent_role'];grant['parent_id']=self.parents[0][0].id
-        with self.assertRaisesRegex(LinearEffectHold,'new_work_web_role'):self.select_parent(0)
+        with self.assertRaisesRegex(LinearEffectHold,'new_work_grant_shape'):self.select_parent(0)
         self.assertEqual(self.calls,[])
 
 
