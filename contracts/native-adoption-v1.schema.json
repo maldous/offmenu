@@ -3097,36 +3097,99 @@
           "minItems": 3,
           "maxItems": 3,
           "uniqueItems": true,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "name",
-              "path",
-              "device",
-              "inode",
-              "uid"
-            ],
-            "properties": {
-              "name": {
-                "$ref": "#/$defs/identifier"
-              },
-              "path": {
-                "$ref": "#/$defs/absolutePath"
-              },
-              "device": {
-                "type": "integer",
-                "minimum": 0
-              },
-              "inode": {
-                "type": "integer",
-                "minimum": 1
-              },
-              "uid": {
-                "const": 0
+          "prefixItems": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "path",
+                "device",
+                "inode",
+                "uid"
+              ],
+              "properties": {
+                "name": {
+                  "const": "shared-root-coordinator"
+                },
+                "path": {
+                  "$ref": "#/$defs/absolutePath"
+                },
+                "device": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "inode": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "uid": {
+                  "const": 1000
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "path",
+                "device",
+                "inode",
+                "uid"
+              ],
+              "properties": {
+                "name": {
+                  "const": "runtime-coordinator"
+                },
+                "path": {
+                  "$ref": "#/$defs/absolutePath"
+                },
+                "device": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "inode": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "uid": {
+                  "const": 1000
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "name",
+                "path",
+                "device",
+                "inode",
+                "uid"
+              ],
+              "properties": {
+                "name": {
+                  "const": "publisher-repository"
+                },
+                "path": {
+                  "$ref": "#/$defs/absolutePath"
+                },
+                "device": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "inode": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "uid": {
+                  "const": 0
+                }
               }
             }
-          }
+          ],
+          "items": false
         },
         "inflight": {
           "const": 0
