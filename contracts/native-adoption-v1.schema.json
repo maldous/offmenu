@@ -4405,7 +4405,7 @@
     "selectedHeader.current_state/target_state": "runtimeState",
     "selectedHeader.current_selection/target_selection": "runtimeSelections",
     "stageProof.evidence[publisher]": "publisherObservation",
-    "consumerSettings.proofs.stage_capture": "currentWorkReadback",
+    "consumerSettings.proofs.stage_capture": "stageProof",
     "consumerSettings.proofs.python": "pythonProof",
     "consumerSettings.proofs.runtime": "runtimeProof",
     "phasePayload.proofs.copy_readset": "copyReadset",
