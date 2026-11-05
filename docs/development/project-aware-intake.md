@@ -540,14 +540,22 @@ target; every actor still consumes that same reference.
 Publisher UID984/GID976 emits `native-adoption-publisher-sample-v1` with
 actual stage/source/time/operation/phase, controller config raw SHA, publisher
 config/closure hashes, module/dependency pins and the returned native V1 public
-view. It cannot attest Root transport or its enclosing evidence hash. The fixed
+view. It also measures `publisher_project_ids` and `owner_python_sha256` from
+the actual selected validated native policy. `publisher_policy_provenance` binds
+`source_ref`, `phase`, `source_role` and `mode`: baseline uses current sealed
+policy/before; prepared uses candidate approved public spec/target validated by
+candidate code; installed uses actual current sealed policy/target. Code pins
+bind the reader. Never derive these values from expected project scope or the
+UID1000 Python proof, or describe prepared facts as installed. It cannot attest Root transport or its enclosing evidence hash. The fixed
 API is `native_publisher_invocation.native_publication_capabilities(base)`;
 `_Host()._sealed()` and fixed closure validation precede any fixed private
 config/hash read. No private body, secret or transcript enters this sample.
 
 Root independently constructs `native-adoption-publisher-observation-v1`, binding
 `operation`, `phase`, `stage`, `source`, time, actual UID0, immutable `sample` ref
-and `transport:{submitted_payload_sha256,evidence_sha256,root_actor_uid,process_pid,exit_code}`.
+and the same measured `publisher_project_ids`, `owner_python_sha256` and
+`publisher_policy_provenance` copied exactly from the sample, plus
+`transport:{submitted_payload_sha256,evidence_sha256,root_actor_uid,process_pid,exit_code}`.
 The first digest hashes exact submitted stdin **including its newline**; the
 second hashes exact stdout sample bytes only. Neither hashes the Root composite;
 stderr is excluded. Root verifies successful actual process/exit, sample actor
