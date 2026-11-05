@@ -1233,6 +1233,270 @@ class ContractImpactTests(unittest.TestCase):
         self.assertEqual(assess_contract_impact(self.request)['rows'][0]['classification'], 'unknown')
 
 
+class ContractChangeDetectionTests(unittest.TestCase):
+    """Synthetic canonical V1 facts/raw refs; no Root, Git or effect authority."""
+    def setUp(self):
+        import contract_impact
+        self.impact = contract_impact
+        self.observed, self.artifacts = {}, {}
+        self.scope = dict(owner='root-owner', project_id='offmenu', repository='example/offmenu')
+        self.request = self.make_request('a', 'b')
+
+    def ref(self, path, value):
+        raw = json.dumps(value, sort_keys=True, separators=(',', ':')).encode()
+        self.observed[path] = raw
+        return dict(path=path, sha256=hashlib.sha256(raw).hexdigest())
+
+    def value(self, ref):
+        return json.loads(self.observed[ref['path']])
+
+    def snapshot(self, epoch):
+        source = dict(head=epoch*40, tree=epoch*40)
+        files = {'tools/delivery/native-producer.py': hashlib.sha256(epoch.encode()).hexdigest(),
+                 'tools/delivery/native-consumer.py': 'c'*64,
+                 'tools/delivery/stable-producer.py': 'd'*64,
+                 'tools/delivery/stable-consumer.py': 'e'*64,
+                 'tools/delivery/unregistered.py': hashlib.sha256(('extra'+epoch).encode()).hexdigest()}
+        contracts = {}
+        for name in ('native', 'stable'):
+            paths = ['tools/delivery/'+name+'-'+part+'.py' for part in ('producer', 'consumer')]
+            axes = {axis: dict(version=1) for axis in AXES}
+            if name == 'native':
+                axes['outputs'] = dict(field='asset_plan', meaning='source-transition' if epoch != 'a' else 'role-assets')
+            surface = dict(version=1, kind='contract-surface-v1', scope=self.scope, name=name,
+                           producer=paths[:1], consumers={name:dict(owner='root-owner', source_paths=paths[1:])},
+                           source_sha256={p:files[p] for p in paths}, axes=axes)
+            surface_ref = self.ref('/facts/'+epoch+'/'+name+'.json', surface)
+            contracts[name] = dict(source=source, reference=surface_ref)
+        manifest = self.ref('/facts/'+epoch+'/manifest.json', dict(version=1, **source, files=files))
+        config = self.ref('/facts/'+epoch+'/config.json', dict(version=1, owner='root-owner', source_head=source['head'],
+                          source_sha256=files, project_route=dict(project_id='offmenu'), unknown={'retain':True}))
+        return self.ref('/facts/'+epoch+'/snapshot.json', dict(version=1, kind='contract-surface-snapshot-v1',
+                        scope=self.scope, source=source, source_manifest=manifest, config=config, contracts=contracts))
+
+    def make_request(self, before, after):
+        a, b = self.snapshot(before), self.snapshot(after)
+        records = []
+        for name in ('native', 'stable'):
+            values = {axis:dict(version=1) for axis in AXES}
+            raw = json.dumps(values, sort_keys=True).encode(); path='/current/'+name+'.json'
+            self.artifacts[name] = raw
+            record = dict(id=name, issue='UIF-161', owner='root-owner', kind='current', phase='adoption',
+                reference=dict(path=path, sha256=hashlib.sha256(raw).hexdigest()),
+                consumes={name:self.value(a)['contracts'][name]['reference']['sha256']}, current=values,
+                required=copy.deepcopy(values))
+            projection = dict(version=1, kind='contract-current-record-projection-v1', scope=self.scope,
+                source=dict(head=before*40,tree=before*40),consumer=name,
+                source_paths=['tools/delivery/'+name+'-'+part+'.py' for part in ('producer','consumer')],record=record)
+            records.append(dict(id=name, reference=self.ref('/facts/'+before+'-'+after+'/'+name+'-record.json',projection)))
+        return dict(version=1, kind='contract-change-detection-v1', scope=self.scope,
+            before_source=dict(head=before*40,tree=before*40),after_source=dict(head=after*40,tree=after*40),
+            snapshots=dict(before=a,after=b),records=records)
+
+    def detection(self):
+        return self.impact.detect_contract_changes(self.request, observed=self.observed)
+
+    def receipt(self):
+        return dict(version=1, kind='consumed-contract-alignment-v1',
+                    assessment_sha256=fingerprint(self.detection()['assessment']), resolutions={})
+
+    def guard(self, receipt, ids, current=None):
+        if current is None:
+            current={n:hashlib.sha256(self.artifacts[n]).hexdigest() for n in ids}
+        return self.impact.require_detected_contract_alignment(self.request, receipt, phase='adoption',
+                    record_ids=ids, observed=self.observed, current=current)
+
+    def mutate_projection(self, key, change):
+        item=next(r for r in self.request['records'] if r['id']==key)
+        value=self.value(item['reference']);change(value)
+        item['reference']=self.ref(item['reference']['path'],value)
+
+    def mutate_after_surface(self, name, change):
+        snap=self.value(self.request['snapshots']['after']);desc=snap['contracts'][name]
+        value=self.value(desc['reference']);change(value)
+        desc['reference']=self.ref(desc['reference']['path'],value)
+        manifest=self.value(snap['source_manifest'])
+        snap['source_manifest']=self.ref(snap['source_manifest']['path'],manifest)
+        config=self.value(snap['config']);config['source_sha256']=manifest['files']
+        snap['config']=self.ref(snap['config']['path'],config)
+        self.request['snapshots']['after']=self.ref(self.request['snapshots']['after']['path'],snap)
+
+    def test_automatic_semantic_change_blocks_effect_until_exact_alignment(self):
+        proof=self.detection();rows={r['id']:r for r in proof['assessment']['rows']}
+        self.assertEqual(rows['native']['classification'],'needs-current-record-update')
+        self.assertIn('outputs',rows['native']['changed_axes']);self.assertIn('source',rows['native']['changed_axes'])
+        self.assertEqual(rows['native']['transformations'],[]) # Same field/shape, different meaning.
+        effects=[];receipt=self.receipt()
+        with self.assertRaises(ValueError):
+            self.guard(receipt,['native']);effects.append('forbidden')
+        self.assertEqual(effects,[])
+        row=rows['native'];values=proof['alignment_request']['records'][0]['current']
+        after=hashlib.sha256(b'actual aligned metadata').hexdigest()
+        receipt['resolutions']['native']=dict(before_sha256=row['reference']['sha256'],after_sha256=after,
+            owner='root-owner',values=values,validator='actual-consumer-validator',evidence_sha256='f'*64)
+        self.guard(receipt,['native'],{'native':after});effects.append('allowed')
+        self.assertEqual(effects,['allowed'])
+        for field,value in (('owner','other'),('before_sha256','0'*64),('values',{}),('after_sha256','0'*64)):
+            wrong=copy.deepcopy(receipt);wrong['resolutions']['native'][field]=value
+            with self.subTest(field=field),self.assertRaises(ValueError):self.guard(wrong,['native'],{'native':after})
+
+    def test_unchanged_selected_proceeds_despite_unknown_other_record_and_drift_refuses(self):
+        self.mutate_projection('native',lambda p:p.update(scope=dict(self.scope,project_id='foreign')))
+        rows={r['id']:r for r in self.detection()['assessment']['rows']}
+        self.assertEqual(rows['native']['classification'],'unknown');self.assertEqual(rows['stable']['classification'],'unaffected')
+        self.guard(self.receipt(),['stable'])
+        with self.assertRaisesRegex(ValueError,'contract_alignment_unknown'):self.guard(self.receipt(),['native'])
+        with self.assertRaisesRegex(ValueError,'contract_record_drift'):
+            self.guard(self.receipt(),['stable'],{'stable':'0'*64})
+
+    def test_missing_or_stale_surface_source_schema_and_consumed_pin_are_scoped_unknown(self):
+        for fault in ('schema','axis','surface_epoch','missing','source','pin','owner','revision'):
+            with self.subTest(fault=fault):
+                self.setUp()
+                if fault=='schema':self.mutate_after_surface('native',lambda v:v.update(version=2))
+                elif fault=='axis':self.mutate_after_surface('native',lambda v:v['axes'].update(schema=None))
+                elif fault=='surface_epoch':
+                    ref=self.request['snapshots']['after'];snap=self.value(ref)
+                    snap['contracts']['native']['source']=self.request['before_source']
+                    self.request['snapshots']['after']=self.ref(ref['path'],snap)
+                elif fault=='source':self.mutate_after_surface('native',lambda v:v['source_sha256'].update({'tools/delivery/native-producer.py':'0'*64}))
+                elif fault=='missing':
+                    ref=self.value(self.request['snapshots']['after'])['contracts']['native']['reference'];self.observed.pop(ref['path'])
+                elif fault=='pin':self.mutate_projection('native',lambda p:p['record']['consumes'].update(native='0'*64))
+                elif fault=='owner':self.mutate_projection('native',lambda p:p['record'].update(owner='foreign'))
+                else:self.mutate_projection('native',lambda p:p.update(source=dict(head='f'*40,tree='f'*40)))
+                rows={r['id']:r for r in self.detection()['assessment']['rows']}
+                self.assertEqual(rows['native']['classification'],'unknown');self.guard(self.receipt(),['stable'])
+                with self.assertRaises(ValueError):self.guard(self.receipt(),['native'])
+
+    def test_unregistered_selected_dependency_change_is_unknown_only_for_that_consumer(self):
+        self.mutate_projection('stable',lambda p:p['source_paths'].append('tools/delivery/unregistered.py'))
+        rows={r['id']:r for r in self.detection()['assessment']['rows']}
+        self.assertIn('unregistered-selected-source-change',rows['stable']['missing'])
+        with self.assertRaisesRegex(ValueError,'contract_alignment_unknown'):self.guard(self.receipt(),['stable'])
+
+    def test_two_epochs_schema_changes_proof_pins_history_and_inputs_are_immutable(self):
+        original_request=copy.deepcopy(self.request);original_bytes=dict(self.observed)
+        first=self.detection();self.assertEqual(self.request,original_request);self.assertEqual(self.observed,original_bytes)
+        self.mutate_after_surface('native',lambda v:v['axes'].update(schema=dict(version=1,field_meaning='new')))
+        self.assertIn('schema',self.detection()['assessment']['rows'][0]['changed_axes'])
+        self.assertNotEqual(first['assessment']['detection_sha256'],self.detection()['assessment']['detection_sha256'])
+        self.request=self.make_request('b','c');second=self.detection()
+        self.assertEqual(second['before_source']['head'],'b'*40);self.assertEqual(second['after_source']['head'],'c'*40)
+        self.assertEqual(second['assessment']['rows'][0]['classification'],'needs-current-record-update')
+        self.mutate_projection('native',lambda p:p['record'].update(kind='immutable-history'))
+        history=copy.deepcopy(self.observed)
+        rows={r['id']:r for r in self.detection()['assessment']['rows']}
+        self.assertTrue(rows['native']['immutable']);self.assertEqual(rows['native']['classification'],'unaffected')
+        self.assertEqual(history,self.observed)
+        with self.assertRaisesRegex(ValueError,'current_consumer_required'):self.guard(self.receipt(),['native'])
+
+    def test_semantic_schema_change_alone_is_detected_without_source_code_change(self):
+        before=self.value(self.request['snapshots']['before']);after=self.value(self.request['snapshots']['after'])
+        old_files=self.value(before['source_manifest'])['files'];manifest=self.value(after['source_manifest'])
+        desc=after['contracts']['native'];surface=self.value(desc['reference'])
+        producer='tools/delivery/native-producer.py'
+        manifest['files'][producer]=old_files[producer];surface['source_sha256'][producer]=old_files[producer]
+        surface['axes']['schema']=dict(version=1,field_semantics='new meaning, same V1 field')
+        desc['reference']=self.ref(desc['reference']['path'],surface)
+        after['source_manifest']=self.ref(after['source_manifest']['path'],manifest)
+        config=self.value(after['config']);config['source_sha256']=manifest['files']
+        after['config']=self.ref(after['config']['path'],config)
+        self.request['snapshots']['after']=self.ref(self.request['snapshots']['after']['path'],after)
+        changed=self.detection()['changed_contracts']['native']
+        self.assertEqual(changed['axes'],['outputs','schema'])
+        with self.assertRaises(ValueError):self.guard(self.receipt(),['native'])
+        self.guard(self.receipt(),['stable'])
+
+    def test_history_remains_immutable_even_when_current_source_proof_missing(self):
+        self.mutate_projection('native',lambda p:p['record'].update(kind='immutable-history'))
+        originals=dict(self.observed);self.observed.pop(self.request['snapshots']['after']['path'])
+        rows={r['id']:r for r in self.detection()['assessment']['rows']}
+        self.assertTrue(rows['native']['immutable']);self.assertEqual(rows['native']['classification'],'unaffected')
+        self.assertEqual(rows['stable']['classification'],'unknown')
+        with self.assertRaisesRegex(ValueError,'current_consumer_required'):self.guard(self.receipt(),['native'])
+        for key,raw in self.observed.items():self.assertEqual(raw,originals[key])
+
+    def test_real_git_baseline_without_surface_file_uses_separate_fresh_metadata(self):
+        import subprocess
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp);repo=root/'git';repo.mkdir();metadata=root/'observations';metadata.mkdir()
+            def git(*args):
+                return subprocess.check_output(['/usr/bin/git','-C',str(repo),*args],stderr=subprocess.DEVNULL)
+            git('init','-q');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid')
+            git('config','commit.gpgsign','false')
+            names=['tools/delivery/'+n+'-'+part+'.py' for n in ('native','stable') for part in ('producer','consumer')]
+            for name in names:
+                path=repo/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_text('# actual code\n')
+            git('add','.');git('commit','-qm','Actual immutable baseline with NO surface declaration')
+            before=dict(head=git('rev-parse','HEAD').decode().strip(),tree=git('rev-parse','HEAD^{tree}').decode().strip())
+            (repo/names[0]).write_text('# actual changed producer\n');git('add','.');git('commit','-qm','Producer change')
+            after=dict(head=git('rev-parse','HEAD').decode().strip(),tree=git('rev-parse','HEAD^{tree}').decode().strip())
+            self.assertEqual(set(git('ls-tree','-r','--name-only',before['head']).decode().splitlines()),set(names))
+            self.observed={}
+            def actual_ref(path,value):
+                physical=metadata/path.lstrip('/');physical.parent.mkdir(parents=True,exist_ok=True)
+                raw=json.dumps(value,sort_keys=True,separators=(',',':')).encode();physical.write_bytes(raw)
+                return dict(path=str(physical),sha256=hashlib.sha256(raw).hexdigest())
+            self.ref=actual_ref
+            def snapshot(label,epoch):
+                pins={n:hashlib.sha256(git('show',epoch['head']+':'+n)).hexdigest() for n in names}
+                contracts={}
+                for name in ('native','stable'):
+                    paths=[n for n in names if '/'+name+'-' in n]
+                    axes={a:dict(version=1) for a in AXES}
+                    if name=='native':axes['outputs']=dict(field='asset_plan',meaning=label)
+                    surface=dict(version=1,kind='contract-surface-v1',scope=self.scope,name=name,
+                        producer=paths[:1],consumers={name:dict(owner='root-owner',source_paths=paths[1:])},
+                        source_sha256={n:pins[n] for n in paths},axes=axes)
+                    contracts[name]=dict(source=epoch,reference=actual_ref('/'+label+'/'+name+'.json',surface))
+                manifest=actual_ref('/'+label+'/manifest.json',dict(version=1,**epoch,files=pins))
+                config=actual_ref('/'+label+'/config.json',dict(version=1,owner='root-owner',source_head=epoch['head'],
+                        source_sha256=pins,project_route=dict(project_id='offmenu')))
+                ref=actual_ref('/'+label+'/snapshot.json',dict(version=1,kind='contract-surface-snapshot-v1',scope=self.scope,
+                         source=epoch,source_manifest=manifest,config=config,contracts=contracts))
+                return ref,contracts
+            a,old=snapshot('before',before);b,new=snapshot('after',after);records=[];current={}
+            for name in ('native','stable'):
+                values={axis:dict(version=1) for axis in AXES}
+                artifact=actual_ref('/current/'+name+'.json',values)
+                record=dict(id=name,issue='UIF-161',owner='root-owner',kind='current',phase='adoption',reference=artifact,
+                            consumes={name:old[name]['reference']['sha256']},current=values,required=copy.deepcopy(values))
+                projection=dict(version=1,kind='contract-current-record-projection-v1',scope=self.scope,source=before,
+                    consumer=name,source_paths=[n for n in names if '/'+name+'-' in n],record=record)
+                records.append(dict(id=name,reference=actual_ref('/selected/'+name+'.json',projection)))
+                current[name]=hashlib.sha256(Path(artifact['path']).read_bytes()).hexdigest()
+            # Only Root custody qualification is explicitly mocked. Every code
+            # pin is from actual Git objects and every observed byte is freshly
+            # read from a real metadata file OUTSIDE that immutable repository.
+            custody=Mock(name='Root_custody_only_synthetic_seam')
+            for path in metadata.rglob('*.json'):
+                custody(path);self.observed[str(path)]=path.read_bytes()
+            self.assertGreater(custody.call_count,8)
+            self.request=dict(version=1,kind='contract-change-detection-v1',scope=self.scope,before_source=before,
+                              after_source=after,snapshots=dict(before=a,after=b),records=records)
+            proof=self.detection();receipt=self.receipt();effects=[]
+            self.assertEqual(proof['changed_contracts']['stable']['classification'],'unchanged')
+            self.guard(receipt,['stable'],{'stable':current['stable']})
+            with self.assertRaises(ValueError):
+                self.guard(receipt,['native'],{'native':current['native']});effects.append('forbidden')
+            self.assertEqual(effects,[])
+            self.assertFalse((repo/'contracts').exists())
+            self.assertEqual(git('rev-parse','HEAD').decode().strip(),after['head'])
+
+    def test_actual_snapshot_ref_drift_project_and_unknown_versions_do_not_pass(self):
+        receipt=self.receipt();self.observed[self.request['snapshots']['after']['path']]+=b' '
+        with self.assertRaises(ValueError):self.guard(receipt,['native'])
+        self.setUp();self.request['scope']['project_id']='foreign'
+        with self.assertRaises(ValueError):self.guard(self.receipt(),['stable'])
+        self.setUp();self.request['contracts']={'worker-selected-change':{}}
+        with self.assertRaises(ValueError):self.detection()
+        for version in (2,3,True):
+            self.setUp();self.request['version']=version
+            with self.subTest(version=version),self.assertRaises(ValueError):self.detection()
+
+
 class ContractAlignmentUpgradeTests(unittest.TestCase):
     setUp = UpgradeTests.setUp
     execute = UpgradeTests.execute

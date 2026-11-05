@@ -152,3 +152,304 @@ def require_contract_alignment(request, receipt, *, phase, record_ids, observed)
                 and observed[key] == resolution['after_sha256'], 'contract_alignment_readback')
     return dict(assessment_sha256=fingerprint(assessment), receipt_sha256=fingerprint(receipt),
                 selected=list(record_ids), records=dict(observed))
+
+
+class _DetectionInputs:
+    """Facts read by the existing protected caller; never a filesystem reader."""
+    def __init__(self, observed):
+        require(type(observed) is dict, 'detection_observed')
+        self.observed, self.inputs, self.total = observed, {}, 0
+
+    def load(self, ref):
+        from hashlib import sha256
+        from pathlib import PurePosixPath
+        fields(ref, 'path sha256'); sha(ref['sha256'])
+        path = ref['path']
+        require(type(path) is str and path.startswith('/') and len(path) <= 2048
+                and not path.startswith('//') and str(PurePosixPath(path)) == path and '..' not in PurePosixPath(path).parts
+                and '\\' not in path and not any(ord(c) < 32 for c in path), 'detection_reference')
+        raw = self.observed.get(path)
+        actual = sha256(raw).hexdigest() if type(raw) is bytes and len(raw) <= 4 * 1024 * 1024 else None
+        item = dict(path=path, sha256=ref['sha256'], actual_sha256=actual)
+        prior = self.inputs.get(path)
+        require(prior is None or prior == item, 'detection_conflicting_reference')
+        self.inputs[path] = item
+        require(type(raw) is bytes and 0 < len(raw) <= 4 * 1024 * 1024, 'detection_missing_bytes')
+        if prior is None:
+            self.total += len(raw)
+        require(len(self.inputs) <= 512 and self.total <= 64 * 1024 * 1024, 'detection_input_bound')
+        require(actual == ref['sha256'], 'detection_reference_drift')
+        def pairs(values):
+            result = {}
+            for key, value in values:
+                require(key not in result, 'detection_duplicate_key')
+                result[key] = value
+            return result
+        try:
+            return json.loads(raw, object_pairs_hook=pairs,
+                              parse_constant=lambda _: require(False, 'detection_nonfinite_json'))
+        except (UnicodeError, json.JSONDecodeError, RecursionError):
+            require(False, 'detection_json')
+
+
+def _detection_epoch(value):
+    fields(value, 'head tree')
+    require(all(type(v) is str and re.fullmatch('[0-9a-f]{40}', v) for v in value.values()),
+            'detection_source')
+
+
+def _detection_paths(paths):
+    require(type(paths) is list and 0 < len(paths) <= 4096
+            and len(paths) == len(set(paths)), 'detection_paths')
+    for path in paths:
+        require(type(path) is str and 0 < len(path) <= 1024 and not path.startswith('/')
+                and '\\' not in path and not any(ord(c) < 32 for c in path)
+                and all(p not in ('', '.', '..') for p in path.split('/')), 'detection_relative_path')
+
+
+def _detection_pins(pins):
+    require(type(pins) is dict and 0 < len(pins) <= 4096, 'detection_source_manifest')
+    _detection_paths(list(pins))
+    for pin in pins.values():
+        sha(pin)
+
+
+def _detection_snapshot(inputs, ref, scope, epoch):
+    value = inputs.load(ref)
+    fields(value, 'version kind scope source source_manifest config contracts')
+    require(type(value['version']) is int and value['version'] == 1
+            and value['kind'] == 'contract-surface-snapshot-v1', 'detection_snapshot_schema')
+    require(value['scope'] == scope and value['source'] == epoch, 'detection_snapshot_scope_source')
+    manifest = inputs.load(value['source_manifest'])
+    fields(manifest, 'version head tree files')
+    require(type(manifest['version']) is int and manifest['version'] == 1
+            and {k: manifest[k] for k in ('head', 'tree')} == epoch, 'detection_manifest_epoch')
+    _detection_pins(manifest['files'])
+    config = inputs.load(value['config'])
+    require(type(config) is dict and type(config.get('version')) is int and config['version'] == 1
+            and config.get('owner') == scope['owner'] and config.get('source_head') == epoch['head'],
+            'detection_config_owner_source_schema')
+    projects = set(config.get('project_routes', {}))
+    if type(config.get('project_route')) is dict:
+        projects.add(config['project_route'].get('project_id'))
+    require(scope['project_id'] in projects, 'detection_config_project')
+    _detection_pins(config['source_sha256'])
+    require(all(manifest['files'].get(n) == pin for n, pin in config['source_sha256'].items()),
+            'detection_config_source_manifest')
+    require(type(value['contracts']) is dict and len(value['contracts']) <= 32, 'detection_contract_count')
+    for name in value['contracts']:
+        identifier(name)
+    return value, manifest['files']
+
+
+def _detection_surface(inputs, descriptor, name, scope, epoch, files):
+    fields(descriptor, 'source reference')
+    require(descriptor['source'] == epoch, 'detection_surface_epoch')
+    value = inputs.load(descriptor['reference'])
+    fields(value, 'version kind scope name producer consumers source_sha256 axes')
+    require(type(value['version']) is int and value['version'] == 1
+            and value['kind'] == 'contract-surface-v1' and value['name'] == name
+            and value['scope'] == scope, 'detection_surface_schema_scope')
+    _detection_paths(value['producer'])
+    require(type(value['consumers']) is dict and 0 < len(value['consumers']) <= 128,
+            'detection_consumers')
+    paths = set(value['producer'])
+    for consumer, binding in value['consumers'].items():
+        identifier(consumer); fields(binding, 'owner source_paths'); identifier(binding['owner'])
+        _detection_paths(binding['source_paths']); paths.update(binding['source_paths'])
+    _detection_pins(value['source_sha256'])
+    require(set(value['source_sha256']) == paths
+            and all(files.get(n) == pin for n, pin in value['source_sha256'].items()),
+            'detection_undeclared_source_surface')
+    fields(value['axes'], ' '.join(AXES))
+    return value
+
+
+def _detection_history_row(record):
+    fields(record, 'id issue owner kind phase reference consumes current required')
+    identifier(record['id']); identifier(record['owner'])
+    require(type(record['issue']) is str and re.fullmatch(r'UIF-[1-9][0-9]*', record['issue'])
+            and record['phase'] in PHASES, 'consumer_identity')
+    ref = record['reference']
+    require(type(ref) is dict and set(ref) in ({'path', 'sha256'},
+            {'path', 'sha256', 'pointer', 'snapshot_sha256'}), 'consumer_reference')
+    sha(ref['sha256'])
+    require(type(ref['path']) is str and 0 < len(ref['path']) <= 1024, 'consumer_reference')
+    fields(record['current'], ' '.join(AXES)); fields(record['required'], ' '.join(AXES))
+    require(type(record['consumes']) is dict and record['consumes'], 'consumed_contracts_required')
+    for pin in record['consumes'].values():
+        sha(pin)
+    return dict(id=record['id'], issue=record['issue'], owner=record['owner'], phase=record['phase'],
+                reference=ref, classification='unaffected', changed_axes=[], transformations=[],
+                missing=[], immutable=True)
+
+
+def detect_contract_changes(request, *, observed):
+    """Derive scoped V1 impact from verified current facts, never a changed map.
+
+    The caller selects a protected request and freshly reads its exact refs with
+    its existing no-follow/Git/owner checks. `observed` supplies those bytes, NOT
+    authority. No files are opened, rewritten, scanned or executed by this helper.
+    Missing evidence is unknown for its consumers, never an unaffected result.
+    Historical artifacts retain their original identity and cannot grant effects.
+    """
+    request = _copy(request)
+    fields(request, 'version kind scope before_source after_source snapshots records')
+    require(type(request['version']) is int and request['version'] == 1
+            and request['kind'] == 'contract-change-detection-v1', 'detection_request_version')
+    scope = request['scope']; fields(scope, 'owner project_id repository')
+    require(all(type(v) is str and 0 < len(v) <= 200 for v in scope.values()), 'detection_scope')
+    identifier(scope['owner'])
+    for key in ('before_source', 'after_source'):
+        _detection_epoch(request[key])
+    fields(request['snapshots'], 'before after')
+    require(type(request['records']) is list and len(request['records']) <= 128, 'detection_record_count')
+    inputs = _DetectionInputs(observed)
+    snapshots, snapshot_errors = {}, []
+    for stage in ('before', 'after'):
+        try:
+            snapshots[stage] = _detection_snapshot(inputs, request['snapshots'][stage], scope,
+                                                   request[stage + '_source'])
+        except (ValueError, KeyError, TypeError):
+            snapshot_errors.append('unverified-' + stage + '-snapshot')
+    surfaces, changes, contracts = {}, {}, {}
+    names = set().union(*(set(s[0]['contracts']) for s in snapshots.values()))
+    for name in sorted(names):
+        pair, missing = {}, list(snapshot_errors)
+        for stage in ('before', 'after'):
+            try:
+                snapshot, pins = snapshots[stage]
+                descriptor = snapshot['contracts'][name]
+                pair[stage] = (_detection_surface(inputs, descriptor, name, scope, request[stage + '_source'], pins),
+                               descriptor['reference']['sha256'])
+            except (ValueError, KeyError, TypeError):
+                missing.append('unverified-' + stage + '-surface:' + name)
+        if missing:
+            changes[name] = dict(classification='unknown', missing=sorted(set(missing)))
+            continue
+        a, b = (pair[s][0] for s in ('before', 'after'))
+        axes = {axis for axis in AXES if fingerprint(a['axes'][axis]) != fingerprint(b['axes'][axis])}
+        if a['source_sha256'] != b['source_sha256'] or a['producer'] != b['producer']:
+            axes.add('source')
+        if a['consumers'] != b['consumers']:
+            axes.update(('source', 'scope_permissions'))
+        unknown_axes = [axis for axis in AXES if a['axes'][axis] is None or b['axes'][axis] is None]
+        surfaces[name] = pair
+        before, after = pair['before'][1], pair['after'][1]
+        # A changed declaration with no modeled difference is not silently safe.
+        if before != after and not axes:
+            axes.add('schema')
+        contracts[name] = dict(before=before, after=after, axes=sorted(axes or AXES))
+        changes[name] = dict(before=before, after=after, axes=sorted(axes),
+                             classification='unknown' if unknown_axes else 'changed' if before != after else 'unchanged',
+                             missing=['unknown-surface-axis:' + n for n in unknown_axes])
+    derived = dict(version=1, kind='consumed-contract-impact-v1',
+                   before_source=request['before_source']['head'], after_source=request['after_source']['head'],
+                   contracts=contracts, records=[])
+    rows, seen = [], set()
+    changed_paths = set()
+    if len(snapshots) == 2:
+        a, b = snapshots['before'][1], snapshots['after'][1]
+        changed_paths = {n for n in set(a) | set(b) if a.get(n) != b.get(n)}
+    for descriptor in request['records']:
+        fields(descriptor, 'id reference'); key = descriptor['id']; identifier(key)
+        require(key not in seen, 'duplicate_consumer'); seen.add(key)
+        missing, record = list(snapshot_errors), None
+        try:
+            projection = inputs.load(descriptor['reference'])
+            fields(projection, 'version kind scope source consumer source_paths record')
+            require(type(projection['version']) is int and projection['version'] == 1
+                    and projection['kind'] == 'contract-current-record-projection-v1', 'detection_record_schema')
+            record = projection['record']
+            require(record['id'] == key, 'detection_record_identity')
+            # Reuse exact existing V1 record/consumes/7-axis validation. Unknown
+            # contracts in this single row do not invalidate another consumer.
+            if record['kind'] == 'immutable-history':
+                row = _detection_history_row(record)
+            elif contracts:
+                one = dict(derived, records=[record])
+                row = assess_contract_impact(one)['rows'][0]
+            else:
+                require(False, 'detection_no_verified_contracts')
+            if record['kind'] != 'immutable-history':
+                require(projection['scope'] == scope, 'detection_record_scope')
+                _detection_epoch(projection['source'])
+                require(projection['source'] in (request['before_source'], request['after_source']), 'detection_record_source')
+                identifier(projection['consumer']); _detection_paths(projection['source_paths'])
+                stage = 'after' if projection['source'] == request['after_source'] else 'before'
+                require(all(n in snapshots[stage][1] for n in projection['source_paths']), 'detection_record_source_paths')
+                selected_paths = set()
+                for name in record['consumes']:
+                    if name not in changes or changes[name]['classification'] == 'unknown':
+                        missing.append('unverified-consumed-contract:' + name)
+                        continue
+                    for selected_stage, (surface, _) in surfaces[name].items():
+                        selected_paths.update(surface['source_sha256'])
+                        binding = surface['consumers'].get(projection['consumer'])
+                        require(binding is not None and binding['owner'] == record['owner']
+                                and set(binding['source_paths']) <= set(projection['source_paths']),
+                                'detection_record_consumer_owner_source')
+                if changed_paths.intersection(projection['source_paths']) - selected_paths:
+                    missing.append('unregistered-selected-source-change')
+                missing.extend(row['missing'])
+                row['missing'] = sorted(set(missing))
+                if missing:
+                    row['classification'] = 'unknown'
+                elif row['changed_axes']:
+                    # Meaning/schema changes need revalidation even when the
+                    # existing record's target JSON shape happens to be equal.
+                    row['classification'] = 'needs-current-record-update'
+            derived['records'].append(record)
+        except (ValueError, KeyError, TypeError):
+            row = dict(id=key, issue=None, owner=None, phase=None, reference=descriptor['reference'],
+                       classification='unknown', changed_axes=[], transformations=[],
+                       missing=sorted(set(missing + ['unverified-current-record'])), immutable=False)
+        rows.append(row)
+    material = dict(version=1, kind='contract-change-detection-proof-v1', request_sha256=fingerprint(request),
+                    before_source=request['before_source'], after_source=request['after_source'],
+                    inputs=sorted(inputs.inputs.values(), key=lambda r: r['path']), changed_contracts=changes)
+    assessment = dict(version=1, kind='consumed-contract-impact-assessment-v1',
+                      request_sha256=fingerprint(derived), rows=rows, detection_sha256=fingerprint(material))
+    return dict(material, alignment_request=derived, assessment=assessment)
+
+
+def require_detected_contract_alignment(request, receipt, *, phase, record_ids, observed, current):
+    """Fixed selected pre-effect guard; the owner freshly reads current hashes.
+
+    Invoke before first stop/effect and under existing locks. No effect callback,
+    loader or Root trampoline is accepted. Receipt validators remain selected
+    and qualified by the existing owner, not by the JSON or this pure function.
+    """
+    detection = detect_contract_changes(request, observed=observed)
+    assessment = detection['assessment']; receipt = _copy(receipt)
+    fields(receipt, 'version kind assessment_sha256 resolutions')
+    require(type(receipt['version']) is int and receipt['version'] == 1
+            and receipt['kind'] == 'consumed-contract-alignment-v1'
+            and receipt['assessment_sha256'] == fingerprint(assessment), 'contract_alignment_binding')
+    require(phase in PHASES, 'contract_alignment_phase')
+    require(type(record_ids) in (list, tuple) and 0 < len(record_ids) <= 128
+            and len(record_ids) == len(set(record_ids)) and type(current) is dict
+            and set(current) == set(record_ids), 'selected_consumers')
+    require(type(receipt['resolutions']) is dict, 'alignment_resolutions')
+    rows = {row['id']: row for row in assessment['rows']}
+    records = {row['id']: row for row in detection['alignment_request']['records']}
+    for key in record_ids:
+        require(key in rows and not rows[key]['immutable'], 'current_consumer_required')
+        row = rows[key]
+        require(row['classification'] != 'unknown', 'contract_alignment_unknown')
+        require(row['phase'] == phase, 'contract_alignment_phase'); sha(current[key])
+        if row['classification'] == 'unaffected':
+            require(current[key] == row['reference']['sha256'], 'contract_record_drift')
+            continue
+        resolution = receipt['resolutions'].get(key)
+        fields(resolution, 'before_sha256 after_sha256 owner values validator evidence_sha256')
+        for pin in ('before_sha256', 'after_sha256', 'evidence_sha256'):
+            sha(resolution[pin])
+        identifier(resolution['validator'])
+        expected = dict(records[key]['current'])
+        expected.update({change['field']: change['value'] for change in row['transformations']})
+        require(resolution['before_sha256'] == row['reference']['sha256']
+                and resolution['owner'] == row['owner'] and fingerprint(resolution['values']) == fingerprint(expected)
+                and current[key] == resolution['after_sha256'], 'contract_alignment_readback')
+    return dict(detection_sha256=assessment['detection_sha256'], assessment_sha256=fingerprint(assessment),
+                receipt_sha256=fingerprint(receipt), selected=list(record_ids), records=dict(current))
