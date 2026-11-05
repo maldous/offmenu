@@ -1138,7 +1138,7 @@ class StandaloneActorProtocolTests(unittest.TestCase):
             identityRef=identity,sourceRef=source)
         selected_ref=ref('selected-unit');runtime_ref=ref('baseline-runtime');work_ref=ref('baseline-current-work');settings_ref=ref('settings')
         self.records.update({selected_ref['path']:selected,identity['path']:dict(version=1,kind='native-adoption-unit-identity-v1',
-            category='retained-intake',fingerprint='d'*64,evidence=ref('identity-evidence'),reader='stokowski_prepare.owner_policy_web_intake'),
+            category='retained-intake',fingerprint='d'*64,evidence=ref('identity-evidence'),reader='stokowski_prepare.owner_policy_qualification_record'),
             source['path']:dict(repository='maldous/offmenu',head='e'*40,tree='f'*40,branch='bugfix/original',
                 checkout='/original/checkout',ref=ref('original-acquisition'),accepted=dict(branch='develop',head='e'*40,tree='f'*40,evidence=ref('original-accepted'))),
             self.operation['current_facts']['path']:dict(original_units=[selected]),
@@ -1220,8 +1220,11 @@ class StandaloneActorProtocolTests(unittest.TestCase):
             self.assertEqual(proof['original_unit'],selected);self.assertEqual(proof['finished_pool'],selected['original_attempt'])
             self.assertEqual(proof['original_origin'],origin);self.assertEqual(proof['actor'],dict(uid=1000))
             self.assertFalse(proof['current_admission']['no_new_claim'] is False)
+            self.assertEqual(proof['apis'], [
+                'stokowski_prepare.owner_policy_qualification_record',
+                'stokowski_prepare._owner_qualification_proof'])
             schema_path=os.environ.get('OFFMENU_CANONICAL_V1_SCHEMA_SOURCE')
-            if schema_path and '5bf' in schema_path:
+            if schema_path:
                 from jsonschema import Draft202012Validator
                 schema=json.loads(Path(schema_path).read_bytes())
                 Draft202012Validator({'$defs':schema['$defs'],'$ref':'#/$defs/originalIntakeProof'}).validate(proof)
@@ -1913,7 +1916,7 @@ class DirectV1WholeBodyTests(unittest.TestCase):
             allowed_header_changes=[dict(pointer=path,before_fingerprint=adoption.fingerprint(adoption._at(before_state,path)),
                 after_fingerprint=adoption.fingerprint(adoption._at(after_state,path))) for path in pointers])
         args=dict(before_state=before_state,target_state=after_state,before_selection=before_selection,
-            target_selection=after_selection,original_units=[original],unit_identities={'UNIT-A':dict(category='retained-intake',fingerprint='c'*64,reader='stokowski_prepare.owner_policy_web_intake')},before_config=before_cfg,target_config=target_cfg)
+            target_selection=after_selection,original_units=[original],unit_identities={'UNIT-A':dict(category='retained-intake',fingerprint='c'*64,reader='stokowski_prepare.owner_policy_qualification_record')},before_config=before_cfg,target_config=target_cfg)
         return header,args
 
     def test_complete_state_and_selection_preserve_history_identity_rights(self):
@@ -2071,7 +2074,7 @@ class FrozenV1GraphTests(unittest.TestCase):
         original_source=self.put('original-source-seven',dict(repository='maldous/offmenu',head='a'*40,tree='1'*40,
             branch='original',checkout=str(self.root/'original'),accepted=None,ref=None))
         originals=args['original_units'];originals[0].update(version=1,kind='native-adoption-original-unit-v1',project_id=self.project,role='native-coding-v1',
-            sourceRef=original_source,identityRef=self.put('identity',dict(version=1,kind='native-adoption-unit-identity-v1',category='retained-intake',fingerprint='c'*64,evidence=self.authority,reader='stokowski_prepare.owner_policy_web_intake')),original_qualification=self.authority,original_attempt=self.authority)
+            sourceRef=original_source,identityRef=self.put('identity',dict(version=1,kind='native-adoption-unit-identity-v1',category='retained-intake',fingerprint='c'*64,evidence=self.authority,reader='stokowski_prepare.owner_policy_qualification_record')),original_qualification=self.authority,original_attempt=self.authority)
         header['rows'][0]['invariant_source']=original_source['sha256']
         pointers=[c['pointer'] for c in header['allowed_header_changes']]
         header.update(owner='root-owner',project_scope=self.scope,baseline=self.before,target=self.after,
@@ -2924,3 +2927,47 @@ class BoundMutableDataFDTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RetainedReaderSchemaTests(unittest.TestCase):
+    def schema(self):
+        path = Path(os.environ.get('OFFMENU_CANONICAL_V1_SCHEMA_SOURCE',
+            str(Path(adoption.__file__).resolve().parents[2]/'contracts/native-adoption-v1.schema.json')))
+        return json.loads(path.read_bytes())
+
+    def test_retained_identity_rejects_obsolete_reader_and_category_mismatch(self):
+        from jsonschema import Draft202012Validator, ValidationError
+        validator = Draft202012Validator({'$defs': self.schema()['$defs'],
+            '$ref': '#/$defs/unitIdentity'})
+        identity = dict(version=1, kind='native-adoption-unit-identity-v1',
+            category='retained-intake', fingerprint='a'*64,
+            evidence=dict(path='/sealed/original-record', sha256='b'*64),
+            reader='stokowski_prepare.owner_policy_qualification_record')
+        validator.validate(identity)
+        for reader in ('stokowski_prepare.owner_policy_web_intake', 'CurrentWork.gate_binding'):
+            with self.subTest(reader=reader), self.assertRaises(ValidationError):
+                validator.validate(dict(identity, reader=reader))
+        validator.validate(dict(identity, category='native-unit', reader='CurrentWork.gate_binding'))
+        with self.assertRaises(ValidationError):
+            validator.validate(dict(identity, category='native-unit'))
+
+    def test_baseline_and_installed_apis_remain_disjoint(self):
+        from jsonschema import Draft202012Validator, ValidationError
+        proof = self.schema()['$defs']['originalIntakeProof']
+        validator = Draft202012Validator(dict(type='object',
+            properties={key: proof['properties'][key] for key in ('stage', 'apis')},
+            required=['stage', 'apis'], allOf=proof['allOf']))
+        baseline = dict(stage='baseline', apis=[
+            'stokowski_prepare.owner_policy_qualification_record',
+            'stokowski_prepare._owner_qualification_proof'])
+        installed = dict(stage='installed', apis=['stokowski_web_intake.derive_contract'])
+        validator.validate(baseline)
+        validator.validate(installed)
+        for value in (dict(baseline, apis=[
+                'stokowski_prepare.owner_policy_qualification_record',
+                'stokowski_prepare.owner_policy_web_intake(require_admission=False)']),
+                dict(baseline, apis=installed['apis']),
+                dict(installed, apis=baseline['apis']),
+                dict(baseline, apis=list(reversed(baseline['apis'])))):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                validator.validate(value)
