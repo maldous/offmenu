@@ -31,9 +31,43 @@ class AssetsTests(unittest.TestCase):
         def ref(name,raw):
             try:value=json.loads(raw)
             except (ValueError,UnicodeError):value=None
+            if isinstance(value,dict) and value.get('kind')=='native-adoption-current-facts-v1':
+                # The shared sealer fixture has one synthetic boundary. Supply
+                # real stage declarations here rather than bypassing purpose.
+                value['semantic_consumers']=copy.deepcopy(value['semantic_consumers'])
+                selected=self.read(value['selection'])['authorised_payload']
+                selected=self.read(selected)
+                base={}
+                for unit in value['original_units']:
+                    pending=selected[unit['identifier']]['context']['pending_unit_review']
+                    base[unit['identifier']]=dict(purpose='current-context-validation',authority=value['authority'],
+                        original_identity=unit['identityRef'],original_source=unit['sourceRef'],observer_source=value['source'],
+                        context_source=dict(head=pending['source_head'],source_sha256=a.fingerprint(pending['source_sha256'])),
+                        readers={key:dict(outcome='not-executed',reason=None)for key in ('selection','context','unit')})
+                # The target epoch is not available until proposal construction.
+                self.purpose_facts=value;self.purpose_base=base
+                raw=fixtures.m.wire(value)
             if isinstance(value,dict) and value.get('kind')=='native-adoption-source-package-v1':
                 raw=fixtures.m.wire(value)
             if isinstance(value,dict) and value.get('kind')=='native-adoption-target-proposal-v1':
+                current=copy.deepcopy(self.purpose_facts);base=copy.deepcopy(self.purpose_base)
+                target=copy.deepcopy(base);selections=self.read(value['target_selection'])
+                for name,observation in target.items():
+                    pending=selections[name]['context']['pending_unit_review']
+                    observation.update(observer_source=value['target'],context_source=dict(
+                        head=pending['source_head'],source_sha256=a.fingerprint(pending['source_sha256'])))
+                consumers=current['semantic_consumers']
+                consumers[5]['current']['recovery']['selected_readback']=base
+                consumers[5]['required']['recovery']['selected_readback']=dict(prepared=copy.deepcopy(target),installed=copy.deepcopy(target))
+                for index in (3,4):
+                    name=next(iter(base))
+                    consumers[index]['current']['recovery']['selected_readback']=copy.deepcopy(base[name])
+                    consumers[index]['required']['recovery']['selected_readback']=dict(
+                        prepared=copy.deepcopy(target[name]),installed=copy.deepcopy(target[name]))
+                # Update the existing synthetic fact file before its ref is used.
+                value['current_facts']=original_ref('purpose-current-facts',fixtures.m.wire(current))
+                self.purpose_current_ref=value['current_facts']
+                self.purpose_facts=current
                 pkg=self.read(self.package_ref)
                 cfg=self.read(value['configuration']);policy=self.read(value['policy'])
                 native=dict(version=1,kind='native-source-publication-policy-v1',owner='fixture',
@@ -45,6 +79,13 @@ class AssetsTests(unittest.TestCase):
                     publisherUid=984,publisherGid=976,logicalOwner='fixture',sourceHead=value['target']['head'],
                     codePins=pkg['files'],pythonSha256='b'*64,native_policy=native)
                 value['publisher_patch']=original_ref(name+'-platform',fixtures.m.wire(platform));raw=fixtures.m.wire(value)
+            if isinstance(value,dict) and value.get('kind')=='native-adoption-operation-v1':
+                value['current_facts']=self.purpose_current_ref;raw=fixtures.m.wire(value)
+            if isinstance(value,dict) and value.get('kind')=='native-adoption-copy-readset-v1':
+                for row in value['rows']:
+                    if row['destination_relative']=='metadata/current_facts.json':
+                        row['source']=dict(self.purpose_current_ref,bytes=len(fixtures.m.read_ref(self.purpose_current_ref)),uid=0)
+                raw=fixtures.m.wire(value)
             result=original_ref(name,raw)
             if isinstance(value,dict) and value.get('kind')=='native-adoption-source-package-v1':self.package_ref=result
             return result
@@ -57,7 +98,11 @@ class AssetsTests(unittest.TestCase):
             scope_file='tests/delivery/assets-fixture.py',web_intake=False)
         self.package=self.read(self.op['source_package'])
         self.proposal=self.read(self.op['target_proposal'])
-        self.phase=self.read(self.seal_phase_ref);self.phase['phase']='prepare'
+        self.facts=self.read(self.proposal['current_facts'])
+        self.op=self.read(self.operation_ref)
+        self.phase=self.read(self.seal_phase_ref);self.phase['operation']=self.operation_ref
+        self.seal_phase_ref=original_ref('purpose-seal-phase',fixtures.m.wire(self.phase))
+        self.phase['phase']='prepare'
         self.prepare_phase_ref=original_ref('prepare-phase',fixtures.m.wire(self.phase))
         self.observed={str(p):p.read_bytes() for p in self.fixture.base.rglob('*') if p.is_file() and '.git' not in p.parts}
         observed_cfg=self.read(self.facts['configuration'])['observed']
@@ -68,6 +113,105 @@ class AssetsTests(unittest.TestCase):
     def propose(self,**changes):
         return a.propose(changes.get('current_facts',self.facts),changes.get('target_proposal',self.proposal),
                          changes.get('source_package',self.package),observed=changes.get('observed',self.observed))
+
+    def purpose_case(self,purpose,change=None):
+        """Fresh byte pins and reviewed whole-state header for the selected purpose."""
+        current=copy.deepcopy(self.facts);proposal=copy.deepcopy(self.proposal);observed=dict(self.observed)
+        def mint(name,value):
+            raw=a.wire(value);path=str(self.fixture.base/('purpose-case-'+name))
+            observed[path]=raw;return dict(path=path,sha256=a.sha(raw))
+        header=self.read(proposal['selected_header'])
+        before=self.read(header['current_selection'])
+        selected=copy.deepcopy(before) if purpose=='metadata-recovery' else self.read(proposal['target_selection'])
+        if change:change(selected['UNIT-1'])
+        proposal['target_selection']=mint('selection',selected)
+        state=self.read(proposal['target_state'])
+        state['tasks']['UNIT-1']['native_harness']['selection_sha256']=a.fingerprint(selected['UNIT-1'])
+        proposal['target_state']=mint('state',state)
+        header.update(target_selection=proposal['target_selection'],target_state=proposal['target_state'],
+            whole_after_fingerprint=a.fingerprint(state))
+        header['rows'][0]['after_fingerprint']=a.fingerprint(selected['UNIT-1'])
+        for row in header['allowed_header_changes']:
+            row['after_fingerprint']=a.fingerprint(a.pointer(state,row['pointer']))
+        proposal['selected_header']=mint('header',header)
+        consumers=current['semantic_consumers']
+        for stage in ('prepared','installed'):
+            observation=consumers[5]['required']['recovery']['selected_readback'][stage]['UNIT-1']
+            pending=selected['UNIT-1']['context']['pending_unit_review']
+            observation.update(purpose=purpose,context_source=dict(head=pending['source_head'],
+                source_sha256=a.fingerprint(pending['source_sha256'])))
+            for index in (3,4):
+                consumers[index]['required']['recovery']['selected_readback'][stage]=copy.deepcopy(observation)
+        return current,proposal,observed
+
+    def check_case(self,case):
+        current,proposal,observed=case
+        return a.Reader(observed,self.package).typed_inputs(self.op,current,proposal)
+
+    def test_metadata_recovery_preserves_original_h1_selection_with_h2_observer(self):
+        case=self.purpose_case('metadata-recovery');current,proposal,observed=case
+        selected=a.obj(observed[proposal['target_selection']['path']])
+        header=a.obj(observed[proposal['selected_header']['path']])
+        before=self.read(header['current_selection'])
+        self.assertEqual(selected,before)
+        observation=current['semantic_consumers'][5]['required']['recovery']['selected_readback']['installed']['UNIT-1']
+        self.assertNotEqual(observation['context_source']['head'],observation['observer_source']['head'])
+        self.check_case(case)
+        self.assertEqual(selected,before)
+
+    def test_context_validation_retains_existing_target_header_update(self):
+        self.check_case(self.purpose_case('current-context-validation'))
+        with self.assertRaisesRegex(a.Refused,'selection_nonheader_changed'):
+            case=self.purpose_case('metadata-recovery')
+            for stage in ('prepared','installed'):
+                for index in (3,4,5):
+                    value=case[0]['semantic_consumers'][index]['required']['recovery']['selected_readback'][stage]
+                    (value['UNIT-1'] if index==5 else value)['purpose']='current-context-validation'
+            self.check_case(case)
+
+    def test_metadata_recovery_rejects_freshly_pinned_context_or_body_drift(self):
+        changes=(lambda v:v['context']['unknown'].append('drift'),
+                 lambda v:v['context']['pending_unit_review'].update(source_head='f'*40),
+                 lambda v:v['binding'].update(owner='foreign'),
+                 lambda v:v['packet'].update(sha256='f'*64))
+        for change in changes:
+            with self.subTest(change=change),self.assertRaisesRegex(a.Refused,'selection_nonheader_changed'):
+                self.check_case(self.purpose_case('metadata-recovery',change))
+
+    def test_missing_conflicting_stage_purpose_and_declaration_joins_refuse(self):
+        def table(case):return case[0]['semantic_consumers'][5]['required']['recovery']['selected_readback']
+        mutations=(lambda c:table(c)['prepared']['UNIT-1'].pop('purpose'),
+            lambda c:table(c)['installed']['UNIT-1'].update(purpose='current-context-validation'),
+            lambda c:table(c)['installed']['UNIT-1'].update(original_source=c[0]['original_units'][0]['identityRef']),
+            lambda c:table(c)['prepared']['UNIT-1'].update(observer_source=self.op['baseline']),
+            lambda c:c[0]['semantic_consumers'][3]['required']['recovery']['selected_readback']['prepared'].update(purpose='current-context-validation'),
+            lambda c:table(c).pop('prepared'))
+        for mutate in mutations:
+            case=self.purpose_case('metadata-recovery');mutate(case)
+            with self.subTest(mutate=mutate),self.assertRaises(a.Refused):self.check_case(case)
+
+    def test_two_distinct_boundary_slots_join_exact_paired_selection_tables(self):
+        current,proposal,observed=self.purpose_case('metadata-recovery')
+        selections=a.obj(observed[proposal['target_selection']['path']])
+        unit=copy.deepcopy(current['original_units'][0]);unit['identifier']='UNIT-2'
+        identity=self.read(unit['identityRef']);identity['fingerprint']='b'*64
+        raw=a.wire(identity);path=str(self.fixture.base/'second-original-identity')
+        observed[path]=raw;unit['identityRef']=dict(path=path,sha256=a.sha(raw))
+        current['original_units'].append(unit);selections['UNIT-2']=copy.deepcopy(selections['UNIT-1'])
+        consumers=current['semantic_consumers'];header=consumers[5]
+        for values in (header['current']['recovery']['selected_readback'],
+                       *header['required']['recovery']['selected_readback'].values()):
+            values['UNIT-2']=copy.deepcopy(values['UNIT-1']);values['UNIT-2']['original_identity']=unit['identityRef']
+        consumers[4]['current']['recovery']['selected_readback']=copy.deepcopy(header['current']['recovery']['selected_readback']['UNIT-2'])
+        consumers[4]['required']['recovery']['selected_readback']={stage:copy.deepcopy(values['UNIT-2'])
+            for stage,values in header['required']['recovery']['selected_readback'].items()}
+        reader=a.Reader(observed,self.package)
+        self.assertEqual(reader.selection_purposes(current,self.op,list(selections),selections,selections),
+                         {'UNIT-1':'metadata-recovery','UNIT-2':'metadata-recovery'})
+        consumers[4]['required']['recovery']['selected_readback']['installed']=copy.deepcopy(
+            header['required']['recovery']['selected_readback']['installed']['UNIT-1'])
+        with self.assertRaisesRegex(a.Refused,'boundary_expectation_agreement'):
+            reader.selection_purposes(current,self.op,list(selections),selections,selections)
     def root_info(self,info):
         attrs={k:getattr(info,k) for k in dir(info) if k.startswith('st_')};attrs.update(st_uid=0,st_gid=0)
         return types.SimpleNamespace(**attrs)

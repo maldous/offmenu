@@ -172,6 +172,56 @@ class Reader:
         if key not in self.cache:self.cache[key]=obj(raw)
         return self.cache[key]
 
+    def selection_purposes(self,current,op,ids,before,after):
+        """Read Root's existing paired declarations, without executing readers."""
+        consumers=current['semantic_consumers']
+        need(type(consumers) is list and len(consumers)==7
+             and [v['id'] for v in consumers]==[v[0] for v in SEMANTIC_ROLES], 'selection_declaration_slots')
+        baseline=consumers[5]['current']['recovery'].get('selected_readback')
+        table=consumers[5]['required']['recovery'].get('selected_readback')
+        need(type(baseline) is dict and set(baseline)==set(ids) and type(table) is dict
+             and set(table)=={'prepared','installed'}
+             and all(type(v) is dict and set(v)==set(ids) for v in table.values()), 'selection_expectation_scope')
+        originals={u['identifier']:u for u in current['original_units']}
+        purposes={}
+        for ident in ids:
+            observations=[baseline[ident],table['prepared'][ident],table['installed'][ident]]
+            for stage,value in zip(('baseline','prepared','installed'),observations):
+                need(type(value) is dict and set(value)=={'purpose','authority','original_identity',
+                     'original_source','observer_source','context_source','readers'}
+                     and value['purpose'] in ('metadata-recovery','current-context-validation'), 'selection_observation_shape')
+                unit=originals[ident]
+                need(value['authority']==current['authority'] and value['original_identity']==unit['identityRef']
+                     and value['original_source']==unit['sourceRef'], 'selection_original_observation_refs')
+                for key in ('authority','original_identity','original_source'):
+                    self.raw(metadata_reference(value[key]),sealed=True)
+                need(epoch(value['observer_source'])==op['baseline' if stage=='baseline' else 'target'],
+                     'selection_observer_source')
+                selected=(before if stage=='baseline' else after)[ident]
+                pending=selected['context'].get('pending_unit_review')
+                context_source=dict(head=None,source_sha256=None)
+                if pending is not None:
+                    need(type(pending) is dict and type(pending.get('source_head')) is str
+                         and re.fullmatch('[0-9a-f]{40}',pending['source_head']), 'selection_context_source')
+                    context_source=dict(head=pending['source_head'],source_sha256=fingerprint(pin_map(pending['source_sha256'])))
+                need(value['context_source']==context_source,'selection_context_source')
+                readers=value['readers']
+                need(type(readers) is dict and set(readers)=={'selection','context','unit'},'selection_reader_scope')
+                for result in readers.values():
+                    need(type(result) is dict and set(result)=={'outcome','reason'}
+                         and result['outcome'] in ('returned','held','not-executed')
+                         and ((result['outcome']=='held' and type(result['reason']) is str and result['reason'])
+                              or (result['outcome']!='held' and result['reason'] is None)), 'selection_reader_outcome')
+            need(observations[1]['purpose']==observations[2]['purpose'],'selection_stage_purpose_agreement')
+            purposes[ident]=observations[1]['purpose']
+        for consumer in consumers[3:5]:
+            original=consumer['current']['recovery'].get('selected_readback')
+            future=consumer['required']['recovery'].get('selected_readback')
+            matches=[ident for ident,value in baseline.items() if value==original]
+            need(len(matches)==1 and type(future) is dict and set(future)=={'prepared','installed'}
+                 and all(future[stage]==table[stage][matches[0]] for stage in table),'boundary_expectation_agreement')
+        return purposes
+
     def bound_record(self,ref, kind, op):
         value=record(self.get(ref),kind)
         need(value['owner']==op['owner'] and value['project_scope']==op['project_scope'],'record_owner_project_scope')
@@ -308,6 +358,7 @@ class Reader:
              and {r['identifier'] for r in rows}==set(ids) and set(ids)==set(selections),'selected_identifiers')
         originals={u['identifier']:u for u in current['original_units']}
         need(len(originals)==len(current['original_units']) and set(ids)<=set(originals),'original_unit_identifiers')
+        purposes=self.selection_purposes(current,op,ids,selections,afterselections)
         for row in rows:
             ident=row['identifier'];before=selections[ident];after=afterselections[ident];unit=originals[ident]
             need(type(unit) is dict and set(unit)=={'version','kind','identifier','project_id','role','generation',
@@ -336,9 +387,10 @@ class Reader:
                 expected=copy_json(selected)
                 ctx=expected['context'].get('pending_unit_review')
                 if ctx is not None:
-                    if label=='authorised':
+                    if label=='authorised' and purposes[ident]=='current-context-validation':
                         need(ctx['source_head']==cfg['source_head'] and ctx['source_sha256']==cfg['source_sha256'],'before_selection_source')
-                    ctx.update(source_head=nc['source_head'],source_sha256=nc['source_sha256'])
+                    if purposes[ident]=='current-context-validation':
+                        ctx.update(source_head=nc['source_head'],source_sha256=nc['source_sha256'])
                 need(after==expected,'selection_nonheader_changed')
         epochs={selections[i]['binding'].get('operation_id') for i in ids}
         whole_header(state,afterstate,header,observed_refs['configuration'],proposal['configuration'],ids,epochs)
