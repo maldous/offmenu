@@ -586,12 +586,16 @@ is accepted by these schema/docs changes.
 ## Existing native integration binding V1
 
 The same Root-selected producer/reader contract is `version:1`,
-`kind:native-integration-binding-v1` with `repository`, immutable-intent
-`pr_number:null`, `issue_id`, `project_id`, `owner`, `unit_sha256`,
+`kind:native-integration-binding-v1` with `repository`, `pr_number`,
+`issue_id`, `project_id`, `owner`, `unit_sha256`,
 `packet_sha256`, `head`, `base`, `tree`, `head_branch`, `policy_sha256`,
 `capacity_policy_sha256`, `validation_operation_key`, `outputs` and
 `publication:{plan_sha256,qualification_sha256}`. Build it directly from actual
-fresh admitted-unit facts: no PR-first path, `source_projection` variant, old
+fresh admitted-unit facts. `pr_number` is null for fresh intent, or positive only
+when the actual PR was independently qualified at admission with the same full
+plan/qualification/source/owner/permission and journal bindings. This is not the
+old PR-first body. The null intent is never mutated after creation; a subsequently
+verified created PR is recorded only in its journal. There is no `source_projection` variant, old
 binding retag or control-source substitution for the product unit's source.
 
 The actual integration-family publisher configuration remains version1 and
@@ -613,3 +617,9 @@ Canonical fingerprints retain existing sorted compact JSON, ASCII escaping and
 nonfinite rejection; raw file SHA remains a separate byte-hash domain. Root
 brokers actual producer127/reader129 field agreement and required runtime source
 updates. The metadata schema does not accept their code or complete the package.
+
+The frozen schema extension at `0dedaae70bb495046306e2f4b8ba84dad2e9985b` reflects
+the earlier null-only selection and remains unaccepted pending semantic review.
+Root's later positive-at-admission requirement above needs one explicit typed
+correction after the frozen-source review; do not silently broaden the schema,
+create a second active meaning or treat a positive number as PR qualification.
