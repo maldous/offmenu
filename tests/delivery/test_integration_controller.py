@@ -578,16 +578,17 @@ class NativeReleaseTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         policy = load_release_policy(Path('config/delivery-release-policy.json'))
-        self.candidate = dict(version=1, kind='release-candidate-v1', source=dict(
-            repository='maldous/offmenu',branch='develop',base='b'*40,head='a'*40,
-            tree='c'*40,target='main',policy_sha256=fingerprint(policy)),
-            required_profiles=['release-behavior'],artifacts=[dict(path='dist/result.json',sha256='1'*64)])
         import release_qualification as release
         catalog = release.read_json(release.ROOT/'config/release-validation-profile.json')
         artifact = self.root/'dist/result.json'
         artifact.parent.mkdir();artifact.write_text('release artifact\n')
-        self.candidate['artifacts'][0]['sha256'] = release.file_sha(artifact)
-        self.candidate['required_profiles'] = ['release']
+        # Fresh standalone declarations from the release contract, not retained
+        # publisher payloads. The pure planner grants no release permission.
+        self.candidate = release.cut(dict(
+            repository='maldous/offmenu',branch='develop',base='b'*40,head='a'*40,
+            tree='c'*40,target='main',policy_sha256=fingerprint(policy)),
+            [dict(path='dist/result.json',sha256=release.file_sha(artifact))],
+            policy,catalog)
         plan = release.plan(self.candidate,policy,catalog,'4'*64,'5'*64)
         results = []
         for index, check in enumerate(plan['checks']):
@@ -613,7 +614,7 @@ class NativeReleaseTests(unittest.TestCase):
             results.append(dict(check=check['key'],plan_sha256=fingerprint(plan),coverage='complete',handoff=handoff))
         qualification = dict(summary=release.aggregate(plan,results,policy,catalog,self.root),
                              plan=plan,results=results,catalog=catalog,evidence_root=str(self.root))
-        self.binding = dict(version=3,kind='release-promotion-v1',repository='maldous/offmenu',
+        self.binding = dict(version=1,kind='release-promotion-v1',repository='maldous/offmenu',
             owner='release-owner',issue_id='8daac134-01ab-4a02-a4d2-c0c417d0bd32',
             project_id='ce60c1ab-a732-4a71-8471-14c9dc393886',candidate=self.candidate,policy=policy,qualification=qualification,
             pr_number=248,main_base='9'*40,tag='release/2026.11.01')
@@ -621,6 +622,16 @@ class NativeReleaseTests(unittest.TestCase):
             issue_id=self.binding['issue_id'],project_id=self.binding['project_id'],
             candidate_sha256=fingerprint(self.candidate),qualification_sha256=fingerprint(qualification),
             pr_number=248,main_base='9'*40,tag='release/2026.11.01')
+        self.assertEqual(set(self.binding), {'version','kind','repository','owner',
+            'issue_id','project_id','candidate','policy','qualification','authority',
+            'pr_number','main_base','tag'})
+        self.assertEqual(set(self.binding['authority']), {'version','kind','owner',
+            'issue_id','project_id','candidate_sha256','qualification_sha256',
+            'pr_number','main_base','tag'})
+        self.assertEqual(qualification['summary']['status'],'qualified')
+        self.assertIn('release',self.candidate['required_profiles'])
+        self.assertEqual(set(qualification['summary']['accepted']),
+                         {check['key'] for check in plan['checks']})
         self.controller = ReleaseController(self.root/'release',self.binding,self.root)
         self.snapshot = dict(observed_at=time.time(),publisher_owner='release-owner',
             qualification_sha256=fingerprint(qualification),publication_triggers_actions=False,
@@ -654,6 +665,12 @@ class NativeReleaseTests(unittest.TestCase):
 
     def test_frozen_identity_review_normal_protection_and_tag_conflicts(self):
         from offmenu.delivery.integration import ReleaseController
+        # A newly declared unsupported historical shape is a negative input;
+        # no retained record is upgraded or admitted to the current controller.
+        unsupported = dict(self.binding,version=3)
+        with self.assertRaisesRegex(DeliveryError,'Invalid release promotion binding'):
+            ReleaseController(self.root/'historical-refused',unsupported,self.root)
+        self.assertFalse((self.root/'historical-refused').exists())
         changed = copy.deepcopy(self.binding)
         changed['candidate']['source']['head'] = '3'*40
         with self.assertRaisesRegex(DeliveryError,'authority'):
@@ -685,19 +702,45 @@ class NativeReleaseTests(unittest.TestCase):
             ReleaseController(self.root/'changed-output',self.binding,self.root)
 
     def test_fixed_release_rpc_rejects_changed_admission_and_linear_effects(self):
-        from offmenu.delivery.integration import _publisher_request
-        config = dict(version=2,binding=self.binding,logicalOwner=self.binding['owner'],snapshot=self.snapshot)
-        action = _publisher_request(self.controller,config,dict(op='step',observation=self.snapshot))['action']
+        from offmenu.delivery.integration import (
+            release_controller_request, _publisher_request, _publisher_transaction_request, publisher_observe,
+        )
+        # This invalid unit wrapper must never confer release admission. No
+        # positive installed publisher/release configuration is constructed.
+        unadmitted = dict(version=1,kind='native-publisher-unit-config-v1',
+            binding=self.binding,logicalOwner=self.binding['owner'],snapshot=self.snapshot)
+        def journal_bytes():
+            return {str(p.relative_to(self.root)):p.read_bytes()
+                    for p in self.root.rglob('*') if p.is_file()}
+        before = journal_bytes()
+        with self.assertRaisesRegex(DeliveryError,'Release publisher unit admission unavailable'):
+            _publisher_request(self.controller,unadmitted,dict(op='step',observation=self.snapshot))
+        self.assertEqual(journal_bytes(),before)
+        rpc_root = self.root/'unit-rpc-refused'
+        with patch('offmenu.delivery.integration.publisher_directory') as probe:
+            with self.assertRaisesRegex(DeliveryError,'Canonical publisher configuration required'):
+                _publisher_transaction_request(unadmitted,dict(op='step',observation=self.snapshot),rpc_root)
+            with self.assertRaisesRegex(DeliveryError,'Canonical publisher configuration required'):
+                publisher_observe(unadmitted,rpc_root)
+            probe.assert_not_called()
+        self.assertFalse(rpc_root.exists())
+        self.assertEqual(journal_bytes(),before)
+
+        # Root-selected trusted IN-PROCESS standalone seam only: no config,
+        # credentials, transport callback or privileged runtime selector.
+        action = release_controller_request(
+            self.controller,self.snapshot,dict(op='step',observation=self.snapshot))['action']
         self.assertEqual(action['kind'],'promote-release')
         changed = copy.deepcopy(self.snapshot);changed['review']['evidence_id'] = 'other'
         with self.assertRaisesRegex(DeliveryError,'qualified observation'):
-            _publisher_request(self.controller,config,dict(op='step',observation=changed))
+            release_controller_request(self.controller,self.snapshot,dict(op='step',observation=changed))
         with self.assertRaisesRegex(DeliveryError,'Unsupported release'):
-            _publisher_request(self.controller,config,dict(op='outcome',kind='linear',outcome='succeeded'))
-        result = _publisher_request(self.controller,config,dict(op='consume',intent=action))
+            release_controller_request(self.controller,self.snapshot,
+                                       dict(op='outcome',kind='linear',outcome='succeeded'))
+        result = release_controller_request(self.controller,self.snapshot,dict(op='consume',intent=action))
         self.assertTrue(result['authorized'])
         with self.assertRaises(DeliveryError):
-            _publisher_request(self.controller,config,dict(op='consume',intent=action))
+            release_controller_request(self.controller,self.snapshot,dict(op='consume',intent=action))
 
     def test_unconsumed_tag_intent_survives_repeated_observation_and_consumes_once(self):
         action = self.controller.run(self.snapshot)['action']
