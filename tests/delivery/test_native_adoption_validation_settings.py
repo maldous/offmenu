@@ -709,14 +709,29 @@ class SelectedRecoveryObservationTests(unittest.TestCase):
     def fixture(self,installation_drift=False):
         import importlib.util,shutil
         from test_native_harness_runtime import SealedCurrentFactoryTests,RuntimeBoundaryTests,REAL_CHECK_OUTPUT
+        from test_stokowski_current_dispatch import CurrentDispatchTests
         original_setup=RuntimeBoundaryTests.setUp
+        original_qualify=CurrentDispatchTests.qualify
+        def real_native_source(fixture,number,inputs=None):
+            checkout=fixture.temp/('checkout-'+str(number));checkout.mkdir()
+            def task_git(*args):return REAL_CHECK_OUTPUT(['git','-C',str(checkout),*args],text=True).strip()
+            task_git('init','-q','-b','feature/test-current')
+            (checkout/'original.py').write_text('# synthetic original native '+str(number)+'\n')
+            task_git('add','.');task_git('-c','user.name=Test','-c','user.email=test@example.invalid',
+                'commit','-qm','Original native source before controller upgrade')
+            fixture.task_head=task_git('rev-parse','HEAD')
+            fixture.git.side_effect=lambda args,**kw:(REAL_CHECK_OUTPUT(args,**kw)
+                if args[:2]==['git','-C'] and (Path(args[2])/'.git').is_dir() else fixture.git_read(args,**kw))
+            return original_qualify(fixture,number,inputs)
         def setup(boundary):
-            original_setup(boundary)
-            boundary.originals=[boundary.fixture.bound_gate(n)[:2] for n in (102,138)]
+            with patch.object(CurrentDispatchTests,'qualify',real_native_source):
+                original_setup(boundary)
+                boundary.originals=[boundary.fixture.bound_gate(n)[:2] for n in (102,138)]
         RuntimeReadbackCarrierTests.setUpClass();self.schema=RuntimeReadbackCarrierTests.schema
         with patch.object(RuntimeBoundaryTests,'setUp',setup):
             sealed=SealedCurrentFactoryTests(methodName='runTest');self.addCleanup(sealed.doCleanups);sealed.setUp()
         source=sealed.f.fixture.source;runtime=sealed.current.runtime;writer=sealed.f.fixture.write
+        sealed.real_task_git_roots.update(str(p) for p in sealed.f.fixture.temp.glob('checkout-*') if (p/'.git').is_dir())
         self.root=runtime;self.sealed=sealed
         def save(name,value):
             path=runtime/name;raw=settings.wire(value);path.write_bytes(raw)
@@ -784,8 +799,9 @@ class SelectedRecoveryObservationTests(unittest.TestCase):
             evidence=save(name+'-identity-body.json',bodies[name])
             identity=save(name+'-identity.json',dict(version=1,kind='native-adoption-unit-identity-v1',category='native-unit',
                 fingerprint=settings.fp(bodies[name]),evidence=evidence,reader='CurrentWork.gate_binding'))
-            src=save(name+'-source.json',dict(repository='example/offmenu',checkout=str(source),
-                head=baseline['head'],tree=baseline['tree'],branch='feature/test-current',accepted=None,ref=None))
+            original_admission=Path(sealed.current.entries[name]['runtime'])/'current-admission.json'
+            source_snapshot=runtime/(name+'-source.json');source_snapshot.write_bytes(original_admission.read_bytes())
+            src=dict(path=str(source_snapshot),sha256=settings.sha(source_snapshot.read_bytes()))
             units.append(dict(version=1,kind='native-adoption-original-unit-v1',identifier=name,
                 project_id=value['binding']['project_id'],role='native',generation=None,
                 identityRef=identity,sourceRef=src,original_qualification=identity,original_attempt=evidence))
@@ -1114,6 +1130,7 @@ class QuiescentCutStateTests(unittest.TestCase):
         return dict(path=str(path),sha256=settings.sha(raw))
 
     def fixture(self,active=True,second_baseline=False,source_mutation=None,lock_scope_mutation=None,
+                native_source_advanced=True,
                 operator_source=('a688afd580384bbe4ec3ddf5cbd5d503b06d0856',
                     'd14fb5b129298dd0da53a7e49c59035aad2ef7ee62594d87dc2d13ead7f74917')):
         from test_native_harness_runtime import REAL_CHECK_OUTPUT
@@ -1145,7 +1162,7 @@ class QuiescentCutStateTests(unittest.TestCase):
         runtime=self.root/'.delivery/stokowski/current';runtime.mkdir(parents=True)
         capacity=runtime/'capacity-policy.json';capacity.write_bytes(settings.wire({'symphony':{'pool_path':str(runtime/'pool')}}))
         cfg=dict(owner='existing-owner',runtime_root=str(runtime.parent),source_head=baseline['head'],source_sha256=source_pins,
-            policy_sha256=settings.sha(capacity.read_bytes()))
+            policy_sha256=settings.sha(capacity.read_bytes()),catalog=str(self.root/'native-catalog.json'))
         if lock_scope_mutation=='runtime-parent':cfg['runtime_root']=str(runtime.parent/'unrelated')
         before_cfg=self.save('before-config.json',cfg)
         next_cfg=copy.deepcopy(cfg);next_cfg.update(source_head=target['head'],
@@ -1155,31 +1172,64 @@ class QuiescentCutStateTests(unittest.TestCase):
         project='00000000-0000-4000-8000-000000000001'
         for n in (102,138):
             name='UIF-'+str(n);issue='00000000-0000-4000-8000-'+str(n).zfill(12)
-            body=self.save(name+'-body.json',{'issue_id':issue,'original_uuid':'kept-'+name})
+            original_runtime=runtime.parent/('original-'+name);directory=original_runtime/'attempts'/name
+            directory.mkdir(parents=True)
+            def original(filename,value):return self.save(str((original_runtime/filename).relative_to(self.root)),value)
+            request={'prompt':'Synthetic original native unit','timeout_seconds':60}
+            request_ref=original('requests/'+name+'.json',request)
+            task=dict(issue_id=issue,owner=cfg['owner'],allowed_paths=['tests/'+name],resources={'cpu_millis':1})
+            checkout=repo;branch=git('branch','--show-current')
+            if not native_source_advanced:
+                checkout=self.root/('native-checkout-'+name)
+                REAL_CHECK_OUTPUT(['git','clone','-q','--no-hardlinks',str(repo),str(checkout)])
+                REAL_CHECK_OUTPUT(['git','-C',str(checkout),'checkout','-q','-B',branch,baseline['head']])
+            manifest=dict(project_id=project,branch=branch,base_revision=baseline['head'],tasks={name:task})
+            manifest_ref=original('manifest.json',manifest)
+            policy_ref=original('capacity-policy.json',{'synthetic':'original-policy'})
+            install_ref=original('installation.json',{'synthetic':'original-installation'})
+            admission=dict(version=1,owner=cfg['owner'],issue=name,issue_id=issue,source=str(checkout),
+                manifest_sha256=manifest_ref['sha256'],request_sha256=request_ref['sha256'],
+                policy_sha256=policy_ref['sha256'],installation_sha256=install_ref['sha256'],inputs={})
+            admission_ref=original('current-admission.json',admission)
+            refs[name]=dict(issue=name,issue_id=issue,runtime=str(original_runtime),admission_sha256=admission_ref['sha256'])
+            native=dict(branch=manifest['branch'],head=manifest['base_revision'],owner=task['owner'],
+                write_roots=task['allowed_paths'],resources=task['resources'],
+                task_sha256=settings.fp(dict(runtime=str(original_runtime),manifest=manifest,request=request)))
+            lease='original-lease-'+name
+            records={'intent.json':dict(lease=lease,binding=native),
+                'dispatch-intent.json':dict(expected_lease=lease,entry_sha256=settings.fp(refs[name]),
+                    owner=cfg['owner'],request_sha256=request_ref['sha256'],manifest_sha256=manifest_ref['sha256']),
+                'receipt.json':dict(lease=lease,binding_sha256=settings.fp(native),issue=name,status='succeeded',
+                    child_tree_gone=True,accepted_delivery=False,source_head=baseline['head'],final_head=baseline['head'],
+                    final_branch=manifest['branch'],parent_binding=native,origin='native-coding',exit_code=0,
+                    turn_completed=True,source_identity_changed=False)}
+            observations[name]={}
+            for filename,value in records.items():
+                ref=original('attempts/'+name+'/'+filename,value)
+                Path(ref['path']).chmod(0o644)
+                observations[name][filename]=dict(**ref,record=value)
+            body=self.save(name+'-body.json',dict(project_id=project,issue_id=issue,
+                admission_sha256=admission_ref['sha256'],operation_sha256=settings.fp(native),
+                request_sha256=request_ref['sha256'],native_receipt_sha256=observations[name]['receipt.json']['sha256']))
             identity=self.save(name+'-identity.json',dict(version=1,kind='native-adoption-unit-identity-v1',
                 category='native-unit',fingerprint=settings.fp(settings.load(body)),evidence=body,reader='CurrentWork.gate_binding'))
-            original_source=self.save(name+'-source.json',dict(repository='example/offmenu',head=baseline['head'],
-                tree=baseline['tree'],branch='feature/original',checkout=str(repo),accepted=None,ref=None))
-            unit=dict(identifier=name,identityRef=identity,sourceRef=original_source,generation=None)
+            original_source=self.save(name+'-source.json',admission)
+            unit=dict(version=1,kind='native-adoption-original-unit-v1',identifier=name,project_id=project,
+                role='native',identityRef=identity,sourceRef=original_source,generation=None,
+                original_qualification=admission_ref,original_attempt=body)
             units.append(unit)
             selection=dict(binding=dict(issue_id=issue,project_id=project,owner=cfg['owner'],phase='integration',
-                operation_id=settings.fp(name),packet_sha256='a'*64,unit_sha256=identity['sha256']),
+                operation_id=settings.fp(name),packet_sha256='a'*64,unit_sha256=settings.fp(settings.load(body))),
                 packet=self.save(name+'-packet.json',{'original':name}),context={})
             selections[name]=selection
             staged=self.save('staged/runtime/selections/'+name+'.json',selection)
             next_cfg['native_harness_boundaries'][name]=dict(path=str(runtime/(name+'-selection.json')),sha256=staged['sha256'])
-            original_runtime=runtime.parent/('original-'+name);directory=original_runtime/'attempts'/name
-            directory.mkdir(parents=True)
-            refs[name]=dict(issue=name,issue_id=issue,runtime=str(original_runtime),admission_sha256='b'*64)
             tasks[name]={'native_harness':{'selection_sha256':settings.fp(selection)},'original_unknown':'UUID-'+name}
-            observations[name]={}
-            for filename in ('dispatch-intent.json','intent.json','receipt.json'):
-                value={'original':name,'child_tree_gone':True}
-                file=directory/filename;file.write_bytes(settings.wire(value));file.chmod(0o644)
-                observations[name][filename]=dict(path=str(file),sha256=settings.sha(file.read_bytes()),record=value)
+        self.save('native-catalog.json',dict(version=1,entries=list(refs.values())))
         target_cfg=self.save('target-config.json',next_cfg)
         F=dict(owner=cfg['owner'],config_sha256=before_cfg['sha256'],pid=12345,stopped=not active,
-            references=refs,tasks=tasks,native_harness_publisher_invocations={'old':{'version':2,
+            references=refs,bindings={name:settings.fp(entry) for name,entry in refs.items()},
+            tasks=tasks,native_harness_publisher_invocations={'old':{'version':2,
                 'history':['original'],'invocations':[{'status':'unknown','uuid':'preserved-original-UUID'}]}},
             unselected={'lease':'unknown','permissions':[False,None]})
         T0=copy.deepcopy(F);T0['config_sha256']=target_cfg['sha256']
@@ -1197,7 +1247,9 @@ class QuiescentCutStateTests(unittest.TestCase):
                 after_fingerprint=settings.fp(T0['config_sha256']))])
         header_ref=self.save('header.json',header)
         authority=self.save('authority.json',{'purpose':'source-only synthetic test'})
-        current=dict(original_units=units,authority=authority,provenance={'current_observations':[]},
+        current=dict(source=baseline,original_units=units,authority=authority,
+            provenance={'requirements':[authority],'current_observations':
+                [ref for unit in units for ref in (unit['identityRef'],settings.load(unit['identityRef'])['evidence'],unit['sourceRef'])]},
             proof_freshness={'max_age_seconds':3600,'max_future_skew_seconds':1})
         declarations=[dict(id=n,role=r,current={a:{} for a in settings.AXES},required={a:{} for a in settings.AXES})
             for n,r in zip(settings.IDS,settings.SEMANTIC_ROLES)]
@@ -1518,6 +1570,147 @@ class QuiescentCutStateTests(unittest.TestCase):
                 settings._cut_public(ref)
 
     real_public=staticmethod(settings._cut_public)
+
+
+class OriginalSourcePurposeTests(unittest.TestCase):
+    """Real native chains/Git and actual retained-source getter; Root DATA custody seam only."""
+    def native(self,**kw):
+        x=QuiescentCutStateTests('runTest');x.setUp();self.addCleanup(x.doCleanups)
+        graph,*_=x.fixture(**kw)
+        unit=graph['current']['original_units'][0]
+        selected=settings.load(graph['header']['current_selection'])[unit['identifier']]
+        return x,graph,unit,selected
+
+    def intake(self):
+        import stokowski_source as source,stokowski_prepare as prepare
+        from test_stokowski_project_source import ProjectSourceTests
+        x=ProjectSourceTests('runTest');x.setUp();self.addCleanup(x.doCleanups)
+        current,policy=x.context();accepted=x.evidence(x.accepted,x.tree)
+        # Disposable fixture production only. The measured reader below is
+        # the real non-materializing retained Task7 getter, never a stub.
+        source.acquire_project_source(current,'UIF-150',policy,accepted)
+        current.read_only=True
+        current.config['source_sha256']={'tools/delivery/stokowski_source.py':settings.sha(Path(source.__file__).read_bytes())}
+        with patch.object(prepare,'owner_intake_policy',return_value=policy):
+            selected=prepare.owner_policy_task_source(current.config,'UIF-150',
+                'ce60c1ab-a732-4a71-8471-14c9dc393886',materialize=False)
+        def save(name,value):
+            path=x.root/name;path.write_bytes(settings.wire(value));return dict(path=str(path),sha256=settings.sha(path.read_bytes()))
+        self.enterContext(patch.object(settings,'sealed'))
+        RuntimeReadbackCarrierTests.setUpClass()
+        body=save('intake-identity-body.json',{'selection':{'project_id':'ce60c1ab-a732-4a71-8471-14c9dc393886'},'generation':'a'*64})
+        identity=save('intake-identity.json',dict(version=1,kind='native-adoption-unit-identity-v1',
+            category='retained-intake',fingerprint=settings.fp(settings.load(body)),evidence=body,
+            reader='stokowski_prepare.owner_policy_qualification_record'))
+        qual=save('qualification-snapshot.json',{'original':'source-only-spec'})
+        attempt=save('attempt-snapshot.json',{'original':'stopped-result'})
+        unit=dict(identifier='UIF-150',generation='a'*64,identityRef=identity,sourceRef=save('task7.json',selected),
+            original_qualification=dict(path=str(current.root/'old-user-qualification.json'),sha256=qual['sha256']),
+            original_attempt=dict(path=str(current.root/'old-user-attempt.json'),sha256=attempt['sha256']))
+        for key,snapshot in (('original_qualification',qual),('original_attempt',attempt)):
+            old=Path(unit[key]['path']);old.write_bytes(Path(snapshot['path']).read_bytes());old.chmod(0o600)
+        graph=dict(schema=RuntimeReadbackCarrierTests.schema,current={'provenance':{'current_observations':[qual,attempt]}})
+        return x,graph,unit,selected,save
+
+    def test_native_exact_checkout_and_advanced_controller_use_original_admission_not_task7(self):
+        import stokowski_prepare as prepare
+        for advanced in (False,True):
+            x,g,u,s=self.native(native_source_advanced=advanced)
+            with patch.object(prepare,'owner_policy_task_source',side_effect=AssertionError('native has no intake getter')):
+                result=settings.qualify_original_source(g,u,s)
+            self.assertEqual(result['category'],'native-unit')
+            self.assertEqual(result['source'],result['admission'])
+            self.assertEqual(u['sourceRef']['sha256'],result['identity']['admission_sha256'])
+            self.assertEqual(result['git_source']['head'],result['manifest']['base_revision'])
+            self.assertNotEqual(result['git_source']['head'],g['operation']['target']['head'])
+            self.assertEqual(set(result['source']),{'version','owner','issue','issue_id','source',
+                'manifest_sha256','request_sha256','policy_sha256','installation_sha256','inputs'})
+            self.assertNotIn(x.attempt_path,x.opened)
+
+    def test_native_source_ref_body_reader_category_branch_and_future_head_refuse(self):
+        x,g,u,s=self.native();original=copy.deepcopy(u);refs=list(g['current']['provenance']['current_observations'])
+        for case in ('source-body','source-sha','reader','category','project','manifest','input','receipt'):
+            unit=copy.deepcopy(original);g['current']['provenance']['current_observations']=list(refs)
+            identity=settings.load(unit['identityRef'])
+            if case in ('reader','category'):
+                identity['reader']='arbitrary-reader' if case=='reader' else identity['reader']
+                if case=='category':identity['category']='retained-intake'
+                unit['identityRef']=x.save('wrong-identity.json',identity)
+            elif case in ('source-body','source-sha'):
+                value=settings.load(unit['sourceRef']);value['source']=str(x.root/'foreign-source')
+                unit['sourceRef']=x.save('wrong-native-source.json',value)
+                if case=='source-sha':unit['sourceRef']['sha256']='f'*64
+            elif case=='project':unit['project_id']='00000000-0000-4000-8000-000000000999'
+            elif case in ('manifest','input'):
+                value=settings.load(unit['sourceRef']);value['manifest_sha256']='f'*64
+                if case=='input':value['inputs']={'/not/an/admitted/input':'f'*64}
+                unit['sourceRef']=x.save('wrong-native-source.json',value)
+            else:
+                value=settings.load(identity['evidence']);value['native_receipt_sha256']='f'*64
+                identity['evidence']=x.save('wrong-body.json',value);identity['fingerprint']=settings.fp(value)
+                unit['identityRef']=x.save('wrong-identity.json',identity)
+            g['current']['provenance']['current_observations'] += [unit['identityRef'],unit['sourceRef']]
+            with self.subTest(case=case),self.assertRaises((ValueError,FileNotFoundError)):
+                settings.qualify_original_source(g,unit,s)
+        g['current']['provenance']['current_observations']=refs
+        checkout=settings.load(u['sourceRef'])['source']
+        from test_native_harness_runtime import REAL_CHECK_OUTPUT
+        branch=REAL_CHECK_OUTPUT(['git','-C',checkout,'branch','--show-current'],text=True).strip()
+        REAL_CHECK_OUTPUT(['git','-C',checkout,'branch','-m','wrong-original-branch'])
+        with self.assertRaisesRegex(ValueError,'original_native_source_branch'):settings.qualify_original_source(g,u,s)
+        REAL_CHECK_OUTPUT(['git','-C',checkout,'branch','-m',branch])
+        REAL_CHECK_OUTPUT(['git','-C',checkout,'-c','user.name=Test','-c','user.email=test@example.invalid',
+            'commit','--allow-empty','-qm','Unapproved controller tip'])
+        with self.assertRaisesRegex(ValueError,'original_native_source_advanced_controller'):
+            settings.qualify_original_source(g,u,s)
+
+    def test_native_original_refs_require_unique_root_witness_and_never_open_old_paths(self):
+        x,g,u,s=self.native();refs=g['current']['provenance']['current_observations']
+        for key in ('original_qualification','original_attempt'):
+            snapshot=x.save(key+'-snapshot.json',{'actual-like-user-metadata':key})
+            old=x.root/(key+'-never-open.json');old.write_bytes(Path(snapshot['path']).read_bytes());old.chmod(0o600)
+            u[key]=dict(path=str(old),sha256=snapshot['sha256']);refs.append(snapshot)
+        forbidden={u[k]['path'] for k in ('original_qualification','original_attempt')};read=settings.read
+        def observed(path,*a,**kw):
+            self.assertNotIn(str(path),forbidden);return read(path,*a,**kw)
+        with patch.object(settings,'read',side_effect=observed):settings.qualify_original_source(g,u,s)
+        witness=refs.pop()
+        with self.assertRaisesRegex(ValueError,'original_metadata_pin_or_provenance'):settings.qualify_original_source(g,u,s)
+        refs.extend([witness,x.save('duplicate-attempt.json',settings.load(witness))])
+        with self.assertRaisesRegex(ValueError,'original_metadata_pin_or_provenance'):settings.qualify_original_source(g,u,s)
+
+    def test_retained_actual_getter_task7_preserves_nested_accepted_and_original_refs(self):
+        x,g,u,actual,_=self.intake();oldrefs=copy.deepcopy([u['original_qualification'],u['original_attempt']])
+        forbidden={ref['path'] for ref in oldrefs};read=settings.read
+        def observed(path,*a,**kw):
+            self.assertNotIn(str(path),forbidden);return read(path,*a,**kw)
+        with patch.object(settings,'read',side_effect=observed),patch.object(settings,'observe_original_native_metadata',
+                side_effect=AssertionError('intake cannot become native')):
+            result=settings.qualify_original_source(g,u,None)
+        self.assertEqual(result['category'],'retained-intake');self.assertEqual(result['source'],actual)
+        self.assertEqual(set(result['source']['accepted']),{'branch','head','tree','evidence'})
+        self.assertEqual([u['original_qualification'],u['original_attempt']],oldrefs)
+        self.assertEqual(u['generation'],'a'*64)
+
+    def test_retained_wrong_nested_accepted_evidence_acquisition_and_generation_refuse(self):
+        x,g,u,actual,save=self.intake()
+        for case in ('head','tree','branch','flatten','evidence','acquisition','acquisition-evidence','generation','reader'):
+            unit=copy.deepcopy(u);value=copy.deepcopy(actual)
+            if case in ('head','tree'):value['accepted'][case]='f'*40
+            elif case=='branch':value['accepted']['branch']='main'
+            elif case=='flatten':value['accepted']=value['accepted']['evidence']
+            elif case=='evidence':value['accepted']['evidence']['sha256']='f'*64
+            elif case.startswith('acquisition'):
+                acquired=settings.load(value['ref'])
+                if case=='acquisition':acquired['base']='f'*40
+                else:acquired['evidence']=dict(path=str(x.root/'foreign-evidence'),sha256='f'*64)
+                value['ref']=save('wrong-acquisition.json',acquired)
+            elif case=='generation':unit['generation']=None
+            else:
+                identity=settings.load(unit['identityRef']);identity['reader']='CurrentWork.gate_binding'
+                unit['identityRef']=save('wrong-intake-identity.json',identity)
+            unit['sourceRef']=save('wrong-task7.json',value)
+            with self.subTest(case=case),self.assertRaises(ValueError):settings.qualify_original_source(g,unit,None)
 
 
 class RuntimeReadbackCarrierTests(unittest.TestCase):

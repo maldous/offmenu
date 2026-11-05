@@ -867,12 +867,8 @@ def _validated_quiescent_cut(graph):
         need(len(units)==1,'cut_original_unit_scope');unit=units[0]
         identity=_cut_record(unit['identityRef']);schema_value(identity,'unitIdentity',graph['schema'])
         need(fp(_cut_record(identity['evidence']))==identity['fingerprint'],'cut_original_identity_evidence')
-        original_source=_cut_record(unit['sourceRef'])
-        need(set(original_source)=={'repository','head','tree','branch','checkout','accepted','ref'},
-             'cut_original_source_fields')
-        need(git(canonical_v1_path(original_source['checkout']),'rev-parse',
-                 original_source['head']+'^{tree}').decode().strip()==original_source['tree'],
-             'cut_original_source_git')
+        _cut_public(unit['sourceRef'])
+        qualify_original_source(graph,unit,before[unit['identifier']])
         invariants[unit['identifier']]=dict(identity=identity['fingerprint'],source=unit['sourceRef']['sha256'],
             generation=unit['generation'],category=identity['category'])
     verify_whole_v1_header(header,initial,target,before,after,invariants=invariants)
@@ -1171,12 +1167,14 @@ def selection_stage_declarations(semantic_consumers,stage):
     return result
 
 
-def _original_metadata_bytes(graph,path,pin):
-    """Original mutable paths need either exact bytes or a Root-sealed witness."""
+def _original_metadata_bytes(graph,path,pin,*,witness_only=False):
+    """Original DATA bytes or a unique Root witness; no old-path open when witness-only."""
     lexical_reference(dict(path=path,sha256=pin))
+    need(not re.fullmatch('[0-9a-f]{64}-attempt[.]json',Path(path).name),
+         'private_adoption_attempt_reference')
     forbidden=any(path==p or path.startswith(p+'/') for p in
         ('/etc','/var','/proc','/sys','/dev','/opt/offmenu-publisher'))
-    if not forbidden:
+    if not forbidden and not witness_only:
         try:raw=read(path)
         except FileNotFoundError:raw=None
         if raw is not None and sha(raw)==pin:return raw
@@ -1194,7 +1192,8 @@ def observe_original_native_metadata(current,selected,original_unit,graph):
     this measurement is attributed separately to this SDK and its actual calls.
     """
     unit=original_unit;name=unit['identifier'];binding=selected['binding']
-    root_bytes(unit['original_qualification']);root_bytes(unit['original_attempt'])
+    for ref in (unit['original_qualification'],unit['original_attempt']):
+        _original_metadata_bytes(graph,ref['path'],ref['sha256'],witness_only=True)
     identity=checked_record(unit['identityRef'],'unitIdentity',graph)
     need(identity['category']=='native-unit' and identity['reader']=='CurrentWork.gate_binding'
          and unit['generation'] is None,'original_native_metadata_reader')
@@ -1236,10 +1235,11 @@ def observe_original_native_metadata(current,selected,original_unit,graph):
         cls=next((node for node in ast.parse(raw).body
                   if isinstance(node,ast.ClassDef) and node.name=='CurrentWork'),None)
         need(cls is not None,'original_native_reader_source')
-        method=next((node for node in cls.body if isinstance(node,ast.FunctionDef)
-                     and node.name=='_native_unit_binding'),None)
-        need(method is not None,'original_native_reader_source')
-        return ast.dump(method,include_attributes=False)
+        methods={node.name:ast.dump(node,include_attributes=False) for node in cls.body
+                 if isinstance(node,ast.FunctionDef) and node.name in
+                 ('gate_binding','_native_unit_binding','_check_task_control_source')}
+        need(len(methods)==3,'original_native_reader_source')
+        return methods
     need(receipt_reader(original_code)==receipt_reader(target_code),'original_native_reader_source')
     need(fp(body)==identity['fingerprint']==binding['unit_sha256']
          and body['project_id']==unit['project_id']==binding['project_id']
@@ -1298,16 +1298,88 @@ def observe_original_native_metadata(current,selected,original_unit,graph):
         from types import SimpleNamespace
         actual=current._native_unit_binding(SimpleNamespace(identifier=name,id=binding['issue_id']),entry,runtime,manifest)
         need(actual==body,'original_native_actual_receipt_reader')
+    # Native source authority is the original admission, not a retrospectively
+    # acquired intake Task7. The Root snapshot changes custody, never bytes.
     source=root_record(unit['sourceRef'])
-    need(set(source)=={'repository','head','tree','branch','checkout','accepted','ref'}
-         and all(type(source[k]) is str and re.fullmatch('[0-9a-f]{40}',source[k]) for k in ('head','tree')),
-         'original_source_seven_fields')
+    need(unit['sourceRef']['sha256']==body['admission_sha256']==entry['admission_sha256']
+         and source==admission,'original_native_source_admission')
+    checkout=canonical_v1_path(admission['source']);head=manifest['base_revision'];branch=manifest['branch']
+    need(type(head) is str and re.fullmatch('[0-9a-f]{40}',head)
+         and type(branch) is str and branch and not branch.startswith('-'), 'original_native_source_fields')
+    tree=git(checkout,'rev-parse',head+'^{tree}').decode().strip();exact_epoch(dict(head=head,tree=tree))
+    actual_head=git(checkout,'rev-parse','HEAD').decode().strip()
+    need(git(checkout,'branch','--show-current').decode().strip()==branch,
+         'original_native_source_branch')
+    if actual_head!=head:
+        need(checkout==canonical_v1_path(graph['package']['locations']['installed_source_root'])
+             and actual_head in (graph['operation']['baseline']['head'],graph['operation']['target']['head']),
+             'original_native_source_advanced_controller')
+        try:git(checkout,'merge-base','--is-ancestor',head,actual_head)
+        except subprocess.CalledProcessError:raise ValueError('original_native_source_ancestry') from None
+        need(receipt.get('source_head')==receipt.get('final_head')==head
+             and receipt.get('final_branch')==branch and receipt.get('parent_binding')==native
+             and receipt.get('origin')=='native-coding' and type(receipt.get('exit_code')) is int and receipt['exit_code']==0
+             and receipt.get('turn_completed') is True and receipt.get('source_identity_changed') is False,
+             'original_native_source_completed')
+    if current is not None:
+        current._check_task_control_source(name,manifest,checkout,review=True,observation=True)
+    return dict(category='native-unit',identity=body,source=source,admission=admission,manifest=manifest,
+        git_source=dict(checkout=str(checkout),head=head,tree=tree,branch=branch))
+
+
+def qualify_original_source(graph,original_unit,selected,*,current=None):
+    """One category-qualified original source measurement for SDK and consumer.
+
+    ``source`` is the exact SourceRef body. ``git_source`` is an internal
+    original checkout/head/tree/branch measurement, never a serialized Task7.
+    Native admission/identity/manifest/receipt joins run in the fixed reader;
+    retained intake keeps its actual getter equality in the intake consumer.
+    """
+    unit=original_unit;identity=checked_record(unit['identityRef'],'unitIdentity',graph)
+    if identity['category']=='native-unit':
+        return observe_original_native_metadata(current,selected,unit,graph)
+    need(identity['category']=='retained-intake'
+         and identity['reader']=='stokowski_prepare.owner_policy_qualification_record'
+         and type(unit['generation']) is str and re.fullmatch('[0-9a-f]{64}',unit['generation']),
+         'original_intake_source_reader')
+    body=root_record(identity['evidence']);need(fp(body)==identity['fingerprint'],'original_intake_source_identity')
+    for ref in (unit['original_qualification'],unit['original_attempt']):
+        _original_metadata_bytes(graph,ref['path'],ref['sha256'],witness_only=True)
+    source=root_record(unit['sourceRef'])
+    need(type(source) is dict and set(source)=={'repository','head','tree','branch','checkout','accepted','ref'}
+         and type(source['repository']) is str and re.fullmatch('[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',source['repository'])
+         and type(source['branch']) is str and source['branch'] and not source['branch'].startswith('-'),
+         'original_intake_source_fields')
+    exact_epoch(dict(head=source['head'],tree=source['tree']))
     checkout=canonical_v1_path(source['checkout'])
     need(git(checkout,'rev-parse',source['head']+'^{tree}').decode().strip()==source['tree'],
-         'original_source_git_objects')
-    for reference in (source['accepted'],source['ref']):
-        if reference is not None:root_bytes(reference)
-    return dict(identity=body,source=source,admission=admission)
+         'original_intake_source_git')
+    accepted=source['accepted'];reference=source['ref']
+    if accepted is not None:
+        need(type(accepted) is dict and set(accepted)=={'branch','head','tree','evidence'}
+             and accepted['branch']=='develop' and accepted['head']==source['head']
+             and accepted['tree']==source['tree'],'original_intake_accepted_source')
+        lexical_reference(accepted['evidence'])
+        _original_metadata_bytes(graph,accepted['evidence']['path'],accepted['evidence']['sha256'])
+        need(reference is not None,'original_intake_acquisition_required')
+    if reference is not None:
+        lexical_reference(reference)
+        acquired=obj(_original_metadata_bytes(graph,reference['path'],reference['sha256']))
+        fields={'version','selection_sha256','source_checkout','base','tree','branch','source_repository'}
+        need(type(acquired) is dict and set(acquired)==fields|({'evidence','source_ref'} if accepted is not None else {'role'})
+             and type(acquired['version']) is int and acquired['version']==1
+             and type(acquired['selection_sha256']) is str and re.fullmatch('[0-9a-f]{64}',acquired['selection_sha256'])
+             and acquired['source_checkout']==source['checkout'] and acquired['base']==source['head']
+             and acquired['tree']==source['tree'] and acquired['branch']==source['branch'],
+             'original_intake_acquisition_source')
+        canonical_v1_path(acquired['source_repository'])
+        if accepted is not None:
+            need(acquired['evidence']==accepted['evidence']
+                 and acquired['source_ref']=='refs/offmenu/accepted/'+source['head'],
+                 'original_intake_acquisition_provenance')
+        else:need(acquired['role']=='control-repair','original_intake_acquisition_provenance')
+    return dict(category='retained-intake',identity=body,source=source,
+        git_source={k:source[k] for k in ('checkout','head','tree','branch')})
 
 
 def _selection_reference(current,identifier):
@@ -1525,7 +1597,7 @@ def measure_selection_observation(graph,stage,configuration,identifier,selected,
                  'selection_original_history_shape')
     memory_before=fp(current.state) if current is not None else None
     state_before=sha(read(current.state_path)) if current is not None else None
-    metadata=observe_original_native_metadata(current,selected,unit,graph)
+    metadata=qualify_original_source(graph,unit,selected,current=current)
     if pending is not None:
         need(type(pending.get('unit_binding')) is dict and pending['unit_binding']==metadata['identity']
              and type(pending.get('publisher_review_binding')) is dict
