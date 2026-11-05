@@ -72,6 +72,9 @@
     },
     {
       "$ref": "#/$defs/runtimeFacts"
+    },
+    {
+      "$ref": "#/$defs/nativeIntegrationBinding"
     }
   ],
   "$defs": {
@@ -3181,6 +3184,192 @@
           "$ref": "#/$defs/sha256"
         }
       }
+    },
+    "nativeIntegrationBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "repository",
+        "pr_number",
+        "issue_id",
+        "project_id",
+        "owner",
+        "unit_sha256",
+        "packet_sha256",
+        "head",
+        "base",
+        "tree",
+        "head_branch",
+        "policy_sha256",
+        "capacity_policy_sha256",
+        "validation_operation_key",
+        "outputs",
+        "publication"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-integration-binding-v1"
+        },
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pr_number": {
+          "type": "null"
+        },
+        "issue_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "project_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unit_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "packet_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "head": {
+          "$ref": "#/$defs/gitHead"
+        },
+        "base": {
+          "$ref": "#/$defs/gitHead"
+        },
+        "tree": {
+          "$ref": "#/$defs/gitHead"
+        },
+        "head_branch": {
+          "type": "string",
+          "minLength": 1
+        },
+        "policy_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "capacity_policy_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "validation_operation_key": {
+          "$ref": "#/$defs/sha256"
+        },
+        "outputs": {
+          "$ref": "#/$defs/sourcePins"
+        },
+        "publication": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "plan_sha256",
+            "qualification_sha256"
+          ],
+          "properties": {
+            "plan_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "qualification_sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
+        }
+      }
+    },
+    "runtimePublisherConfiguration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "appId",
+        "installationId",
+        "repositoryId",
+        "publisherUid",
+        "publisherGid",
+        "logicalOwner",
+        "sourceHead",
+        "codePins",
+        "pythonSha256",
+        "binding",
+        "snapshot",
+        "plan",
+        "workspace"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "appId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "installationId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "repositoryId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "publisherUid": {
+          "type": "integer",
+          "minimum": 1,
+          "not": {
+            "enum": [
+              1000
+            ]
+          }
+        },
+        "publisherGid": {
+          "type": "integer",
+          "minimum": 1,
+          "not": {
+            "enum": [
+              1000
+            ]
+          }
+        },
+        "logicalOwner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceHead": {
+          "$ref": "#/$defs/gitHead"
+        },
+        "codePins": {
+          "$ref": "#/$defs/sourcePins"
+        },
+        "pythonSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "binding": {
+          "$ref": "#/$defs/nativeIntegrationBinding"
+        },
+        "snapshot": {
+          "type": "object"
+        },
+        "plan": {
+          "type": "object"
+        },
+        "workspace": {
+          "$ref": "#/$defs/absolutePath"
+        },
+        "integration_admission": {
+          "type": "object"
+        },
+        "nativeContinuation": {
+          "type": "object"
+        },
+        "native_policy": {
+          "type": "object"
+        }
+      },
+      "description": "Actual current integration-family publisher config field set, sole version1 and binding.kind native-integration-binding-v1. Profile/plan/snapshot/admission/native-policy details retain actual owned canonical V1 validators; JSON shape is not their approval. Private body must not be exported. Separately pending release-promotion-v1/version1 requires its exact independently selected frozen release contract, never old version2/3 routing or permission from this integration definition."
     }
   },
   "x-semantic-rules": [
@@ -3217,7 +3406,10 @@
     "Root kernel proof is actual UID0 observation under the three existing locks before/after effects, independent of publisher/consumer assertions. No caller JSON or capability object substitutes for kernel/ownership proof. Copy readset limits come from exact Root-authorized bounds; compare actual count/length/total before byte copies, with no fixed target member count.",
     "CurrentFacts configuration/policy/review_template/state/selection each resolve runtimeFacts of matching payload_type. Its observed reference binds fresh full installed raw bytes as evidence, not canonical readiness; authorised_payload is a full typed current V1 fact declaration directly authorized by requirements and current grant facts, not a parser translation or a file to install. Root independently binds both semantic fingerprints and authority. Only targetProposal actual payload refs identify files eligible for write. No retained_fields extraction, wrapper decode, numeric version retag or old prepared payload reading is allowed.",
     "For baseline actual CurrentWork observation the existing installed source reads its actual installed payloads; the new adoption actor records only directly obtained observations. Do not feed an authorized fact declaration into the installed engine or substitute it for actual observed config/state. Prepared/installed target checks use the actual canonical V1 target bytes and aligned target readers. This is an observation boundary, not an active dual-version adoption reader.",
-    "runtimeProof.binding is the existing protected-current-owner-v1 six-field sealed owner binding, not a new generic integration binding. Existing delivery-handoff-v1 and native harness contracts retain their actual V1 required source/output/security semantics. Publisher/integration binding and configuration actual active V1 body definitions must be approved from their existing source-owner handshake; no previous binding2/3/config1|2 branch or guessed wrapper is admitted. This spec does not assert those unimplemented paths are qualified."
+    "runtimeProof.binding is the existing protected-current-owner-v1 six-field sealed owner binding, not a new generic integration binding. Existing delivery-handoff-v1 and native harness contracts retain their actual V1 required source/output/security semantics. Publisher/integration binding and configuration actual active V1 body definitions must be approved from their existing source-owner handshake; no previous binding2/3/config1|2 branch or guessed wrapper is admitted. This spec does not assert those unimplemented paths are qualified.",
+    "The Root-selected native-integration-binding-v1 uses its exact18fields, version1 and immutable intent pr_number=null. Build directly from actual freshly admitted unit facts, not a legacy binding, source_projection branch or PR-first path. Repository/issue/project/owner/source/branch/unit/packet/policy/capacity/validation/output/plan/qualification values must match the existing V1 delivery-handoff/native-harness semantics and actual author/review proof; no control-source/operation epoch substitution for the admitted product unit.",
+    "Actual publisher configuration is version1 with dispatch by binding.kind, not a numeric version adapter. This spec defines only the current integration-family body; separate pending release-promotion-v1/version1 needs its exact frozen release contract/permissions and admits no execution/main/tag/production action here. Old binding2/3/config1|2 branches are not active cases. Existing plan/snapshot/admission/continuation/native-policy full owned V1 validators are mandatory; absence of qualified actual definitions holds only that selected path.",
+    "Native binding outputs is the actual publisher path-to-raw-SHA map; existing delivery-handoff-v1.outputs remains its original reference array, not a schema conversion. publication plan/qualification digests use their actual canonical fingerprint meaning from existing V1 native contracts, distinct from raw referenced file SHA. Root approves coherent common meanings/actual producer and consumer updates before integration."
   ],
   "x-reference-targets": {
     "currentFacts.configuration": "runtimeFacts[payload_type=configuration]",
