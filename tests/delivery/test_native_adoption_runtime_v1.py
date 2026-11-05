@@ -238,6 +238,31 @@ class CanonicalInvocationGraphTests(unittest.TestCase):
 
 
 
+class CanonicalReadOnlySnapshotTests(unittest.TestCase):
+    def test_actual_readonly_constructor_preserves_saved_snapshot_and_writer_bookkeeping(self):
+        from test_native_harness_runtime import SealedCurrentFactoryTests
+        fixture=SealedCurrentFactoryTests(methodName='runTest')
+        self.addCleanup(fixture.doCleanups);fixture.setUp()
+        path=fixture.current.state_path;saved=json.loads(path.read_bytes())
+        saved.update(pid=123456789,process_start='original-owner-start',source_head='d'*40,
+            runtime='/preserved/original-runtime',accepted_delivery=True,stopped=True,fatal='retained-terminal')
+        saved['opaque_original']={'lease':'unknown','uuid':'original-uuid','receipt':[None,False,1.0]}
+        fixture.f.fixture.write(path,saved);before=path.read_bytes()
+        for qualification_only in (False,True):
+            reader=fixture.native.CurrentWork(fixture.current.runtime,read_only=True,qualification_only=qualification_only)
+            self.assertEqual(reader.state,saved)
+            self.assertEqual(path.read_bytes(),before)
+        writer=fixture.native.CurrentWork(fixture.current.runtime)
+        self.assertEqual(writer.state['pid'],__import__('os').getpid())
+        self.assertEqual(writer.state['source_head'],writer.config['source_head'])
+        self.assertEqual(writer.state['runtime'],str(writer.runtime))
+        self.assertFalse(writer.state['accepted_delivery']);self.assertFalse(writer.state['stopped'])
+        self.assertNotIn('fatal',writer.state)
+        self.assertEqual(writer.state['opaque_original'],saved['opaque_original'])
+        self.assertEqual(writer.state['owner_stop_history'][-1],{key:saved[key] for key in
+            ('pid','process_start','source_head','runtime','stopped','fatal','cancellation_requested') if key in saved})
+
+
 class CanonicalPendingObservationTests(unittest.TestCase):
     def test_repeated_pending_receipt_polls_keep_original_uuid_and_never_cleanup(self):
         # Existing real CurrentWork scratch fixture and actual local helper

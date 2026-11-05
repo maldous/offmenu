@@ -335,12 +335,15 @@ class CurrentWork:
             raise AdmissionError('current_owner_binding_conflict')
         prior_stop={key:self.state[key] for key in ('pid','process_start','source_head','runtime',
             'stopped','fatal','cancellation_requested') if key in self.state}
-        self.state.update(pid=os.getpid(), process_start=Path('/proc/self/stat').read_text().split()[21],
-                          source_head=self.config['source_head'], runtime=str(self.runtime))
+        # A reader observes the complete persisted owner snapshot. Only the
+        # writable owner startup claims this process and resets delivery state.
+        if not read_only:
+            self.state.update(pid=os.getpid(), process_start=Path('/proc/self/stat').read_text().split()[21],
+                              source_head=self.config['source_head'], runtime=str(self.runtime))
+            self.state['accepted_delivery'] = False
         self.entries = {}
         self.fatal = None
         self.stopping = False
-        self.state['accepted_delivery'] = False
         # Completed native continuations need the original owner header and
         # catalog entries. Qualify them before refresh can consume or save work.
         self.guard()

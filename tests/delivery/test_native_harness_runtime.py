@@ -849,14 +849,84 @@ class SealedCurrentFactoryTests(unittest.TestCase):
 class PublisherInvocationClientTests(SealedCurrentFactoryTests):
     # Reuse real constructor/guard/source/native-gate fixture, not injected
     # OwnerAdapters. Base assertions stay useful with the optional helper copied.
+    def fresh_publisher_fixture(self, helper):
+        """Fresh canonical unit from current synthetic platform facts.
+
+        Platform custody/source qualification remains SyntheticHost's explicit
+        seam. These complete inputs exercise the REAL current association and
+        supervisor/receipt parser, never an installed publisher or real grant.
+        """
+        from test_native_publisher_invocation import platform_fixture
+        f=self.f;platform=platform_fixture()
+        runtime,_,_=self.current.context(f.issue.identifier,review=True,observation=True)
+        profile='enrichment-resilience-focused'
+        scope=platform['native_policy']['profiles'][profile]['allowed_paths']
+        self.host_root=f.fixture.temp/'helper-host';self.host_root.mkdir()
+        output_root=self.host_root/'candidate';output_root.mkdir()
+        outputs={}
+        for name in scope:
+            path=output_root/name;path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_text('# Fresh synthetic unit output; no publication.\n')
+            outputs[name]=self.native.file_sha(path)
+        packet=copy.deepcopy(f.packet)
+        packet['handoff']['outputs']=[dict(path=name,sha256=pin) for name,pin in sorted(outputs.items())]
+        packet_ref=self.selection['packet'];f.fixture.write(Path(packet_ref['path']),packet)
+        packet_ref['sha256']=self.native.file_sha(packet_ref['path']);f.packet=packet
+        policy=copy.deepcopy(platform['native_policy'])
+        policy.update(owner=f.binding.owner,project_ids=[f.binding.project_id])
+        platform.update(logicalOwner=f.binding.owner,native_policy=policy)
+        unit_sha256=f.binding.unit_sha256;packet_sha256=helper.fingerprint(packet)
+        source=packet['handoff']['source']
+        operation=helper.fingerprint(dict(kind='synthetic-native-validation',source=source,
+            unit_sha256=unit_sha256,outputs=outputs))
+        capacity=helper.fingerprint(json.loads((runtime/'capacity-policy.json').read_bytes()))
+        native_ref=dict(path=str(runtime/'attempts'/f.issue.identifier/'receipt.json'),
+            sha256=self.native.file_sha(runtime/'attempts'/f.issue.identifier/'receipt.json'))
+        validation=self.host_root/'validation.json'
+        f.fixture.write(validation,dict(operation_key=operation,outputs=outputs,status='succeeded',child_tree_gone=True))
+        validation_ref=dict(path=str(validation),sha256=self.native.file_sha(validation))
+        review_path=self.host_root/'review.json'
+        review=dict(head=source['head'],base=source['base'],outputs=outputs,independent=True,
+            verdict='accept',findings=[],evidence_id='synthetic-independent-unit-review',reviewer='fixture-reviewer',
+            author=f.binding.owner,model='unknown',provider='unknown',requested_model='fixture',
+            requested_provider='fixture',resolution_status='unknown',resolved_model=None)
+        f.fixture.write(review_path,review)
+        review['evidence_source']=dict(path=str(review_path),sha256=self.native.file_sha(review_path))
+        review['evidence_sha256']=helper.fingerprint(review)
+        plan={'operations':[dict(kind='create-pr',title='Synthetic fixture unit')],'changedFiles':outputs}
+        native=dict(issue_id=f.binding.issue_id,project_id=f.binding.project_id,owner=f.binding.owner,
+            unit_sha256=unit_sha256,packet_sha256=packet_sha256,source=source)
+        snapshot=dict(native_runtime=native,publisher_owner=f.binding.owner,source_tree=source['tree'],source_clean=True,
+            policy_sha256=helper.fingerprint(policy),capacity_policy_sha256=capacity,publication_triggers_actions=False,
+            unresolved_findings=[],native_receipt_source=native_ref,validation_receipt_source=validation_ref,review=review,
+            validation=dict(operation_key=operation,status='succeeded',head=source['head'],base=source['base'],
+                outputs=outputs,capacity_policy_sha256=capacity,child_tree_gone=True,reconcile_required=False))
+        binding=dict(version=1,kind='native-integration-binding-v1',repository=source['repository'],pr_number=None,
+            issue_id=f.binding.issue_id,project_id=f.binding.project_id,owner=f.binding.owner,
+            unit_sha256=unit_sha256,packet_sha256=packet_sha256,full_issue_acceptance_sha256=None,
+            head_branch=source['branch'],**{k:source[k] for k in ('base','head','tree')},
+            policy_sha256=helper.fingerprint(policy),capacity_policy_sha256=capacity,validation_operation_key=operation,
+            outputs=outputs,publication={'plan_sha256':helper.fingerprint(plan),'qualification_sha256':helper.fingerprint(snapshot)})
+        key=helper.fingerprint(binding)
+        admission=dict(version=1,kind='native-source-reviewed-integration-v1',binding_sha256=key,
+            unit_sha256=unit_sha256,review_sha256=review['evidence_source']['sha256'],
+            permission_sha256=helper.fingerprint(policy),automatic_integration_enabled=True,
+            native_origin=dict(version=1,kind='native-v1',profile=profile,source_sha256=helper.fingerprint(source),
+                packet_sha256=packet_sha256,validation_operation_key=operation,outputs=outputs,
+                native_receipt=native_ref,validation_receipt=validation_ref))
+        config={**platform,'kind':'native-publisher-unit-config-v1','binding':binding,'snapshot':snapshot,
+            'plan':plan,'workspace':str(helper.CLAIM/('transaction-'+key)),'integration_admission':admission}
+        inner=dict(version=1,mode='observe',operation_id=key,**{k:native[k] for k in
+            ('issue_id','project_id','owner','unit_sha256','packet_sha256')},source_sha256=helper.fingerprint(source))
+        helper.derived_config(platform,config,inner)
+        return config
+
     def enable(self, prepared=True):
         import hashlib
         import native_publisher_invocation as helper
-        f=self.f;source=f.packet['handoff']['source']
-        publisher_binding=dict(repository=source['repository'],owner=f.binding.owner,
-            issue_id=f.binding.issue_id,project_id=f.binding.project_id,head_branch=source['branch'],
-            **{k:source[k] for k in ('base','head','tree')})
-        bound=replace(f.binding,phase='integration',operation_id=helper.fingerprint(publisher_binding))
+        f=self.f;publisher_config=self.fresh_publisher_fixture(helper);publisher_binding=publisher_config['binding']
+        bound=replace(f.binding,phase='integration',operation_id=helper.fingerprint(publisher_binding),
+            packet_sha256=helper.fingerprint(f.packet))
         self.binding=self.module.OwnerBinding(**asdict(bound))
         capability=dict(version=1,closure_sha256='1'*64,host_confirmation_sha256='2'*64)
         self.selection['binding']=asdict(self.binding)
@@ -871,15 +941,10 @@ class PublisherInvocationClientTests(SealedCurrentFactoryTests):
         state=json.loads(self.current.state_path.read_text());state['config_sha256']=custody['config_sha256']
         f.fixture.write(self.current.state_path,state)
         self.current=self.native.CurrentWork(self.current.runtime)
-        self.host_root=f.fixture.temp/'helper-host';self.host_root.mkdir()
         if prepared:
             transaction=self.host_root/'prepared-original-transaction';transaction.mkdir()
             (transaction/'binding.json').write_text('preexisting synthetic owner binding\n')
-        config=dict(version=1,publisherUid=984,publisherGid=976,logicalOwner=bound.owner,
-            binding=publisher_binding,snapshot=dict(native_runtime=dict(issue_id=bound.issue_id,
-            project_id=bound.project_id,owner=bound.owner,unit_sha256=bound.unit_sha256,
-            packet_sha256=bound.packet_sha256,source=source)))
-        (self.host_root/'host-config.json').write_text(json.dumps(config))
+        (self.host_root/'host-config.json').write_text(json.dumps(publisher_config))
         self.calls=[];self.lose=False;self.corrupt=False;self.scenario='normal'
         return helper
 
