@@ -527,7 +527,17 @@ Static manifest and import closure V1 records carry `source:{head,tree}` and
 `repository` and byte-only `source_root`. Actual target objects/index and exact
 static/import union/fixed siblings must agree; independent repository HEAD need
 not be target for prepared checks, while installed source requires actual target
-Git HEAD/tree. Package locations bind prepared/installed source/runtime roots,
+Git HEAD/tree. The observed user tree and explicit Root-custodied evidence
+repository are distinct existing fields, never an implicit path fallback. Actual
+repository ancestors, Git metadata/config/objects and unavailable-object refusal
+must qualify before Git reads, including objects-only reconciliation. Changing
+that source trust boundary does not qualify the bound mutable runtime: data
+purposes, exact binding, FD namespace identity, prestate capture, create-only
+installation and lock conditions require their own evidence. Capture/install is
+an explicit two-step gap, not an atomic content CAS; original attempts and
+uncertain prefixes are retained. Keep immutable Root trust strict; see
+[`native-adoption-operator.md`](native-adoption-operator.md#source-and-mutable-data-custody).
+Package locations bind prepared/installed source/runtime roots,
 artifact root and sibling directories as data. Operator basename is
 `native_adoption_operator.py`; `native_harness_adoption.py` is the separate
 unprivileged router. Root-approved `native-adoption-copy-readset-v1` binds exact
@@ -593,8 +603,12 @@ raw-hash cycles are permitted.
 
 Actual proof freshness and future-clock skew limits are explicit Root-authorized
 current facts, not defaults derived from old captures. Kernel proof bodies bind
-actual UID0, the three existing locks, before/after phase, quiescence/children and
-selected lease evidence. Original qualification, origin and completed Pool
+actual observing actor UID0, the three existing locks, before/after phase,
+quiescence/children and selected lease evidence. The ordered lock rows remain
+closed five-field records: shared-root-coordinator and runtime-coordinator are
+UID1000 at their exact bound application paths; publisher-repository stays UID0.
+Physical application lock GID1000 and mode0600/0664 are independently checked;
+this is not a generic owner exception. Original qualification, origin and completed Pool
 references remain original evidence in intake readback; no new admission/claim
 or old-proof conversion is permitted. The Root-approved copy-readset carries
 explicit count/byte bounds and authority before any create-only byte copy.

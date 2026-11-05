@@ -20,6 +20,69 @@ Source implementation and passing tests do not authorize an actual invocation:
 complete independent source review, exact accepted SDK joins, current operation
 input/permissions and actor/kernel/host qualification remain separate.
 
+## Source and mutable-data custody
+
+Source observations and trusted Git evidence have separate purposes in the
+existing V1 fields. `gitEvidence.source_root` is the bounded user candidate tree
+below `/home/user/src`; its bytes are untrusted observations compared with exact
+accepted Git objects. `gitEvidence.repository` is explicit and independent, and
+must equal `gitIndex.repository`. It never defaults to the observation tree.
+Before every sealer Git command, qualify the repository and all ancestors as
+canonical, Root-owned, nonwritable by group/other and ACL-free. Qualify the physical
+Git metadata, config and object store too; refuse redirected, shared, shallow or
+promisor evidence stores. Network and lazy fetch remain disabled. The operator's
+separate staged-source alternate purpose does not make a user-controlled evidence
+repository acceptable.
+
+The SDK must apply that evidence policy before its first Git subprocess, not
+only in a later `package_sources` call. Establish sealed source, approval and
+actual mechanism-byte pins before executing approved validation code; an early
+import of unapproved code is not a custody fix. A later refusal cannot qualify
+an earlier Git read.
+
+The actual protected binding still fixes the installed source and runtime paths.
+Mutable application data is not immutable Root code or approval metadata. Any
+data access must have an explicit binding/configuration-derived purpose, exact
+approved destination and applicable source/hash/permission evidence. State,
+selected records, bound catalog, template and the actual lock locations must be
+accounted for individually; `protected=False` and a home-directory prefix are
+not trust grants. Keep immutable code, Git, configuration, publisher and approval
+custody strict. Do not relocate the runtime or change home ownership to pass a
+check.
+
+Data effects require no-follow directory-FD anchoring, actual namespace/file
+identity checks, fixed approved relative destinations, whole-state and metadata
+comparison, and the existing three locks and quiescence conditions. The two
+application coordinator locks are exactly UID/GID1000, mode0600 or0664; the
+publisher repository lock remains Root-owned. Kernel proof rows keep the ordered
+closed five fields and UIDs1000/1000/0. The observer and SDK independently join
+these roles to the fixed binding and paths; the observing actor remains UID0.
+
+The data writer holds a no-follow original FD and a Linux read lease, then uses
+`renameat2(RENAME_NOREPLACE)` to capture the actual named prestate in a
+deterministic create-only Root0700 child of the existing operation directory.
+It compares the captured inode, complete original bytes and metadata under the
+lease before publishing the staged candidate at the anchored original basename,
+again with NOREPLACE. Original and candidate retain their data ownership. A read
+lease excludes conflicting writable handles; it does not exclude renames.
+
+This is a two-step capture/install with an explicit absence window, not an atomic
+content CAS. A substituted prestate is captured and held; a concurrent creation
+in the window wins and is not overwritten. Failed or uncertain prefixes retain
+the capture, candidate and original attempt for read-only reconciliation, with
+no automatic repair, replay, rollback, start or zero-effect claim. Post-install
+bytes and metadata must also match. Qualify actual CAP_LEASE, the single-threaded
+signal context, private directory custody and cross-directory rename support;
+equal filesystem device numbers alone do not prove rename compatibility. An
+unsupported lease or EXDEV holds without a weaker fallback.
+
+Source fixtures do not qualify an actual Root evidence repository or runtime.
+Root must separately qualify actual paths, required baseline/target objects,
+permissions and namespace facts before an operation. After accepted source
+changes, measure the composed commit/tree and all eight mechanism pins before
+authoring fresh package, acceptance, readset or operation references. Preserve
+original source, Source7/150 evidence, before-state and unknown outcomes.
+
 ## Original graph and preparation
 
 Only direct canonical V1 operation/current-facts/target-proposal/source-package
@@ -150,8 +213,10 @@ Only the effective state tuple changes: source=TQ, same fixed destination with
 TQ raw SHA, before=whole Q plus captured inode/uid/gid/mode/attributes. Keep the
 original manifest exact, including in-memory row aliases, and every nonstate
 row unchanged. The writer independently validates the cut/effective tuple,
-CASes whole Q and full metadata immediately before replacement, writes exact
-TQ and reopens it. Drift holds; there is no recapture, rebase or rollback.
+compares whole Q and full metadata, and captures the actual named prestate under
+the read lease before the create-only TQ install described above. It reopens TQ
+for exact readback. Drift holds with the observed prefix; there is no recapture,
+rebase or rollback.
 
 Preserve both original source closures and before bytes. The only private
 publisher writer is its fixed source-pinned child with the closed five-key
