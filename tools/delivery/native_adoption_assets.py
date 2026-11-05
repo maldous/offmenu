@@ -72,6 +72,16 @@ def metadata_reference(ref):
         ('/etc','/var','/proc','/sys','/dev','/opt/offmenu-publisher')), 'private_metadata_forbidden')
     return ref
 
+def original_witness(current,original):
+    """Keep the original reference as DATA; select only its sealed raw witness."""
+    metadata_reference(original)
+    observations=current['provenance']['current_observations']
+    need(type(observations) is list,'original_witness_observations')
+    for ref in observations:metadata_reference(ref)
+    matches=[ref for ref in observations if ref['sha256']==original['sha256']]
+    need(len(matches)==1 and matches[0]['path']!=original['path'],'original_witness_unique')
+    return matches[0]
+
 def record(value, kind):
     need(type(value) is dict and type(value.get('version')) is int and value['version']==1
          and value.get('kind')==kind,'canonical_v1_record_required')
@@ -171,6 +181,57 @@ class Reader:
         raw=self.raw(ref);key=(ref['path'],ref['sha256'])
         if key not in self.cache:self.cache[key]=obj(raw)
         return self.cache[key]
+
+    def selection_purposes(self,current,op,ids,before,after):
+        """Read Root's existing paired declarations, without executing readers."""
+        consumers=current['semantic_consumers']
+        need(type(consumers) is list and len(consumers)==7
+             and all(type(v) is dict and (v.get('id'),v.get('role'))==slot
+                     for v,slot in zip(consumers,SEMANTIC_ROLES)), 'selection_declaration_slots')
+        baseline=consumers[5]['current']['recovery'].get('selected_readback')
+        table=consumers[5]['required']['recovery'].get('selected_readback')
+        need(type(baseline) is dict and set(baseline)==set(ids) and type(table) is dict
+             and set(table)=={'prepared','installed'}
+             and all(type(v) is dict and set(v)==set(ids) for v in table.values()), 'selection_expectation_scope')
+        originals={u['identifier']:u for u in current['original_units']}
+        purposes={}
+        for ident in ids:
+            observations=[baseline[ident],table['prepared'][ident],table['installed'][ident]]
+            for stage,value in zip(('baseline','prepared','installed'),observations):
+                need(type(value) is dict and set(value)=={'purpose','authority','original_identity',
+                     'original_source','observer_source','context_source','readers'}
+                     and value['purpose'] in ('metadata-recovery','current-context-validation'), 'selection_observation_shape')
+                unit=originals[ident]
+                need(value['authority']==current['authority'] and value['original_identity']==unit['identityRef']
+                     and value['original_source']==unit['sourceRef'], 'selection_original_observation_refs')
+                for key in ('authority','original_identity','original_source'):
+                    self.raw(metadata_reference(value[key]),sealed=True)
+                need(epoch(value['observer_source'])==op['baseline' if stage=='baseline' else 'target'],
+                     'selection_observer_source')
+                selected=(before if stage=='baseline' else after)[ident]
+                pending=selected['context'].get('pending_unit_review')
+                context_source=dict(head=None,source_sha256=None)
+                if pending is not None:
+                    need(type(pending) is dict and type(pending.get('source_head')) is str
+                         and re.fullmatch('[0-9a-f]{40}',pending['source_head']), 'selection_context_source')
+                    context_source=dict(head=pending['source_head'],source_sha256=fingerprint(pin_map(pending['source_sha256'])))
+                need(value['context_source']==context_source,'selection_context_source')
+                readers=value['readers']
+                need(type(readers) is dict and set(readers)=={'selection','context','unit'},'selection_reader_scope')
+                for result in readers.values():
+                    need(type(result) is dict and set(result)=={'outcome','reason'}
+                         and result['outcome'] in ('returned','held','not-executed')
+                         and ((result['outcome']=='held' and type(result['reason']) is str and result['reason'])
+                              or (result['outcome']!='held' and result['reason'] is None)), 'selection_reader_outcome')
+            need(all(v['purpose']==observations[0]['purpose'] for v in observations),'selection_stage_purpose_agreement')
+            purposes[ident]=observations[1]['purpose']
+        for consumer in consumers[3:5]:
+            original=consumer['current']['recovery'].get('selected_readback')
+            future=consumer['required']['recovery'].get('selected_readback')
+            matches=[ident for ident,value in baseline.items() if value==original]
+            need(len(matches)==1 and type(future) is dict and set(future)=={'prepared','installed'}
+                 and all(future[stage]==table[stage][matches[0]] for stage in table),'boundary_expectation_agreement')
+        return purposes
 
     def bound_record(self,ref, kind, op):
         value=record(self.get(ref),kind)
@@ -308,6 +369,7 @@ class Reader:
              and {r['identifier'] for r in rows}==set(ids) and set(ids)==set(selections),'selected_identifiers')
         originals={u['identifier']:u for u in current['original_units']}
         need(len(originals)==len(current['original_units']) and set(ids)<=set(originals),'original_unit_identifiers')
+        purposes=self.selection_purposes(current,op,ids,selections,afterselections)
         for row in rows:
             ident=row['identifier'];before=selections[ident];after=afterselections[ident];unit=originals[ident]
             need(type(unit) is dict and set(unit)=={'version','kind','identifier','project_id','role','generation',
@@ -321,11 +383,13 @@ class Reader:
                  and identity['kind']=='native-adoption-unit-identity-v1'
                  and type(identity['fingerprint']) is str and re.fullmatch('[0-9a-f]{64}',identity['fingerprint'])
                  and (identity['category'],identity['reader']) in (('native-unit','CurrentWork.gate_binding'),
-                     ('retained-intake','stokowski_prepare.owner_policy_web_intake')),'original_unit_identity')
+                     ('retained-intake','stokowski_prepare.owner_policy_qualification_record')),'original_unit_identity')
             need((unit['generation'] is None if identity['category']=='native-unit' else
                  type(unit['generation']) is str and re.fullmatch('[0-9a-f]{64}',unit['generation'])), 'original_generation_category')
-            for ref in (identity['evidence'],unit['sourceRef'],unit['original_qualification'],unit['original_attempt']):
+            for ref in (identity['evidence'],unit['sourceRef']):
                 self.raw(metadata_reference(ref),sealed=True)
+            for name in ('original_qualification','original_attempt'):
+                self.raw(original_witness(current,unit[name]),sealed=True)
             need(set(row)=={'identifier','before_fingerprint','after_fingerprint','invariant_identity','invariant_source','invariant_generation'}
                  and row['before_fingerprint']==fingerprint(before) and row['after_fingerprint']==fingerprint(after)
                  and row['invariant_identity']==identity['fingerprint'] and row['invariant_source']==unit['sourceRef']['sha256']
@@ -336,9 +400,10 @@ class Reader:
                 expected=copy_json(selected)
                 ctx=expected['context'].get('pending_unit_review')
                 if ctx is not None:
-                    if label=='authorised':
+                    if label=='authorised' and purposes[ident]=='current-context-validation':
                         need(ctx['source_head']==cfg['source_head'] and ctx['source_sha256']==cfg['source_sha256'],'before_selection_source')
-                    ctx.update(source_head=nc['source_head'],source_sha256=nc['source_sha256'])
+                    if purposes[ident]=='current-context-validation':
+                        ctx.update(source_head=nc['source_head'],source_sha256=nc['source_sha256'])
                 need(after==expected,'selection_nonheader_changed')
         epochs={selections[i]['binding'].get('operation_id') for i in ids}
         whole_header(state,afterstate,header,observed_refs['configuration'],proposal['configuration'],ids,epochs)
@@ -653,9 +718,10 @@ def _destination_metadata(path):
 
 class RootReader:
     """Read only the explicitly traversed common graph, never generic ref walk."""
-    def __init__(self):self.observed={};self.total=0
+    def __init__(self):self.observed={};self.total=0;self.original_paths=set()
     def raw(self,ref):
         metadata_reference(ref)
+        need(ref['path'] not in self.original_paths,'original_path_is_data_only')
         raw=_root_bytes(ref['path'],ref['sha256'])
         if ref['path'] in self.observed:need(self.observed[ref['path']]==raw,'reference_path_ambiguity')
         else:self.total+=len(raw)
@@ -666,6 +732,9 @@ class RootReader:
 
 def _collect(root,op,phase):
     current=root.get(op['current_facts']);proposal=root.get(op['target_proposal']);package=root.get(op['source_package'])
+    originals=[unit[name] for unit in current['original_units'] for name in ('original_qualification','original_attempt')]
+    witnesses=[original_witness(current,ref) for ref in originals]
+    root.original_paths.update(ref['path'] for ref in originals)
     # Do not traverse arbitrary refs inside runtime config/packets/history: they
     # include actual install destinations and opaque historical evidence.
     for name in ('configuration','policy','review_template','state','selection'):
@@ -676,7 +745,8 @@ def _collect(root,op,phase):
         for ref in current['provenance'][name]:root.raw(ref)
     for unit in current['original_units']:
         identity=root.get(unit['identityRef']);root.raw(identity['evidence'])
-        for name in ('sourceRef','original_qualification','original_attempt'):root.raw(unit[name])
+        root.raw(unit['sourceRef'])
+    for ref in witnesses:root.raw(ref)
     for name in ('configuration','policy','review_template','target_state','target_selection','publisher_patch'):root.raw(proposal[name])
     header=root.get(proposal['selected_header']);root.raw(header['review'])
     for name in ('static_manifest','git_evidence','git_index','import_closure'):root.raw(package[name])
