@@ -206,3 +206,22 @@ consume the same operation reference, with actual phase proofs supplied later.
 Fixed sibling closure, Root custody and identity boundaries, seven-consumer and
 whole-header checks remain required. Schema-valid data establishes no permission,
 implementation, test success or live adoption.
+
+## Current unit authority and actor evidence
+
+The [intake contract](project-aware-intake.md#original-unit-and-invocation-preservation)
+binds original identity to the actual gate dict or qualified retained-intake
+record, with raw source refs and category-qualified generation. An intake phase
+selects exactly one original unit explicitly; it cannot guess from issue IDs.
+
+UID984 samples and Root transport observations are separate records. Every actor
+consumes the exact operation/phase reference pair; final stage evidence binds
+raw stdin including newline and raw stdout sample only, without self-hashing.
+Platform publisher configuration grants capability/fixed prepare only; fresh
+unit configuration requires the full qualified unit and exact inherited policy.
+
+Invocation state uses only `native-publisher-invocation-state-v1`; privileged
+per-call receipts retain `native-publisher-invocation-record-v1`. Original UUIDs,
+capabilities and unknown holds survive observation and recovery. Unit merge/
+refill never implies full-issue Done: the nullable full-issue acceptance pin and
+separate qualified authority/proof must pass before whole-issue completion.

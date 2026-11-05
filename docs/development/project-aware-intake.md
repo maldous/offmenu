@@ -148,7 +148,8 @@ Policy `schema` is `offmenu-owner-policy-intake/1`. Its exact fields are:
   develop base; it must not freeze every future task to the control revision.
 - `expires_at`: a finite epoch deadline for new preparation/publication.
   Expiry does not remove previously admitted catalog history.
-- `resource_ceiling`: the four existing integer resource fields. Normal Pool
+- `resource_ceiling`: positive integer CPU/memory, nonnegative integer output bytes,
+  and positive I/O weights in exact eighths starting at `0.125`. Normal Pool
   admission and native concurrency limits still apply.
 - `provider_requirements`: the existing publication requirement shape
   (`requested_model`, `requested_effort`, `route`, `session_ceiling`,
@@ -536,14 +537,32 @@ identical approved bytes without reference rewrites, overwrites or link/ACL
 surprises. A stable Root operation reference can reside outside the create-only
 target; every actor still consumes that same reference.
 
-Publisher stage evidence resolves `native-adoption-publisher-observation-v1`:
-actual UID984/GID976, stage/source/time/operation, controller config raw SHA,
-publisher config/closure hashes only, module/dependency pins, returned native V1
-public view and Root transport submitted-payload/evidence hashes. The actual
-fixed API is `native_publisher_invocation.native_publication_capabilities(base)`.
-Run `_Host()._sealed()` and validate the fixed closure before any fixed private
-config/hash read. No private body, secret, arbitrary executable or transcript
-enters the proof; baseline observation does not require itself as input.
+Publisher UID984/GID976 emits `native-adoption-publisher-sample-v1` with
+actual stage/source/time/operation/phase, controller config raw SHA, publisher
+config/closure hashes, module/dependency pins and the returned native V1 public
+view. It cannot attest Root transport or its enclosing evidence hash. The fixed
+API is `native_publisher_invocation.native_publication_capabilities(base)`;
+`_Host()._sealed()` and fixed closure validation precede any fixed private
+config/hash read. No private body, secret or transcript enters this sample.
+
+Root independently constructs `native-adoption-publisher-observation-v1`, binding
+`operation`, `phase`, `stage`, `source`, time, actual UID0, immutable `sample` ref
+and `transport:{submitted_payload_sha256,evidence_sha256,root_actor_uid,process_pid,exit_code}`.
+The first digest hashes exact submitted stdin **including its newline**; the
+second hashes exact stdout sample bytes only. Neither hashes the Root composite;
+stderr is excluded. Root verifies successful actual process/exit, sample actor
+and matching operation/phase/source. Stage proof resolves this final observation,
+not the UID984 sample alone. Kernel proof remains independent.
+
+Both observer and consumer receive exactly
+`{operation_ref:{path,sha256},phase_ref:{path,sha256}}` on stdin, encoded as
+sorted compact JSON with ASCII escaping, nonfinite rejection and one final
+newline. Pure assets/settings CLI takes `--operation-ref JSON --phase-ref JSON`
+and a finite mode; the Root-only sealer uses the same pair. The UID1000 renderer
+uses the fixed approved stdlib program and separate refs as data. Consumer
+settings is exactly `phase.proofs.consumer_settings`, also equal to the API
+settings ref; semantic/intake mode comes from the finite phase, not a selector.
+Baseline observation never requires itself as an input.
 
 Settings reference explicit `native-adoption-current-work-readback-v1`,
 `native-adoption-python-proof-v1` and `native-adoption-runtime-proof-v1` bodies.
@@ -598,16 +617,41 @@ old PR-first body. The null intent is never mutated after creation; a subsequent
 verified created PR is recorded only in its journal. There is no `source_projection` variant, old
 binding retag or control-source substitution for the product unit's source.
 
-The actual integration-family publisher configuration remains version1 and
-dispatches by `binding.kind`, retaining app/installation/repository/actor identity,
-logical owner, code/Python/source pins, binding, snapshot, plan and workspace,
-plus its actual qualified optional admission/continuation/native-policy fields.
-No active binding2/3 or configuration1|2 discriminator remains a valid route.
-This schema's actual required field set is not a claim that nested app-policy,
-plan, snapshot or private configuration is qualified; those owned V1 validators
-and actual identity/custody/source evidence must agree. Do not export private
-body values. Separate pending `release-promotion-v1`/version1 needs its own exact
-frozen release contract and does not grant execution/main/tag/production rights.
+The binding also requires `full_issue_acceptance_sha256` on every instance:
+SHA or null, giving one exact 19-field shape. It is the canonical fingerprint of
+the actual seven-field acceptance `{version:1,issue_id,project_id,owner,
+decision:accepted,scope:full-issue,evidence_id}`, distinct from raw proof-file SHA.
+Null permits unit-scoped outcome/refill only: report
+`merge-verified/full-issue-acceptance-unbound`, never whole-issue Done or a missing
+key exception. Non-null still requires current owner/profile full-issue authority,
+all acceptance criteria, independent Root-authorized validator and raw proof,
+and matching issue/project/owner/scope. Protected authority proof remains separate.
+No available producer means a full-issue-only hold, not fabricated acceptance.
+
+Publisher configuration dispatches by its explicit V1 `kind`:
+
+- `native-publisher-platform-config-v1`: exactly `version`, `kind`, `appId`,
+  `installationId`, `repositoryId`, `publisherUid`, `publisherGid`, `logicalOwner`,
+  `sourceHead`, `codePins`, `pythonSha256`, `native_policy`. Actual protected-reader
+  integer/safe-range and Root identity checks remain. These are fresh Root
+  platform facts for capability/fixed prepare only. Refuse unit effects,
+  workspace and credential use before actual unit association.
+- `native-publisher-unit-config-v1`: inherits those same common facts and exact
+  authorized `native_policy`, adding actual fresh complete `binding`, full
+  `snapshot`, `plan`, `workspace`, current `integration_admission`.
+  `snapshot.native_runtime` has exactly `issue_id`, `project_id`, `owner`,
+  `unit_sha256`, `packet_sha256`, `source`, validated from the actual unit.
+
+No platform body has unit fields or continuation. No worker expands policy or
+adds continuation; a continuation is a separate actual Root same-operation grant.
+`selected_config` is only the producer-owned transaction native-config for the
+actual operation, with no base-binding-fingerprint fallback. `derived_config`
+validates platform-to-fresh-unit purpose, full facts and policy inheritance.
+Owner129 owns protected installer/loader and publisher validation; owner127 owns
+fresh unit production. Actual full nested validators and custody remain mandatory;
+do not export private bodies, clone an old unit, insert dummy identities or use
+old binding/config branches. Separate pending `release-promotion-v1`/version1
+needs its own exact frozen release authority, granting no main/tag/production action.
 
 Existing [delivery-handoff V1](../../contracts/schemas/delivery-handoff-v1.schema.json)
 and native-harness security/source/validation/review semantics remain. Publisher
@@ -618,8 +662,52 @@ nonfinite rejection; raw file SHA remains a separate byte-hash domain. Root
 brokers actual producer127/reader129 field agreement and required runtime source
 updates. The metadata schema does not accept their code or complete the package.
 
-The frozen schema extension at `0dedaae70bb495046306e2f4b8ba84dad2e9985b` reflects
-the earlier null-only selection and remains unaccepted pending semantic review.
-Root's later positive-at-admission requirement above needs one explicit typed
-correction after the frozen-source review; do not silently broaden the schema,
-create a second active meaning or treat a positive number as PR qualification.
+## Original unit and invocation preservation
+
+`native-adoption-original-unit-v1` retains identifier/project/role and original
+qualification/attempt refs, and uses `identityRef`, `sourceRef` and nullable
+`generation`. `identityRef` resolves `native-adoption-unit-identity-v1` with
+`category`, `fingerprint`, `evidence` and a named fixed `reader`. For `native-unit`,
+compute the fingerprint of the actual `CurrentWork.gate_binding` **dict** and
+prove generation absent/null. For `retained-intake`, use the independently
+qualified original intake record from fixed `owner_policy_web_intake`/original
+store and retain its actual generation SHA. No fabricated generation hash or
+raw artifact SHA replaces semantic identity.
+
+Header `invariant_identity` equals that verified fingerprint;
+`invariant_source` equals `sourceRef` raw SHA and the loaded actual authoritative
+seven-field task source where applicable, never the controller source H.
+`invariant_generation` has the same category-qualified null/SHA meaning.
+Intake requires `phase.proofs.selected_original_unit` resolving exactly one
+current-facts entry with the same project/role/identity/source, plus the exact
+consumer settings ref. No first-entry/issue/argv selector is allowed. Intake
+returns that one retained-intake proof; semantic mode checks all seven slots.
+Missing unit facts hold the affected unit, not all historical work.
+
+CurrentWork invocation aggregate has one closed shape:
+`{version:1,kind:native-publisher-invocation-state-v1,binding,selection_sha256,
+capability,invocations,history,continuation,recovery_observation}`.
+Its `binding` is actual seven-field `OwnerBinding`: `issue_id`, `project_id`,
+`owner`, `packet_sha256`, `operation_id`, `phase`, `unit_sha256`. The operation ID
+is the existing publisher transaction fingerprint, not a new lease. Fresh state
+has `history:[]`, `continuation:null`, `recovery_observation:null`; future epochs
+use this same shape. The privileged per-call immutable receipt keeps its
+**distinct** existing `native-publisher-invocation-record-v1` kind and
+`intent`/`terminal` body, validated by actual NPI with original capability/UUID/hash.
+The withdrawn aggregate `...-record-v1` proposal is not an active alias.
+
+History contains only canonical prior V1 states/refs with original capabilities
+and receipts. Continuation needs explicit current Root same-operation authority
+and known terminal/stopped calls. Narrow pre-admission refusal recovery observes
+the same UUID and proves actual not-found with null receipt/response under its
+original capability. Pending/running/unknown stays observe/hold on that UUID.
+Historical minimal1/version2 graphs keep their original bytes, capability,
+identity and unknown holds; effect selection returns
+`historical-operation-reconciliation-required`. Do not convert them, create a
+continuation or start a fresh same-unit attempt to bypass an existing invocation.
+
+Resource schema uses positive integer CPU/memory, nonnegative integer output,
+and finite exact-eighth I/O starting at `0.125`, matching actual
+`symphony_capacity.resource_values`. Actual primitive type checks still run:
+JSON Schema mathematical integers can accept `1.0`, while the Python reader
+requires an integer. Never round weights or raise an authorized ceiling.

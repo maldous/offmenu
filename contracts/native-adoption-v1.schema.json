@@ -75,6 +75,18 @@
     },
     {
       "$ref": "#/$defs/nativeIntegrationBinding"
+    },
+    {
+      "$ref": "#/$defs/unitIdentity"
+    },
+    {
+      "$ref": "#/$defs/originalUnit"
+    },
+    {
+      "$ref": "#/$defs/publisherSample"
+    },
+    {
+      "$ref": "#/$defs/invocationRecord"
     }
   ],
   "$defs": {
@@ -390,16 +402,24 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "version",
+        "kind",
         "identifier",
         "project_id",
         "role",
-        "identity",
-        "source",
         "generation",
         "original_qualification",
-        "original_attempt"
+        "original_attempt",
+        "identityRef",
+        "sourceRef"
       ],
       "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-original-unit-v1"
+        },
         "identifier": {
           "$ref": "#/$defs/identifier"
         },
@@ -409,19 +429,26 @@
         "role": {
           "$ref": "#/$defs/identifier"
         },
-        "identity": {
-          "$ref": "#/$defs/sha256"
-        },
-        "source": {
-          "$ref": "#/$defs/reference"
-        },
         "generation": {
-          "$ref": "#/$defs/sha256"
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256"
+            }
+          ]
         },
         "original_qualification": {
           "$ref": "#/$defs/reference"
         },
         "original_attempt": {
+          "$ref": "#/$defs/reference"
+        },
+        "identityRef": {
+          "$ref": "#/$defs/reference"
+        },
+        "sourceRef": {
           "$ref": "#/$defs/reference"
         }
       }
@@ -870,7 +897,14 @@
           "$ref": "#/$defs/sha256"
         },
         "invariant_generation": {
-          "$ref": "#/$defs/sha256"
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256"
+            }
+          ]
         }
       }
     },
@@ -1060,6 +1094,9 @@
           "$ref": "#/$defs/reference"
         },
         "copy_readset": {
+          "$ref": "#/$defs/reference"
+        },
+        "selected_original_unit": {
           "$ref": "#/$defs/reference"
         }
       }
@@ -1285,6 +1322,28 @@
               "proofs": {
                 "required": [
                   "copy_readset"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "phase": {
+                "const": "intake"
+              }
+            },
+            "required": [
+              "phase"
+            ]
+          },
+          "then": {
+            "properties": {
+              "proofs": {
+                "required": [
+                  "selected_original_unit",
+                  "consumer_settings"
                 ]
               }
             }
@@ -1857,15 +1916,16 @@
           "properties": {
             "cpu_millis": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 1
             },
             "memory_bytes": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 1
             },
             "io_slots": {
-              "type": "integer",
-              "minimum": 0
+              "type": "number",
+              "minimum": 0.125,
+              "multipleOf": 0.125
             },
             "output_bytes": {
               "type": "integer",
@@ -2372,18 +2432,13 @@
         "version",
         "kind",
         "operation",
+        "phase",
         "stage",
-        "actor",
         "source",
         "observed_at",
-        "controller_configuration",
-        "publisher_configuration_sha256",
-        "publisher_closure_sha256",
-        "module_pins",
-        "dependency_pins",
-        "public_view",
-        "transport",
-        "checks"
+        "actor",
+        "sample",
+        "transport"
       ],
       "properties": {
         "version": {
@@ -2395,28 +2450,15 @@
         "operation": {
           "$ref": "#/$defs/reference"
         },
+        "phase": {
+          "$ref": "#/$defs/reference"
+        },
         "stage": {
           "enum": [
             "baseline",
             "prepared",
             "installed"
           ]
-        },
-        "actor": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "uid",
-            "gid"
-          ],
-          "properties": {
-            "uid": {
-              "const": 984
-            },
-            "gid": {
-              "const": 976
-            }
-          }
         },
         "source": {
           "$ref": "#/$defs/epoch"
@@ -2425,81 +2467,20 @@
           "type": "string",
           "format": "date-time"
         },
-        "controller_configuration": {
-          "$ref": "#/$defs/reference"
-        },
-        "publisher_configuration_sha256": {
-          "$ref": "#/$defs/sha256"
-        },
-        "publisher_closure_sha256": {
-          "$ref": "#/$defs/sha256"
-        },
-        "module_pins": {
-          "$ref": "#/$defs/sourcePins"
-        },
-        "dependency_pins": {
-          "$ref": "#/$defs/sourcePins"
-        },
-        "public_view": {
+        "actor": {
           "type": "object",
           "additionalProperties": false,
           "required": [
-            "schema",
-            "owner",
-            "controller_runtime",
-            "source",
-            "profiles"
+            "uid"
           ],
           "properties": {
-            "schema": {
-              "const": "offmenu-native-publication-capabilities/1"
-            },
-            "owner": {
-              "$ref": "#/$defs/identifier"
-            },
-            "controller_runtime": {
-              "$ref": "#/$defs/absolutePath"
-            },
-            "source": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "head",
-                "sha256"
-              ],
-              "properties": {
-                "head": {
-                  "$ref": "#/$defs/gitHead"
-                },
-                "sha256": {
-                  "$ref": "#/$defs/sourcePins"
-                }
-              }
-            },
-            "profiles": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "object",
-                "additionalProperties": false,
-                "required": [
-                  "allowed_paths"
-                ],
-                "properties": {
-                  "allowed_paths": {
-                    "type": "array",
-                    "items": {
-                      "$ref": "#/$defs/relativePath"
-                    },
-                    "minItems": 1,
-                    "uniqueItems": true
-                  }
-                }
-              }
-            },
-            "web_intake": {
-              "type": "object"
+            "uid": {
+              "const": 0
             }
           }
+        },
+        "sample": {
+          "$ref": "#/$defs/reference"
         },
         "transport": {
           "type": "object",
@@ -2507,7 +2488,9 @@
           "required": [
             "submitted_payload_sha256",
             "evidence_sha256",
-            "root_actor_uid"
+            "root_actor_uid",
+            "process_pid",
+            "exit_code"
           ],
           "properties": {
             "submitted_payload_sha256": {
@@ -2518,17 +2501,15 @@
             },
             "root_actor_uid": {
               "const": 0
+            },
+            "process_pid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "exit_code": {
+              "const": 0
             }
           }
-        },
-        "checks": {
-          "const": [
-            "actual-uid984-gid976",
-            "Host._sealed-before-private-read",
-            "fixed-closure-validated-before-private-read",
-            "fixed-private-config-hash-only",
-            "native_publication_capabilities-actual-call"
-          ]
         }
       }
     },
@@ -3206,7 +3187,8 @@
         "capacity_policy_sha256",
         "validation_operation_key",
         "outputs",
-        "publication"
+        "publication",
+        "full_issue_acceptance_sha256"
       ],
       "properties": {
         "version": {
@@ -3220,7 +3202,15 @@
           "minLength": 1
         },
         "pr_number": {
-          "type": "null"
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "integer",
+              "minimum": 1
+            }
+          ]
         },
         "issue_id": {
           "$ref": "#/$defs/uuid"
@@ -3278,14 +3268,312 @@
               "$ref": "#/$defs/sha256"
             }
           }
+        },
+        "full_issue_acceptance_sha256": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/sha256"
+            }
+          ]
         }
       }
     },
     "runtimePublisherConfiguration": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/publisherPlatformConfiguration"
+        },
+        {
+          "$ref": "#/$defs/publisherUnitConfiguration"
+        }
+      ],
+      "description": "Exact kind-dispatched V1 platform or actual fresh unit purpose. Pending release-promotion-v1 has no admitted body here."
+    },
+    "fullIssueAcceptance": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "version",
+        "issue_id",
+        "project_id",
+        "owner",
+        "decision",
+        "scope",
+        "evidence_id"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "issue_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "project_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "decision": {
+          "const": "accepted"
+        },
+        "scope": {
+          "const": "full-issue"
+        },
+        "evidence_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "unitIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "category",
+        "fingerprint",
+        "evidence",
+        "reader"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-unit-identity-v1"
+        },
+        "category": {
+          "enum": [
+            "native-unit",
+            "retained-intake"
+          ]
+        },
+        "fingerprint": {
+          "$ref": "#/$defs/sha256"
+        },
+        "evidence": {
+          "$ref": "#/$defs/reference"
+        },
+        "reader": {
+          "enum": [
+            "CurrentWork.gate_binding",
+            "stokowski_prepare.owner_policy_web_intake"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "category": {
+                "const": "native-unit"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reader": {
+                "const": "CurrentWork.gate_binding"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "category": {
+                "const": "retained-intake"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reader": {
+                "const": "stokowski_prepare.owner_policy_web_intake"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "publisherSample": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "operation",
+        "stage",
+        "actor",
+        "source",
+        "observed_at",
+        "controller_configuration",
+        "publisher_configuration_sha256",
+        "publisher_closure_sha256",
+        "module_pins",
+        "dependency_pins",
+        "public_view",
+        "checks",
+        "phase"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-adoption-publisher-sample-v1"
+        },
+        "operation": {
+          "$ref": "#/$defs/reference"
+        },
+        "stage": {
+          "enum": [
+            "baseline",
+            "prepared",
+            "installed"
+          ]
+        },
+        "actor": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "uid",
+            "gid"
+          ],
+          "properties": {
+            "uid": {
+              "const": 984
+            },
+            "gid": {
+              "const": 976
+            }
+          }
+        },
+        "source": {
+          "$ref": "#/$defs/epoch"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "controller_configuration": {
+          "$ref": "#/$defs/reference"
+        },
+        "publisher_configuration_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "publisher_closure_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "module_pins": {
+          "$ref": "#/$defs/sourcePins"
+        },
+        "dependency_pins": {
+          "$ref": "#/$defs/sourcePins"
+        },
+        "public_view": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "schema",
+            "owner",
+            "controller_runtime",
+            "source",
+            "profiles"
+          ],
+          "properties": {
+            "schema": {
+              "const": "offmenu-native-publication-capabilities/1"
+            },
+            "owner": {
+              "$ref": "#/$defs/identifier"
+            },
+            "controller_runtime": {
+              "$ref": "#/$defs/absolutePath"
+            },
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "head",
+                "sha256"
+              ],
+              "properties": {
+                "head": {
+                  "$ref": "#/$defs/gitHead"
+                },
+                "sha256": {
+                  "$ref": "#/$defs/sourcePins"
+                }
+              }
+            },
+            "profiles": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "allowed_paths"
+                ],
+                "properties": {
+                  "allowed_paths": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/relativePath"
+                    },
+                    "minItems": 1,
+                    "uniqueItems": true
+                  }
+                }
+              }
+            },
+            "web_intake": {
+              "type": "object"
+            }
+          }
+        },
+        "checks": {
+          "const": [
+            "actual-uid984-gid976",
+            "Host._sealed-before-private-read",
+            "fixed-closure-validated-before-private-read",
+            "fixed-private-config-hash-only",
+            "native_publication_capabilities-actual-call"
+          ]
+        },
+        "phase": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "actorWire": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "operation_ref",
+        "phase_ref"
+      ],
+      "properties": {
+        "operation_ref": {
+          "$ref": "#/$defs/reference"
+        },
+        "phase_ref": {
+          "$ref": "#/$defs/reference"
+        }
+      }
+    },
+    "publisherPlatformConfiguration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
         "appId",
         "installationId",
         "repositoryId",
@@ -3295,26 +3583,29 @@
         "sourceHead",
         "codePins",
         "pythonSha256",
-        "binding",
-        "snapshot",
-        "plan",
-        "workspace"
+        "native_policy"
       ],
       "properties": {
         "version": {
           "const": 1
         },
+        "kind": {
+          "const": "native-publisher-platform-config-v1"
+        },
         "appId": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 9007199254740991
         },
         "installationId": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 9007199254740991
         },
         "repositoryId": {
           "type": "integer",
-          "minimum": 1
+          "minimum": 1,
+          "maximum": 9007199254740991
         },
         "publisherUid": {
           "type": "integer",
@@ -3323,7 +3614,8 @@
             "enum": [
               1000
             ]
-          }
+          },
+          "maximum": 9007199254740991
         },
         "publisherGid": {
           "type": "integer",
@@ -3332,7 +3624,8 @@
             "enum": [
               1000
             ]
-          }
+          },
+          "maximum": 9007199254740991
         },
         "logicalOwner": {
           "type": "string",
@@ -3347,11 +3640,143 @@
         "pythonSha256": {
           "$ref": "#/$defs/sha256"
         },
+        "native_policy": {
+          "type": "object",
+          "description": "Full actual owner-defined native_policy, independently validated by protected reader. Exact same authorized value in platform and fresh unit config; schema shape grants no authority."
+        }
+      }
+    },
+    "publisherNativeRuntime": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "issue_id",
+        "project_id",
+        "owner",
+        "unit_sha256",
+        "packet_sha256",
+        "source"
+      ],
+      "properties": {
+        "issue_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "project_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unit_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "packet_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "source": {
+          "$ref": "#/$defs/nativeTaskSource"
+        }
+      }
+    },
+    "publisherUnitSnapshot": {
+      "type": "object",
+      "required": [
+        "native_runtime"
+      ],
+      "properties": {
+        "native_runtime": {
+          "$ref": "#/$defs/publisherNativeRuntime"
+        }
+      },
+      "description": "Full existing qualified snapshot and all existing fields/owned validators remain mandatory; no projection may replace the snapshot."
+    },
+    "publisherUnitConfiguration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "appId",
+        "installationId",
+        "repositoryId",
+        "publisherUid",
+        "publisherGid",
+        "logicalOwner",
+        "sourceHead",
+        "codePins",
+        "pythonSha256",
+        "native_policy",
+        "binding",
+        "snapshot",
+        "plan",
+        "workspace",
+        "integration_admission"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-publisher-unit-config-v1"
+        },
+        "appId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "installationId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "repositoryId": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "publisherUid": {
+          "type": "integer",
+          "minimum": 1,
+          "not": {
+            "enum": [
+              1000
+            ]
+          },
+          "maximum": 9007199254740991
+        },
+        "publisherGid": {
+          "type": "integer",
+          "minimum": 1,
+          "not": {
+            "enum": [
+              1000
+            ]
+          },
+          "maximum": 9007199254740991
+        },
+        "logicalOwner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceHead": {
+          "$ref": "#/$defs/gitHead"
+        },
+        "codePins": {
+          "$ref": "#/$defs/sourcePins"
+        },
+        "pythonSha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "native_policy": {
+          "type": "object",
+          "description": "Full actual owner-defined native_policy, independently validated by protected reader. Exact same authorized value in platform and fresh unit config; schema shape grants no authority."
+        },
         "binding": {
           "$ref": "#/$defs/nativeIntegrationBinding"
         },
         "snapshot": {
-          "type": "object"
+          "$ref": "#/$defs/publisherUnitSnapshot"
         },
         "plan": {
           "type": "object"
@@ -3361,15 +3786,433 @@
         },
         "integration_admission": {
           "type": "object"
+        }
+      }
+    },
+    "invocationOwnerBinding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "issue_id",
+        "project_id",
+        "owner",
+        "packet_sha256",
+        "operation_id",
+        "phase",
+        "unit_sha256"
+      ],
+      "properties": {
+        "issue_id": {
+          "$ref": "#/$defs/uuid"
         },
-        "nativeContinuation": {
-          "type": "object"
+        "project_id": {
+          "$ref": "#/$defs/uuid"
         },
-        "native_policy": {
-          "type": "object"
+        "owner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "packet_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "phase": {
+          "enum": [
+            "integration",
+            "release"
+          ]
+        },
+        "unit_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "invocationCapability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "closure_sha256",
+        "host_confirmation_sha256"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "closure_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "host_confirmation_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "invocationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "mode",
+        "operation_id",
+        "issue_id",
+        "project_id",
+        "owner",
+        "unit_sha256",
+        "packet_sha256",
+        "source_sha256"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "mode": {
+          "enum": [
+            "observe",
+            "step",
+            "publish"
+          ]
+        },
+        "operation_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "issue_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "project_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "unit_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "packet_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "source_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "invocationEnvelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "mode",
+        "invocation_id",
+        "request"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "mode": {
+          "enum": [
+            "invoke",
+            "observe",
+            "review"
+          ]
+        },
+        "invocation_id": {
+          "$ref": "#/$defs/uuid"
+        },
+        "request": {
+          "$ref": "#/$defs/invocationRequest"
+        }
+      }
+    },
+    "invocationResult": {
+      "type": "object",
+      "description": "Exact existing native_publisher_invocation.validate_result result/receipt protocol, independently checked under original capability. This is not an aggregate or an authority declaration."
+    },
+    "invocationCall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "envelope",
+        "last_request",
+        "status",
+        "result"
+      ],
+      "properties": {
+        "envelope": {
+          "$ref": "#/$defs/invocationEnvelope"
+        },
+        "last_request": {
+          "$ref": "#/$defs/invocationEnvelope"
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "unknown",
+            "complete"
+          ]
+        },
+        "result": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/invocationResult"
+            }
+          ]
+        }
+      }
+    },
+    "invocationContinuation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "operation_id",
+        "unit_sha256",
+        "packet_sha256",
+        "claim_sha256",
+        "previous_selection_sha256",
+        "previous_capability",
+        "previous_record_sha256",
+        "receipts"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "operation_id": {
+          "$ref": "#/$defs/sha256"
+        },
+        "unit_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "packet_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "claim_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "previous_selection_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "previous_capability": {
+          "$ref": "#/$defs/invocationCapability"
+        },
+        "previous_record_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "receipts": {
+          "type": "array",
+          "maxItems": 128,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "invocation_id",
+              "closure_sha256",
+              "receipt_sha256"
+            ],
+            "properties": {
+              "invocation_id": {
+                "$ref": "#/$defs/uuid"
+              },
+              "closure_sha256": {
+                "$ref": "#/$defs/sha256"
+              },
+              "receipt_sha256": {
+                "$ref": "#/$defs/sha256"
+              }
+            }
+          }
+        },
+        "pre_admission_refusal": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "invocation_id",
+            "request_sha256",
+            "reason",
+            "evidence_sha256"
+          ],
+          "properties": {
+            "invocation_id": {
+              "$ref": "#/$defs/uuid"
+            },
+            "request_sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "reason": {
+              "const": "closure_canonical_bytes"
+            },
+            "evidence_sha256": {
+              "$ref": "#/$defs/sha256"
+            }
+          }
         }
       },
-      "description": "Actual current integration-family publisher config field set, sole version1 and binding.kind native-integration-binding-v1. Profile/plan/snapshot/admission/native-policy details retain actual owned canonical V1 validators; JSON shape is not their approval. Private body must not be exported. Separately pending release-promotion-v1/version1 requires its exact independently selected frozen release contract, never old version2/3 routing or permission from this integration definition."
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "pre_admission_refusal"
+            ]
+          },
+          "then": {
+            "properties": {
+              "receipts": {
+                "maxItems": 0
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "receipts": {
+                "minItems": 1
+              }
+            }
+          }
+        }
+      ]
+    },
+    "invocationRecovery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "envelope",
+        "result"
+      ],
+      "properties": {
+        "envelope": {
+          "$ref": "#/$defs/invocationEnvelope"
+        },
+        "result": {
+          "$ref": "#/$defs/invocationResult"
+        }
+      }
+    },
+    "invocationRecord": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "kind",
+        "binding",
+        "selection_sha256",
+        "capability",
+        "invocations",
+        "history",
+        "continuation",
+        "recovery_observation"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "kind": {
+          "const": "native-publisher-invocation-state-v1"
+        },
+        "binding": {
+          "$ref": "#/$defs/invocationOwnerBinding"
+        },
+        "selection_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "capability": {
+          "$ref": "#/$defs/invocationCapability"
+        },
+        "invocations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/invocationCall"
+          }
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/reference"
+              },
+              {
+                "$ref": "#/$defs/invocationRecord"
+              }
+            ]
+          }
+        },
+        "continuation": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/invocationContinuation"
+            }
+          ]
+        },
+        "recovery_observation": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/invocationRecovery"
+            }
+          ]
+        }
+      }
+    },
+    "nativeTaskSource": {
+      "type": "object",
+      "properties": {
+        "repository": {
+          "const": "maldous/offmenu"
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 168
+        },
+        "base": {
+          "type": "string",
+          "minLength": 40,
+          "maxLength": 40,
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "head": {
+          "type": "string",
+          "minLength": 40,
+          "maxLength": 40,
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "tree": {
+          "type": "string",
+          "minLength": 40,
+          "maxLength": 40,
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "target": {
+          "enum": [
+            "develop",
+            "main"
+          ]
+        },
+        "policy_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      },
+      "required": [
+        "repository",
+        "branch",
+        "base",
+        "head",
+        "tree",
+        "target",
+        "policy_sha256"
+      ],
+      "additionalProperties": false
     }
   },
   "x-semantic-rules": [
@@ -3393,7 +4236,6 @@
     "Static/Git/import descriptor shapes are the exact V1 definitions. Git evidence repository is independent and contains actual target objects/head/tree; its HEAD need not equal target for prepared static checks. Prepared source_root is verified byte-only with NO.git; installed source requires actual Git HEAD/tree. Union approved files/static/import maps and actual Git index match exact source bytes and fixed siblings, without a fixed count.",
     "All source/install/runtime/artifact roots and fixed sibling directories are data bound to operation namespace and exact package.locations. Verify path/custody/ACL/link/mode/UID boundaries. Root-approved operation_ref stays stable outside create-only target if necessary; every actor uses it. Operator module native_adoption_operator.py is distinct from unprivileged router native_harness_adoption.py.",
     "Seal phase requires Root-approved copy_readset: bounded exact source path/hash/byte-length/uid to destination-relative rows with authority and source Git/static/import index, exact operation graph, fixed namespace/no overwrites. Copy identical bytes, no reference rewrite or old-payload parse. Seal/reconcile require no future captures/settings/activation.",
-    "Publisher observation is direct fresh actual UID984/GID976 fixed API: Host._sealed first, actual fixed closure validation before fixed private config/hash read, native_publisher_invocation.native_publication_capabilities(base). Private config/body/secrets/transcripts never enter proofs, only config/closure raw hashes. Candidate uses Root sealed exact source/Git/import package and approved public config. Actual controller config/module/dependency/payload/evidence pins bind observation. Historical c130 etc are evidence only, never normalized into current proof.",
     "Baseline observation has no dependency on itself. StageProof.evidence resolves exact actor observation, not arbitrary JSON. Baseline source=operation.baseline; prepared/installed=operation.target. CurrentWork readback invokes actual constructor read_only=True, current_config and guard only at baseline/installed; prepared is explicitly static-only, never fabricated CurrentWork. Original intake invokes actual origin/intake named readers and preserves original source/generation/qualification/attempt without replay or input rewrite.",
     "Settings/Python/runtime/actual seven-consumer proof records resolve the exact named types and same operation. Structural JSON and check labels are not proof of execution; verify actual structured observations and raw evidence pins under approved actors. Root transport/kernel before-after are independent late evidence, not publisher-provided authority.",
     "whole_before_fingerprint and whole_after_fingerprint hash the COMPLETE actual referenced runtime state with no dropped history/unknown/effect fields. unchanged_projection_fingerprint removes ONLY exact reviewed allowed_header_changes pointers permitted by actual CurrentWork/header contracts; compute actual before/after values at each pointer and reject any other difference. Review binds the adoption selectedHeader content excluding ONLY its own review reference, not arbitrary runtime fields.",
@@ -3407,9 +4249,19 @@
     "CurrentFacts configuration/policy/review_template/state/selection each resolve runtimeFacts of matching payload_type. Its observed reference binds fresh full installed raw bytes as evidence, not canonical readiness; authorised_payload is a full typed current V1 fact declaration directly authorized by requirements and current grant facts, not a parser translation or a file to install. Root independently binds both semantic fingerprints and authority. Only targetProposal actual payload refs identify files eligible for write. No retained_fields extraction, wrapper decode, numeric version retag or old prepared payload reading is allowed.",
     "For baseline actual CurrentWork observation the existing installed source reads its actual installed payloads; the new adoption actor records only directly obtained observations. Do not feed an authorized fact declaration into the installed engine or substitute it for actual observed config/state. Prepared/installed target checks use the actual canonical V1 target bytes and aligned target readers. This is an observation boundary, not an active dual-version adoption reader.",
     "runtimeProof.binding is the existing protected-current-owner-v1 six-field sealed owner binding, not a new generic integration binding. Existing delivery-handoff-v1 and native harness contracts retain their actual V1 required source/output/security semantics. Publisher/integration binding and configuration actual active V1 body definitions must be approved from their existing source-owner handshake; no previous binding2/3/config1|2 branch or guessed wrapper is admitted. This spec does not assert those unimplemented paths are qualified.",
-    "The Root-selected native-integration-binding-v1 uses its exact18fields, version1 and immutable intent pr_number=null. Build directly from actual freshly admitted unit facts, not a legacy binding, source_projection branch or PR-first path. Repository/issue/project/owner/source/branch/unit/packet/policy/capacity/validation/output/plan/qualification values must match the existing V1 delivery-handoff/native-harness semantics and actual author/review proof; no control-source/operation epoch substitution for the admitted product unit.",
-    "Actual publisher configuration is version1 with dispatch by binding.kind, not a numeric version adapter. This spec defines only the current integration-family body; separate pending release-promotion-v1/version1 needs its exact frozen release contract/permissions and admits no execution/main/tag/production action here. Old binding2/3/config1|2 branches are not active cases. Existing plan/snapshot/admission/continuation/native-policy full owned V1 validators are mandatory; absence of qualified actual definitions holds only that selected path.",
-    "Native binding outputs is the actual publisher path-to-raw-SHA map; existing delivery-handoff-v1.outputs remains its original reference array, not a schema conversion. publication plan/qualification digests use their actual canonical fingerprint meaning from existing V1 native contracts, distinct from raw referenced file SHA. Root approves coherent common meanings/actual producer and consumer updates before integration."
+    "Native binding outputs is the actual publisher path-to-raw-SHA map; existing delivery-handoff-v1.outputs remains its original reference array, not a schema conversion. publication plan/qualification digests use their actual canonical fingerprint meaning from existing V1 native contracts, distinct from raw referenced file SHA. Root approves coherent common meanings/actual producer and consumer updates before integration.",
+    "UID984 emits only native-adoption-publisher-sample-v1 after actual Host._sealed, fixed closure validation BEFORE any fixed private config/hash read, and native_publication_capabilities actual call. No Root transport fields/enclosing evidence hash/private body in sample. Root independently emits publisherObservation referencing immutable exact sample bytes, same operation/phase/stage/source and actual process/exit. StageProof.evidence resolves only final Root observation, never sample alone. Kernel proof remains independent.",
+    "Both publisher observer and consumer stdin is exact actorWire {operation_ref:{path,sha256},phase_ref:{path,sha256}} encoded json.dumps(sort_keys=True,separators=(comma,colon),ensure_ascii=True,allow_nan=False), ASCII bytes plus one newline. submitted_payload_sha256 hashes exact stdin INCLUDING newline; evidence_sha256 hashes exact raw stdout SAMPLE bytes only, excluding Root composite and stderr. Root independently checks actual process, exit0, actor, phase and source; no self-hash. Consumer output is separately type-checked for its selected finite mode.",
+    "Pure assets/settings CLI uses --operation-ref JSON --phase-ref JSON and finite mode. Sealer uses same reference pair as Root-only approved stdlib program. UID1000 renderer uses same fixed stdlib Root-approved program with refs as data; never arbitrary executable. Consumer settings comes from phase.proofs.consumer_settings; its API settings ref must equal that exact ref. Mode derives from finite semantic/intake phase, never caller selector.",
+    "native-integration-binding-v1 is one exact19field version1 shape, including required full_issue_acceptance_sha256 SHA|null. pr_number=null for fresh intent or positive integer only with independently qualified actual PR at admission, same full source/plan/qualification/owner/permissions/journal. Null intent is immutable; later created PR goes only in original journal. No old PR-first/source_projection/retag case.",
+    "full_issue_acceptance_sha256 is canonical native_harness_contract.fingerprint of the actual seven-field acceptance body, not raw proof-file SHA. NULL permits only unit-scoped outcome/existing-unit-refill and explicit merge-verified/full-issue-acceptance-unbound; no KeyError and never whole-issue Done. Non-null alone grants nothing: actual current owner/profile qualified full-issue authority, all criteria, independent Root-authorized validator/raw proof and issue/project/owner/scope evidence must match. Actual protected authority/proof stays separate; no fabricated producer, AI metadata or unit/source/project/merge acceptance substitutes. Missing producer/proof holds only whole-issue completion.",
+    "OriginalUnit identityRef resolves unitIdentity. Native-unit identity fingerprint is fingerprint(actual CurrentWork.gate_binding DICT), not raw artifact SHA; retained-intake identity is independently qualified original intake record fingerprint from fixed owner_policy_web_intake/original store. Identity reader/category must agree. invariant_identity equals this verified fingerprint. invariant_source equals sourceRef raw SHA and loaded original authoritative task source (actual seven fields where applicable), never controller H. Native-unit generation MUST be null with proven category/absence; retained-intake generation is original actual SHA. Null is not unknown and no fabricated generation hash is allowed.",
+    "Intake phase requires selected_original_unit ref matching exactly ONE currentFacts.original_units entry and actual project/role/identity/source. Never choose first entry, issue constant or argv selector. Response contains only the one selected retained-intake original proof; semantic mode separately checks all seven fixed slots. Missing unit facts hold affected unit only, never all history.",
+    "Platform config exact native-publisher-platform-config-v1 has actual fresh Root App/installation/repository/actor/owner/source/code/Python/native_policy facts only. No binding/snapshot/plan/workspace/admission/continuation/dummy IDs/old unit clone. Capability/fixed prepare only; refuse unit effects/workspace/credential use before actual unit association. Validate actual integer primitive types/safe range, fixed actual Root identities and policy; JSON schema is not identity authority.",
+    "Unit config exact native-publisher-unit-config-v1 inherits every common platform fact and EXACT authorized native_policy, adds actual freshly qualified complete binding/snapshot.native_runtime six fields/plan/workspace/current integration_admission. selected_config is only producer-owned transaction native-config for actual unit operation, no base-binding-fingerprint fallback. derived_config validates explicit platform-to-fresh-unit purpose, all facts and policy inheritance; not adapter. Worker cannot expand policy or add continuation; continuation is separate actual Root same-operation grant. Owner129 protects installer/loader and publisher; owner127 fresh producer.",
+    "Invocation aggregate is ONE CLOSED native-publisher-invocation-state-v1 shape with binding (actual seven-field OwnerBinding, NOT publisher integration binding), selection_sha256, capability, invocations, history, continuation,recovery_observation. Fresh history=[],continuation=null,recovery_observation=null; all future epochs use same shape. History contains only exact canonical V1 prior snapshots/refs with original capability/receipts, no cycles or converted historical bodies. Existing NPI per-call result/receipt validation remains owned validate_result; its privileged intent/terminal receipt keeps native-publisher-invocation-record-v1 unchanged. The aggregate uses ONLY distinct native-publisher-invocation-state-v1, not a second alias/reader. No receipt conversion or new per-call protocol is authorized.",
+    "Continuation requires actual explicit Root-sealed SAME-operation grant and known terminal/stopped calls, matching original owner claim/selection/capability/record/receipts. Narrow pre-admission refusal recovery observes SAME original UUID and proves actual not-found with null receipt/response under original capability. Pending/running/unknown means observe/hold same UUID, no new invocation/rebinding/replay. Historical minimal1/version2 aggregate graphs keep original bytes/UUID/capability/unknown holds, effect selection returns historical-operation-reconciliation-required; no continuation construction/conversion or fresh same-unit attempt to bypass existing INVOCATIONS entry.",
+    "Resource ceiling uses actual symphony_capacity.resource_values: positive integer cpu_millis/memory_bytes, nonnegative integer output_bytes, finite io_slots in exact positive eighths >=0.125 (integer slots positive). Actual reader remains mandatory for Python primitive type/nonfinite enforcement; JSON Schema mathematical integer permits 1.0. Preserve exact declared values, no rounding, higher ceiling, or retained reservation relabeling."
   ],
   "x-reference-targets": {
     "currentFacts.configuration": "runtimeFacts[payload_type=configuration]",
@@ -3449,6 +4301,15 @@
     "currentWorkReadback.full_state": "runtimeState",
     "currentWorkReadback.selections": "runtimeSelections",
     "runtimeFacts.authorised_payload": "runtimeConfiguration|runtimePolicy|runtimeReviewTemplate|runtimeState|runtimeSelections, selected exactly by payload_type",
-    "runtimeProof.binding": "currentOwnerBinding"
+    "runtimeProof.binding": "currentOwnerBinding",
+    "publisherObservation.sample": "publisherSample",
+    "actorWire.operation_ref": "operation",
+    "actorWire.phase_ref": "phasePayload",
+    "originalUnit.identityRef": "unitIdentity",
+    "originalUnit.sourceRef": "actual authoritative task source/original intake source, not controller epoch",
+    "phasePayload.proofs.selected_original_unit": "originalUnit",
+    "publisherUnitConfiguration.binding": "nativeIntegrationBinding",
+    "invocationRecord.binding": "invocationOwnerBinding",
+    "publisherNativeRuntime.source": "nativeTaskSource (same actual delivery-handoff V1 seven-field source)"
   }
 }

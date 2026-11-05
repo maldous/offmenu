@@ -180,3 +180,26 @@ bytes or source-only fixtures establish neither live readiness nor authority.
 Existing source owners implement these obligations; Root retains sole final
 integration/live action. This specification creates no new service, registry,
 controller, recurring manual workflow or other-project admission.
+
+## Exact observation and recovery inputs
+
+The [actor and unit contract](project-aware-intake.md#original-unit-and-invocation-preservation)
+requires an explicit selected original unit for intake and preserves actual
+gate-dict/intake identity, raw source and category-qualified generation. Resource
+ceilings retain positive integer CPU/memory, nonnegative output bytes and exact
+eighth I/O weights from `0.125`, checked by the actual capacity reader.
+
+Observer/consumer stdin is the exact operation/phase reference pair in sorted
+compact ASCII JSON plus newline. UID984 emits only its sample. Root records the
+independent final observation with process/exit, raw stdin and raw stdout sample
+hashes; stage evidence uses that composite. Separate kernel evidence remains
+required. Fresh platform and unit publisher configuration have distinct kinds
+and purposes, with no dummy unit facts or policy expansion.
+
+CurrentWork invocation state is `native-publisher-invocation-state-v1`; existing
+privileged per-call receipt kind/body stays unchanged. Unknown calls preserve
+their UUID and original capability. Only actual Root-authorized same-operation
+continuation with terminal/stopped proof can advance; historical incompatible
+graphs remain read-only reconciliation holds without conversion or replay.
+Unit outcome/refill cannot mark an issue Done without separately qualified
+full-issue authority, non-null acceptance pin and matching raw proof.

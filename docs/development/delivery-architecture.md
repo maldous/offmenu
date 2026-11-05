@@ -342,3 +342,20 @@ hooks need their own implementation and independent evidence. Unknown final
 source, desired data or actual proofs stay unknown at their respective stages;
 no dummy pins or global history/CQ/UI gate fills them. No registry, queue,
 coordinator or conversion service is introduced.
+
+## Platform preparation and unit completion
+
+The [current intake contract](project-aware-intake.md#existing-native-integration-binding-v1)
+separates minimal Root platform publisher facts from a fully qualified fresh
+unit configuration with the exact inherited policy. Capability or source
+acceptance alone grants no unit effect or credential/workspace access. A binding
+always carries nullable `full_issue_acceptance_sha256`; null allows unit-scoped
+merge/refill and reports `merge-verified/full-issue-acceptance-unbound`. Whole-issue
+Done requires matching actual qualified full-issue authority and independent proof.
+
+Invocation state has the distinct closed `native-publisher-invocation-state-v1`
+kind; privileged per-call receipt kind/body is unchanged. Historical operation
+graphs retain their bytes, UUIDs, original capability and uncertainty. Unknown
+calls remain observe/hold on the same UUID; no conversion or fresh unit attempt
+bypasses their journal. The exact schema and actual owned validators apply
+together; source specification is not installed/live acceptance.
