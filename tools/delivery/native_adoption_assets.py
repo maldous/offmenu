@@ -176,7 +176,8 @@ class Reader:
         """Read Root's existing paired declarations, without executing readers."""
         consumers=current['semantic_consumers']
         need(type(consumers) is list and len(consumers)==7
-             and [v['id'] for v in consumers]==[v[0] for v in SEMANTIC_ROLES], 'selection_declaration_slots')
+             and all(type(v) is dict and (v.get('id'),v.get('role'))==slot
+                     for v,slot in zip(consumers,SEMANTIC_ROLES)), 'selection_declaration_slots')
         baseline=consumers[5]['current']['recovery'].get('selected_readback')
         table=consumers[5]['required']['recovery'].get('selected_readback')
         need(type(baseline) is dict and set(baseline)==set(ids) and type(table) is dict
@@ -212,7 +213,7 @@ class Reader:
                          and result['outcome'] in ('returned','held','not-executed')
                          and ((result['outcome']=='held' and type(result['reason']) is str and result['reason'])
                               or (result['outcome']!='held' and result['reason'] is None)), 'selection_reader_outcome')
-            need(observations[1]['purpose']==observations[2]['purpose'],'selection_stage_purpose_agreement')
+            need(all(v['purpose']==observations[0]['purpose'] for v in observations),'selection_stage_purpose_agreement')
             purposes[ident]=observations[1]['purpose']
         for consumer in consumers[3:5]:
             original=consumer['current']['recovery'].get('selected_readback')

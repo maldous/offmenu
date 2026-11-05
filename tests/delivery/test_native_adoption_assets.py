@@ -135,6 +135,9 @@ class AssetsTests(unittest.TestCase):
             row['after_fingerprint']=a.fingerprint(a.pointer(state,row['pointer']))
         proposal['selected_header']=mint('header',header)
         consumers=current['semantic_consumers']
+        consumers[5]['current']['recovery']['selected_readback']['UNIT-1']['purpose']=purpose
+        for index in (3,4):
+            consumers[index]['current']['recovery']['selected_readback']['purpose']=purpose
         for stage in ('prepared','installed'):
             observation=consumers[5]['required']['recovery']['selected_readback'][stage]['UNIT-1']
             pending=selected['UNIT-1']['context']['pending_unit_review']
@@ -163,6 +166,9 @@ class AssetsTests(unittest.TestCase):
         self.check_case(self.purpose_case('current-context-validation'))
         with self.assertRaisesRegex(a.Refused,'selection_nonheader_changed'):
             case=self.purpose_case('metadata-recovery')
+            for index in (3,4,5):
+                value=case[0]['semantic_consumers'][index]['current']['recovery']['selected_readback']
+                (value['UNIT-1'] if index==5 else value)['purpose']='current-context-validation'
             for stage in ('prepared','installed'):
                 for index in (3,4,5):
                     value=case[0]['semantic_consumers'][index]['required']['recovery']['selected_readback'][stage]
