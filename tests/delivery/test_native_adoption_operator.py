@@ -2925,8 +2925,6 @@ class BoundMutableDataFDTests(unittest.TestCase):
         self.assertNotIn('start',fixture.events)
 
 
-if __name__ == '__main__':
-    unittest.main()
 
 
 class RetainedReaderSchemaTests(unittest.TestCase):
@@ -2971,3 +2969,7 @@ class RetainedReaderSchemaTests(unittest.TestCase):
                 dict(baseline, apis=list(reversed(baseline['apis'])))):
             with self.subTest(value=value), self.assertRaises(ValidationError):
                 validator.validate(value)
+
+
+if __name__ == '__main__':
+    unittest.main()
