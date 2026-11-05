@@ -1785,6 +1785,41 @@ class _BoundMutableData:
             if fd is not None:os.close(fd)
             raise
 
+    def mutation_permissions(self, parent, original):
+        # Ancestor identity pinning prevents redirection, not another permitted
+        # writer in this directory. Only this finite DATA parent/leaf must be
+        # Root-exclusive; no immutable-code custody exception is introduced.
+        directory=os.fstat(parent);leaf=os.fstat(original)
+        need(directory.st_uid==leaf.st_uid==0
+             and not (directory.st_mode|leaf.st_mode)&0o022,
+             'Root_data_mutation_exclusion_unproved')
+        self.attributes(parent);self.attributes(original)
+
+    @contextmanager
+    def mutation_exclusion(self, parent, name, path, metadata):
+        original=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+        try:
+            self.mutation_permissions(parent,original)
+            info=os.fstat(original)
+            need((info.st_dev,info.st_ino)==(metadata['device'],metadata['inode']),
+                 'Root_data_full_CAS')
+            # A permission check alone cannot exclude a previously opened
+            # writable handle/mapping. Linux refuses this lease in that case;
+            # unsupported filesystems also HOLD, never fall back to flock.
+            try:fcntl.fcntl(original,fcntl.F_SETLEASE,fcntl.F_RDLCK)
+            except OSError:raise Refused('Root_data_kernel_lease_unproved') from None
+            # No asynchronous handler or process-global signal policy. Poll
+            # the kernel's break-pending state at each boundary instead.
+            fcntl.fcntl(original,fcntl.F_SETOWN,0)
+            def verify():
+                self.mutation_permissions(parent,original)
+                need(fcntl.fcntl(original,fcntl.F_GETLEASE)==fcntl.F_RDLCK,
+                     'Root_data_write_lease_changed')
+            verify()
+            yield verify
+            verify()
+        finally:os.close(original)
+
     def replace(self, context, path, raw, *, uid,gid,mode,before,expected_metadata):
         need(os.getuid()==os.geteuid()==0, 'Root_data_writer_only')
         path=metadata_path(path)
@@ -1794,26 +1829,30 @@ class _BoundMutableData:
             old,metadata,attrs=self.read_at(parent,name,path)
             need(metadata==expected_metadata and digest(old)==before
                  and (uid,gid,mode)==(metadata['uid'],metadata['gid'],metadata['mode']), 'Root_data_full_CAS')
-            temporary='.'+name+'.native-'+context['operation']['operation_id']
-            verify()
-            fd=os.open(temporary,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=parent)
-            try:
-                with os.fdopen(fd,'wb',closefd=False) as stream:stream.write(raw);stream.flush()
-                os.fchown(fd,uid,gid);os.fchmod(fd,mode)
-                for key,value in attrs.items():os.setxattr(fd,key,value)
-                os.fsync(fd);sealed=os.fstat(fd)
-                verify()
+            with self.mutation_exclusion(parent,name,path,metadata) as excluded:
+                # Re-read AFTER acquiring the kernel exclusion, not just before.
                 need(self.read_at(parent,name,path)[1]==metadata, 'Root_data_full_CAS')
-                named=os.stat(temporary,dir_fd=parent,follow_symlinks=False)
-                need(stat.S_ISREG(named.st_mode) and named.st_nlink==sealed.st_nlink==1
-                     and (named.st_dev,named.st_ino)==(sealed.st_dev,sealed.st_ino), 'Root_data_temporary_substituted')
-                os.replace(temporary,name,src_dir_fd=parent,dst_dir_fd=parent)
-                os.fsync(parent);verify()
-                observed,installed,actual_attrs=self.read_at(parent,name,path)
-                need(observed==raw and (installed['device'],installed['inode'])==(sealed.st_dev,sealed.st_ino)
-                     and (installed['uid'],installed['gid'],installed['mode'])==(uid,gid,mode)
-                     and actual_attrs==attrs, 'Root_data_exact_readback')
-            finally:os.close(fd)
+                temporary='.'+name+'.native-'+context['operation']['operation_id']
+                verify()
+                fd=os.open(temporary,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=parent)
+                try:
+                    with os.fdopen(fd,'wb',closefd=False) as stream:stream.write(raw);stream.flush()
+                    os.fchown(fd,uid,gid);os.fchmod(fd,mode)
+                    for key,value in attrs.items():os.setxattr(fd,key,value)
+                    os.fsync(fd);sealed=os.fstat(fd)
+                    verify();excluded()
+                    need(self.read_at(parent,name,path)[1]==metadata, 'Root_data_full_CAS')
+                    named=os.stat(temporary,dir_fd=parent,follow_symlinks=False)
+                    need(stat.S_ISREG(named.st_mode) and named.st_nlink==sealed.st_nlink==1
+                         and (named.st_dev,named.st_ino)==(sealed.st_dev,sealed.st_ino), 'Root_data_temporary_substituted')
+                    excluded()
+                    os.replace(temporary,name,src_dir_fd=parent,dst_dir_fd=parent)
+                    os.fsync(parent);verify();excluded()
+                    observed,installed,actual_attrs=self.read_at(parent,name,path)
+                    need(observed==raw and (installed['device'],installed['inode'])==(sealed.st_dev,sealed.st_ino)
+                         and (installed['uid'],installed['gid'],installed['mode'])==(uid,gid,mode)
+                         and actual_attrs==attrs, 'Root_data_exact_readback')
+                finally:os.close(fd)
 
 
 def _root_mutable(context):

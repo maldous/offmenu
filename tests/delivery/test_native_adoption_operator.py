@@ -1815,6 +1815,7 @@ class InstallDestinationTests(unittest.TestCase):
         cut=self.save('test-cut',dict(quiescent_state=self.header['current_state']))
         kernel=self.save('test-kernel',dict(evidence=cut))
         with patch.object(adoption,'_root_boundary') as boundary,patch.object(adoption,'_root_evidence_bytes',side_effect=retain),\
+             patch.object(self.data_scope,'mutation_permissions'),\
              patch.object(adoption,'_root_cut_state',return_value=self.proposal['target_state']):
             adoption._root_install_runtime(self.context,qualified,self.target_binding,(7,8,9),kernel_before=kernel)
         self.assertGreater(boundary.call_count,len(manifest['files']))
@@ -2548,7 +2549,7 @@ class BoundMutableDataFDTests(unittest.TestCase):
         self.addCleanup(temp.cleanup);self.base=Path(temp.name)
         self.approved=self.base/'approved';self.approved.mkdir()
         self.app=self.base/'application';self.app.mkdir();self.app.chmod(0o775)
-        self.runtime=self.app/'owner';self.runtime.mkdir()
+        self.runtime=self.app/'owner';self.runtime.mkdir();self.runtime.chmod(0o755)
         self.state=self.runtime/'current-owner.json';self.state.write_bytes(b'{"whole":"F","unknown":[1,2]}\n');self.state.chmod(0o600)
         self.catalog=self.app/'catalog.json';self.catalog.write_bytes(b'{"original":"catalog"}\n');self.catalog.chmod(0o600)
         self.template=self.runtime/'review-template.json';self.template.write_bytes(b'{"review":"old"}\n');self.template.chmod(0o640)
@@ -2594,6 +2595,19 @@ class BoundMutableDataFDTests(unittest.TestCase):
                 patch.object(adoption,'_guard_protected',side_effect=approved)):
             seam.start();self.addCleanup(seam.stop)
         self.scope=adoption._root_mutable(self.context)
+        # This unprivileged fixture cannot create Root-owned DATA. Model only
+        # that unavailable authority condition; leases, handles, permissions,
+        # namespace, CAS, writes and readback are real. Separate negatives call
+        # the unpatched production qualification on actual UID1000 data.
+        self.real_mutation_permissions=self.scope.mutation_permissions
+        def root_data_permissions(parent,original):
+            directory=os.fstat(parent);leaf=os.fstat(original)
+            self.assertEqual(directory.st_uid,1000);self.assertEqual(leaf.st_uid,1000)
+            adoption.need(not (directory.st_mode|leaf.st_mode)&0o022,
+                          'Root_data_mutation_exclusion_unproved')
+            self.scope.attributes(parent);self.scope.attributes(original)
+        seam=patch.object(self.scope,'mutation_permissions',side_effect=root_data_permissions)
+        seam.start();self.addCleanup(seam.stop)
 
     def write(self,path=None,raw=b'{"whole":"TQ","unknown":[1,2]}\n',metadata=None):
         path=self.state if path is None else path
@@ -2714,6 +2728,75 @@ class BoundMutableDataFDTests(unittest.TestCase):
     def test_lock_file_retains_existing_Root_owner_requirement(self):
         path=self.runtime/'coordinator.lock';path.touch();path.chmod(0o600)
         with self.assertRaisesRegex(ValueError,'lock_owner'):self.scope.open_lock(path)
+
+    def test_actual_user_owned_destination_holds_before_temporary_or_replace(self):
+        before=self.state.read_bytes()
+        with patch.object(self.scope,'mutation_permissions',side_effect=self.real_mutation_permissions),\
+             patch.object(adoption.os,'replace') as replace,\
+             self.assertRaisesRegex(ValueError,'mutation_exclusion_unproved'):
+            self.write()
+        replace.assert_not_called();self.assertEqual(self.state.read_bytes(),before)
+        self.assertEqual(list(self.runtime.glob('.*.native-*')),[])
+
+    def test_preexisting_writable_handle_refuses_kernel_lease_before_any_replace(self):
+        before=self.state.read_bytes();writer=os.open(self.state,os.O_WRONLY)
+        try:
+            with patch.object(adoption.os,'replace') as replace,\
+                 self.assertRaisesRegex(ValueError,'kernel_lease_unproved'):self.write()
+            replace.assert_not_called();self.assertEqual(self.state.read_bytes(),before)
+            self.assertEqual(list(self.runtime.glob('.*.native-*')),[])
+        finally:os.close(writer)
+
+    def test_unavailable_kernel_lease_holds_without_lock_or_CAS_fallback(self):
+        before=self.state.read_bytes();real_fcntl=adoption.fcntl.fcntl;commands=[]
+        def unavailable(fd,command,*args):
+            commands.append(command)
+            if command==adoption.fcntl.F_SETLEASE:raise OSError('synthetic unsupported filesystem')
+            return real_fcntl(fd,command,*args)
+        with patch.object(adoption.fcntl,'fcntl',side_effect=unavailable),\
+             patch.object(adoption.os,'replace') as replace,\
+             self.assertRaisesRegex(ValueError,'kernel_lease_unproved'):
+            self.write()
+        replace.assert_not_called();self.assertEqual(self.state.read_bytes(),before)
+        self.assertEqual(commands,[adoption.fcntl.F_SETLEASE])
+
+    def test_same_leaf_writer_after_final_CAS_is_kernel_blocked_and_prefix_holds(self):
+        before=self.state.read_bytes();real_replace=os.replace;attempts=[]
+        def mutate_after_final_CAS(src,dst,**kwargs):
+            # Exactly the independent125 interval. O_NONBLOCK avoids waiting
+            # for the kernel lease timeout in this single-threaded probe.
+            try:writer=os.open(self.state,os.O_WRONLY|os.O_TRUNC|os.O_NONBLOCK)
+            except BlockingIOError:attempts.append('kernel-blocked-before-truncate')
+            else:
+                try:os.write(writer,b'{"whole":"concurrent-new-Q","unknown":[1,2]}\n')
+                finally:os.close(writer)
+                self.fail('uncooperative final-interval writer was not excluded')
+            self.assertEqual(self.state.read_bytes(),before)
+            return real_replace(src,dst,**kwargs)
+        with patch.object(adoption.os,'replace',side_effect=mutate_after_final_CAS),\
+             self.assertRaisesRegex(ValueError,'write_lease_changed'):
+            self.write()
+        self.assertEqual(attempts,['kernel-blocked-before-truncate'])
+        self.assertEqual(self.state.read_bytes(),b'{"whole":"TQ","unknown":[1,2]}\n')
+        # The actual rename prefix remains. The break-pending kernel state
+        # makes success impossible, even though installed readback would match.
+
+    def test_unproven_group_writable_parent_holds_even_with_Root_UID_authority_seam(self):
+        self.runtime.chmod(0o775)
+        with self.assertRaisesRegex(ValueError,'mutation_exclusion_unproved'):self.write()
+
+    def test_kernel_lease_failure_in_transaction_keeps_attempt_and_never_restarts(self):
+        fixture=TransactionFlowTests(methodName='runTest');fixture.setUp();self.addCleanup(fixture.doCleanups)
+        fixture.context['_mutable_data']=self.scope;real_replace=os.replace;calls=[]
+        def break_lease_then_replace(src,dst,**kwargs):
+            with self.assertRaises(BlockingIOError):os.open(self.state,os.O_WRONLY|os.O_NONBLOCK)
+            calls.append('blocked-writer');return real_replace(src,dst,**kwargs)
+        with patch.object(adoption,'_root_install_runtime',side_effect=lambda *a,**kw:self.write()),\
+             patch.object(adoption.os,'replace',side_effect=break_lease_then_replace):
+            with self.assertRaisesRegex(ValueError,'write_lease_changed'):adoption._root_transaction(fixture.context)
+            events=list(fixture.events);result=adoption._root_transaction(fixture.context)
+        self.assertEqual(result['status'],'attempt-outcome-held');self.assertEqual(events,fixture.events)
+        self.assertNotIn('start',events);self.assertEqual(calls,['blocked-writer'])
 
     def test_capacity_and_original_observation_are_finite_readonly_data(self):
         self.assertEqual(self.scope.read(self.capacity)[0],self.capacity.read_bytes())
