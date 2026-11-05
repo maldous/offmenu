@@ -1,0 +1,428 @@
+"""Consumer SDK joins and measured semantic refusals; no actual owner admission.
+
+The shared graph/custody and physical runtime probes are separately tested by
+settings' owner. Here that trusted graph/probe seam is injected; real V1 record
+validation, file/hash/readback joins and Root036 pure named validators run.
+"""
+import copy
+from datetime import datetime, timezone
+import importlib
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/delivery'))
+import native_adoption_consumer_validator as C
+S = C.settings
+
+ROOT = Path(__file__).resolve().parents[2]
+BASIS = ROOT
+
+
+class Fixture:
+    def __init__(self, directory, stage='prepared'):
+        self.root = Path(directory); self.stage = stage; self.counter = 0
+        self.schema = json.loads((ROOT / 'contracts/native-adoption-v1.schema.json').read_text())
+        self.now = datetime.now(timezone.utc).isoformat()
+        self.op_ref = self.ref({'intent': 'synthetic'}); self.source = dict(head='b'*40, tree='c'*40)
+        paths = set((BASIS/'tools/delivery').glob('*.py')) | set((BASIS/'src/offmenu').rglob('*.py'))
+        # Include the test harness only in these synthetic import observations.
+        for module in tuple(sys.modules.values()):
+            name = getattr(module,'__file__',None)
+            if name and Path(name).resolve().is_relative_to(BASIS):
+                paths.add(Path(name).resolve())
+        self.pins = {str(p.relative_to(BASIS)): S.sha(p.read_bytes()) for p in paths}
+        sys.path[:0] = [str(BASIS/'tools/delivery'), str(BASIS/'src')]
+        self.adapter = importlib.import_module('stokowski_adapter')
+        self.prepare = importlib.import_module('stokowski_prepare')
+        self.project = '11111111-1111-1111-1111-111111111111'
+        self.policy = dict(schema='offmenu-owner-policy-intake/1', owner='owner', source_head='b'*40,
+            source_branch='feature/synthetic', coordinator_runtime=str(self.root), expires_at=9999999999,
+            resource_ceiling=dict(cpu_millis=1,memory_bytes=1,io_slots=.125,output_bytes=0),
+            provider_requirements=dict(requested_model=self.adapter.MODEL,requested_effort='medium',route='codex-chatgpt',session_ceiling=1,max_age_seconds=300,checked_at_max_future_skew_seconds=5), installation=self.ref({'installation':'synthetic'}), contracts={})
+        grant = dict(parent_role='native-coding-v1', project_id=self.project,
+            team_id='22222222-2222-2222-2222-222222222222', producer=dict(kind='agent',
+            source_path='tools/delivery/stokowski_worker.py', source_sha256=self.pins['tools/delivery/stokowski_worker.py']),
+            scope=['src/synthetic.js'],rights='source-only-synthetic',acceptance=['Exact synthetic behavior'])
+        self.policy['new_work'] = dict(version=1,grants=[grant])
+        self.cfg = dict(version=1,owner='owner',runtime_root=str(self.root),catalog=str(self.root/'catalog.json'),
+            source_head='b'*40,source_sha256=self.pins,workflow_sha256='a'*64,policy_sha256='a'*64,
+            installation_sha256='a'*64, native_harness_boundaries={})
+        self.template = dict(schema='native-review-template-v1', owner='owner',reviewer_owner='reviewer',
+            project_id='derived',source_head='b'*40,source_sha256=self.pins,installation_sha256='a'*64,
+            source_root='derived',validation_receipt_name='validation-receipt.json',provider='codex-chatgpt',
+            model=self.adapter.MODEL,effort='medium',resources='derived',acceptance='derived',timeout_seconds=60,
+            require_stopped_child=True,role='native-review-read-only',producer=dict(
+                git_author=dict(name='Synthetic',email='synthetic@example.invalid'),source_repository=str(ROOT)))
+        self.cfg['owner_intake_policy'] = self.ref(self.policy)
+        self.cfg['native_review_template'] = self.ref(self.template)
+        self.cfg_ref = self.ref(self.cfg)
+        self.records = {}
+        self.units = []
+        rows = []
+        state = dict(config_sha256=self.cfg_ref['sha256'],tasks={},native_harness_publisher_invocations={},unknown_history={'keep':[1,2]})
+        for i,name in enumerate(['UIF-901','UIF-733']):
+            issue_id = str(i+3)*8+'-'+str(i+3)*4+'-'+str(i+3)*4+'-'+str(i+3)*4+'-'+str(i+3)*12
+            binding=dict(issue_id=issue_id,project_id=self.project,owner='owner',unit_sha256='e'*64,
+                packet_sha256='f'*64,operation_id=str(i+1)*64,phase='integration')
+            selected=dict(binding=binding,context=dict(pending_unit_review=dict(source_head='b'*40,source_sha256=self.pins),unknown='retain'),packet={'unit':name})
+            self.records[name]=selected
+            state['tasks'][name]=dict(native_harness=dict(selection_sha256=S.fp(selected)),unknown={'history':i})
+            state['native_harness_publisher_invocations'][binding['operation_id']]=dict(selection_sha256=S.fp(selected),unknown_call='retain')
+            gate={'original_gate':name};identity_ref=self.ref(dict(version=1,kind='native-adoption-unit-identity-v1',category='native-unit',fingerprint=S.fp(gate),evidence=self.ref(gate),reader='CurrentWork.gate_binding'))
+            source=dict(repository='maldous/offmenu',head='d'*40,tree='e'*40,branch='feature/synthetic',checkout=str(self.root),accepted=None,ref=None)
+            source_ref=self.ref(source)
+            unit=dict(version=1,kind='native-adoption-original-unit-v1',identifier=name,project_id=self.project,role='synthetic',generation=None,
+                original_qualification=self.ref({'original':'qualification'}),original_attempt=self.ref({'original':'attempt'}),identityRef=identity_ref,sourceRef=source_ref)
+            self.units.append(unit);rows.append(dict(identifier=name,before_fingerprint=S.fp(selected),after_fingerprint=S.fp(selected),invariant_identity=S.fp(gate),invariant_source=source_ref['sha256'],invariant_generation=None))
+        self.state=state; self.state_ref=self.ref(state);self.selections_ref=self.ref(self.records)
+        self.publisher=dict(version=1,kind='native-adoption-publisher-sample-v1',operation=self.op_ref,stage=stage,
+            source=self.source,actor=dict(uid=984,gid=976),publisher_closure_sha256='a'*64,
+            publisher_project_ids=[self.project],owner_python_sha256='d'*64,
+            publisher_policy_provenance={'source_ref':self.ref({'policy':'actual'}),'phase':stage,
+                'source_role':'before' if stage=='baseline' else 'target',
+                'mode':'candidate-approved-public-spec' if stage=='prepared' else 'current-sealed-policy'},
+            public_view=dict(schema='offmenu-native-publication-capabilities/1',owner='owner',controller_runtime=str(self.root),
+                source=dict(head='b'*40,sha256=self.pins),profiles={'source-only':{'allowed_paths':['src/synthetic.js']}}))
+        self.stage_ref=self.ref({'evidence':self.ref({'publisher':'Root observation'})})
+        self.sample=dict(version=1,kind='native-adoption-runtime-sample-v1',operation=self.op_ref,stage=stage,
+            actor=dict(role='consumer',uid=1000,gid=1000),observed_at=self.now,configuration=self.cfg_ref,source=self.source,
+            source_root=str(BASIS),runtime_root=str(self.root),install_root=str(self.root),python=self.ref({'python':'earlier'}),
+            binding_value={'binding':'measured'},git_evidence=dict(version=1,kind='native-adoption-git-evidence-v1',source=self.source,repository=str(ROOT),source_root=str(BASIS)),
+            import_closure=dict(version=1,kind='native-adoption-import-closure-v1',source=self.source,files=self.pins),
+            full_state=self.state_ref,selections=self.selections_ref,selected_records=self.records,
+            selection_measurements={n:{'record_fingerprint':S.fp(v)}for n,v in self.records.items()},
+            state_before_sha256=self.state_ref['sha256'],state_after_sha256=self.state_ref['sha256'],
+            mode='prepared-static-only' if stage=='prepared' else 'actual-current-work',
+            apis=[] if stage=='prepared' else ['stokowski_adapter.CurrentWork(read_only=True)','CurrentWork.guard()','stokowski_adapter.current_config'])
+        self.readback=dict(version=1,kind='native-adoption-current-work-readback-v1',operation=self.op_ref,stage=stage,
+            actor={'uid':1000},observed_at=self.now,configuration=self.cfg_ref,full_state=self.state_ref,selections=self.selections_ref,
+            source=self.source,mode=self.sample['mode'],apis=self.sample['apis'],evidence=self.ref(self.sample))
+        self.runtime=dict(version=1,kind='native-adoption-runtime-proof-v1',operation=self.op_ref,stage=stage,
+            actor=self.sample['actor'],observed_at=self.now,configuration=self.cfg_ref,binding=self.ref(self.sample['binding_value']),source=self.source,
+            source_root=str(BASIS),runtime_root=str(self.root),install_root=str(self.root),python=self.sample['python'],
+            git_evidence=self.ref(self.sample['git_evidence']),import_closure=self.ref(self.sample['import_closure']),evidence=self.ref(self.readback))
+        self.runtime_ref=self.ref(self.runtime)
+        (self.root/'current-owner.json').write_bytes(S.wire(self.state))
+        self.graph=dict(schema=self.schema,operation_ref=self.op_ref,phase_ref=self.ref({'phase':'synthetic'}),
+            operation=dict(mechanism_pins=dict(consumer_validator=S.sha(Path(C.__file__).read_bytes())),
+                project_scope=dict(projects=[dict(project_id=self.project,roles=['synthetic'])])),
+            phase=dict(phase='validate',proofs=dict(runtime=self.runtime_ref,stage_capture=self.stage_ref)),
+            current=dict(original_units=self.units,proof_freshness=dict(max_age_seconds=3600,max_future_skew_seconds=10)),
+            header=dict(rows=rows,current_configuration=self.cfg_ref,current_state=self.state_ref,current_selection=self.selections_ref),
+            proposal=dict(configuration=self.cfg_ref,policy=self.cfg['owner_intake_policy'],review_template=self.cfg['native_review_template'],target_state=self.state_ref,target_selection=self.selections_ref,selected_header=self.ref({'reviewed':'header'})))
+        # Expected semantic data is frozen ONCE. Subsequent mutation cases never
+        # regenerate it; they must fail actual measurement/reader comparisons.
+        boundaries=dict(zip(C.IDS[3:5],self.records))
+        self.capture=dict(configuration=self.cfg,policy=self.policy,review_template=self.template,state=self.state)
+        measured=C.projections(self.capture,self.sample,self.publisher,boundaries)
+        roles=['owner-code-config','policy-role-profile','review-template','boundary-primary','boundary-secondary','selected-state-header','publisher-capability']
+        self.declared=dict(version=1,kind='native-adoption-consumer-settings-v1',operation=self.op_ref,
+            current_selection=self.selections_ref,source_package=self.ref({'package':'synthetic'}),stage=stage,
+            proofs=dict(stage_capture=self.stage_ref,python=self.sample['python'],runtime=self.runtime_ref),
+            semantic_consumers=[dict(id=n,role=role,current=copy.deepcopy(measured[n]),required=copy.deepcopy(measured[n]))for n,role in zip(C.IDS,roles)])
+        self.graph['current']['semantic_consumers']=copy.deepcopy(self.declared['semantic_consumers'])
+        self.settings_ref=self.ref(self.declared);self.graph['phase']['proofs']['consumer_settings']=self.settings_ref
+
+    def installed(self, *, intake=False):
+        self.stage='installed';self.sample['stage']='installed';self.readback['stage']='installed';self.runtime['stage']='installed'
+        apis=['stokowski_adapter.CurrentWork(read_only=True)','CurrentWork.guard()','stokowski_adapter.current_config']
+        self.sample.update(mode='actual-current-work',apis=apis);self.readback.update(mode='actual-current-work',apis=apis)
+        self.publisher['stage']='installed';self.publisher['publisher_policy_provenance'].update(phase='installed',mode='current-sealed-policy')
+        self.declared['stage']='installed'
+        self.current=types.SimpleNamespace(config=self.cfg,state=self.state,runtime=self.root,read_only=True)
+        self.calls=[]
+        self.current.guard=lambda:self.calls.append('guard')
+        self.current.postcoding_template=lambda identifier:(self.calls.append(('template',identifier)) or self.template)
+        self.current.context=lambda identifier,**kw:self.calls.append(('context',identifier,kw))
+        self.current.gate_binding=lambda issue,**kw:({'original_gate':issue.identifier})
+        self.seal_runtime()
+        return self.current
+
+    def intake(self):
+        current=self.installed(intake=True);self.graph['phase']['phase']='intake'
+        from symphony_capacity import digest
+        name='UIF-991';generation='7'*64
+        origin_policy=dict(self.policy);origin_policy['coordinator_runtime']=str(self.root)
+        origin_ref=self.ref(origin_policy);origin_cfg=dict(self.cfg,owner_intake_policy=origin_ref)
+        workspace=self.root/'qualification';workspace.mkdir()
+        self.spec=dict(workspace=str(workspace),branch='feature/original',head='d'*40,
+            resources=dict(cpu_millis=1,memory_bytes=1,io_slots=1,output_bytes=1),output='output.json')
+        def native_ref(path,value):
+            raw=self.prepare._publication_bytes(value);path.write_bytes(raw)
+            return dict(path=str(path),sha256=S.sha(raw))
+        spec_ref=native_ref(workspace/'spec.json',self.spec)
+        self.authority=dict(qualification=spec_ref)
+        record=dict(reference='original-qualification',owner_policy=origin_ref,selection=dict(project_id=self.project),
+            qualification_intent=dict(spec=spec_ref),unknown={'retained':[4,5]})
+        binding=dict(branch=self.spec['branch'],head=self.spec['head'],owner=origin_cfg['owner'],write_roots=[self.spec['output']],
+                     resources=self.spec['resources'],task_sha256=digest(self.spec))
+        lease='qualification-'+digest(dict(runtime=str(self.root),reference=record['reference']))[:48]
+        output=dict(schema='offmenu-qualification-proposal/1',missing_inputs=[],proposal='original')
+        output_ref=native_ref(workspace/'output.json',output)
+        intent=dict(lease=lease,binding=binding)
+        result=dict(lease=lease,origin='native-qualification',status='succeeded',child_tree_gone=True,exit_code=0,
+            turn_completed=True,requested_model=self.prepare.MODEL,requested_effort='medium',provider_route='codex-chatgpt',
+            authority='proposal-only',output_sha256=output_ref['sha256'],proposal=output)
+        intent_ref=native_ref(workspace/'intent.json',intent);result_ref=native_ref(workspace/'result.json',result)
+        self.pool=self.root/'state.sqlite'
+        with sqlite3.connect(self.pool)as db:
+            db.execute('create table leases(id text,binding text,fingerprint text,status text,outcome text)')
+            db.execute('insert into leases values(?,?,?,?,?)',(lease,json.dumps(binding),digest(binding),'finished','succeeded'))
+        (self.root/'capacity-policy.json').write_bytes(S.wire(dict(symphony=dict(pool_path=str(self.root)))))
+        original=dict(web_qualifications={generation:record},unknown_intake={'preserve':True})
+        self.state['intake']={name:original};(self.root/'current-owner.json').write_bytes(S.wire(self.state))
+        self.sample['full_state']=self.ref(self.state);self.readback['full_state']=self.sample['full_state'];self.graph['proposal']['target_state']=self.sample['full_state']
+        identity=self.ref(dict(version=1,kind='native-adoption-unit-identity-v1',category='retained-intake',fingerprint=S.fp(record),evidence=self.ref(record),reader='stokowski_prepare.owner_policy_web_intake'))
+        self.original_source=dict(repository='maldous/offmenu',head='d'*40,tree='e'*40,branch='feature/original',checkout=str(workspace),accepted=None,ref=None)
+        unit=dict(version=1,kind='native-adoption-original-unit-v1',identifier=name,project_id=self.project,role='synthetic',generation=generation,
+            original_qualification=spec_ref,original_attempt=result_ref,identityRef=identity,sourceRef=self.ref(self.original_source))
+        # Missing/unselected evidence is intentionally unrelated to this intake.
+        unused=copy.deepcopy(unit);unused['identifier']='UIF-992';unused['identityRef']={'path':str(self.root/'absent'),'sha256':'1'*64}
+        self.graph['current']['original_units']=[*self.units,unused,unit]
+        self.graph['phase']['proofs']['selected_original_unit']=self.ref(unit);self.selected_unit=unit
+        refs=dict(spec=spec_ref,intent=intent_ref,result=result_ref,output=output_ref,origin_policy=origin_ref)
+        self.origin_cfg=origin_cfg;self.origin_policy=origin_policy;self.original_record=record
+        self.fake_refs=refs
+        self.seal_runtime()
+        # The real Root036 Pool reader below performs its actual SQLite mode=ro
+        # SELECT and ALL terminal/intent/result/output checks. Only pre-authorised
+        # producer-front data is injected; no fake completed-row callback.
+        self.patches=[patch.object(self.prepare,'owner_intake_policy',side_effect=lambda cfg:self.policy),
+            patch.object(self.prepare,'_owner_web_record',side_effect=lambda *args:(record,origin_cfg,origin_policy)),
+            patch.object(self.prepare,'owner_qualification_spec',return_value=(self.spec,self.authority)),
+            patch.object(self.prepare,'owner_policy_authority',return_value=({},self.authority)),
+            patch.object(self.prepare,'qualification_directory',side_effect=lambda p:Path(p)),
+            patch.object(self.prepare,'owner_policy_task_source',return_value=self.original_source)]
+        def read_intake(cfg,identifier,require_admission=False):
+            if identifier!=name or require_admission:raise ValueError('unexpected intake/admission')
+            self.prepare._owner_qualification_proof(origin_cfg,origin_policy,record)
+            return dict(admission=None,role='synthetic',qualification_refs=refs)
+        self.read_intake=read_intake
+        self.patches.append(patch.object(self.prepare,'owner_policy_web_intake',side_effect=read_intake))
+        return unit
+
+    def run_intake(self):
+        from contextlib import ExitStack
+        with ExitStack()as stack:
+            for p in self.patches:stack.enter_context(p)
+            stack.enter_context(patch.object(S,'consumer_actor'));stack.enter_context(patch.object(S,'sealed'))
+            stack.enter_context(patch.object(S,'load_v1_graph',return_value=self.graph))
+            stack.enter_context(patch.object(S,'settings_value',return_value=copy.deepcopy(self.declared)))
+            stack.enter_context(patch.object(S,'measure_runtime',return_value=(copy.deepcopy(self.sample),self.current)))
+            return C.validate(self.op_ref,self.settings_ref,self.graph['phase_ref'],mode='intake')
+
+    def ref(self,value):
+        self.counter+=1;p=self.root/('record-%d.json'%self.counter);raw=S.wire(value);p.write_bytes(raw)
+        return dict(path=str(p),sha256=S.sha(raw))
+
+    def seal_runtime(self):
+        self.readback['evidence']=self.ref(self.sample);self.runtime['evidence']=self.ref(self.readback)
+        self.runtime_ref=self.ref(self.runtime);self.graph['phase']['proofs']['runtime']=self.runtime_ref
+        self.declared['proofs']['runtime']=self.runtime_ref
+        self.settings_ref=self.ref(self.declared);self.graph['phase']['proofs']['consumer_settings']=self.settings_ref
+
+    def run(self):
+        with patch.object(S,'consumer_actor'),patch.object(S,'sealed'),patch.object(S,'load_v1_graph',return_value=self.graph),\
+             patch.object(S,'settings_value',return_value=copy.deepcopy(self.declared)),\
+             patch.object(S,'measure_runtime',return_value=(copy.deepcopy(self.sample),None)),\
+             patch.object(S,'publisher_observation',return_value=({}, {}, self.publisher)):
+            return C.validate(self.op_ref,self.settings_ref,self.graph['phase_ref'])
+
+
+class ConsumerValidatorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.f=Fixture(self.temp.name)
+
+    def test_prepared_semantics_real_named_v1_validators_and_exact_carrier(self):
+        f=self.f;before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()}
+        value=f.run()
+        self.assertEqual([v['id']for v in value['consumers']],C.IDS)
+        self.assertTrue(all(set(v['current'])==set(C.AXES)for v in value['consumers']))
+        self.assertEqual(value['current_work'],f.runtime['evidence'])
+        self.assertEqual(value['evidence'],f.readback['evidence'])
+        self.assertEqual(value['consumers'][3]['current']['scope_permissions']['issue_id'],f.records['UIF-901']['binding']['issue_id'])
+        self.assertEqual(value['consumers'][6]['current']['validation']['qualification_uid'],984)
+        self.assertEqual(value['consumers'][5]['current']['recovery']['whole_state_sha256'],S.fp(f.state))
+        self.assertEqual({p:p.read_bytes()for p in before},before)
+        self.assertEqual(list(f.root.rglob('*')),list(before))
+
+    def test_every_declared_axis_is_checked_not_echoed(self):
+        f=self.f
+        for slot in range(7):
+            for axis in C.AXES:
+                old=copy.deepcopy(f.declared['semantic_consumers'][slot]['required'][axis])
+                f.declared['semantic_consumers'][slot]['required'][axis]['unexpected-permission']=True
+                f.settings_ref=f.ref(f.declared);f.graph['phase']['proofs']['consumer_settings']=f.settings_ref
+                with self.subTest(slot=slot,axis=axis),self.assertRaisesRegex(ValueError,'actual_semantic_drift'):f.run()
+                f.declared['semantic_consumers'][slot]['required'][axis]=old
+
+    def test_policy_role_grant_and_template_drift_refused_by_actual_readers(self):
+        f=self.f
+        f.policy['new_work']['grants'][0]['rights']='write-anything'
+        f.cfg['owner_intake_policy']=f.ref(f.policy)
+        f.graph['proposal']['policy']=f.cfg['owner_intake_policy']
+        f.cfg_ref=f.ref(f.cfg);f.sample['configuration']=f.cfg_ref
+        f.runtime['configuration']=f.cfg_ref;f.readback['configuration']=f.cfg_ref
+        f.graph['proposal']['configuration']=f.cfg_ref;f.seal_runtime()
+        with self.assertRaises(ValueError):f.run()
+
+    def test_explicit_boundary_ids_no_first_record_or_issue_constant(self):
+        f=self.f
+        f.sample['selected_records']=dict(reversed(list(f.records.items())));f.seal_runtime()
+        self.assertEqual(f.run()['consumers'][3]['current']['scope_permissions']['issue_id'],f.records['UIF-901']['binding']['issue_id'])
+        f.declared['semantic_consumers'][3]['required']['scope_permissions']['issue_id']='foreign'
+        f.graph['current']['semantic_consumers']=copy.deepcopy(f.declared['semantic_consumers'])
+        f.settings_ref=f.ref(f.declared);f.graph['phase']['proofs']['consumer_settings']=f.settings_ref
+        with self.assertRaisesRegex(ValueError,'exact_boundary_selection'):f.run()
+
+    def test_wrong_raw_sample_actor_source_and_readback_rejected(self):
+        f=self.f
+        original=copy.deepcopy(f.runtime)
+        for field,value in [('evidence',f.readback['evidence']),('source',dict(head='d'*40,tree='e'*40))]:
+            f.runtime=copy.deepcopy(original);f.runtime[field]=value
+            f.runtime_ref=f.ref(f.runtime);f.graph['phase']['proofs']['runtime']=f.runtime_ref
+            f.declared['proofs']['runtime']=f.runtime_ref;f.settings_ref=f.ref(f.declared);f.graph['phase']['proofs']['consumer_settings']=f.settings_ref
+            with self.subTest(field=field),self.assertRaises(ValueError):f.run()
+        f.runtime=original;f.readback['actor']={'uid':984};f.seal_runtime()
+        with self.assertRaises(ValueError):f.run()
+
+    def test_actual_probe_drift_cannot_be_filled_from_old_proof(self):
+        f=self.f;changed=copy.deepcopy(f.sample);changed['selected_records']['UIF-901']['context']['unknown']='drift'
+        with patch.object(S,'sealed'),patch.object(S,'measure_runtime',return_value=(changed,None)):
+            with self.assertRaisesRegex(ValueError,'actual_runtime_sample_drift'):C._measured(f.graph,'prepared')
+
+    def test_preserved_source_generation_and_unknown_history(self):
+        f=self.f;f.units[0]['generation']='a'*64
+        with self.assertRaisesRegex(ValueError,'original_header_invariants|native_generation_absent'):f.run()
+        f.units[0]['generation']=None;f.state['unknown_history']['keep'].append('drift')
+        f.sample['full_state']=f.ref(f.state);f.graph['proposal']['target_state']=f.sample['full_state'];f.readback['full_state']=f.sample['full_state'];f.seal_runtime()
+        with self.assertRaisesRegex(ValueError,'actual_semantic_drift'):f.run()
+
+    def test_exact_settings_binding_and_mechanism_refusals_precede_measurement(self):
+        f=self.f
+        with patch.object(S,'consumer_actor'),patch.object(S,'load_v1_graph',return_value=f.graph),patch.object(S,'measure_runtime')as probe:
+            with self.assertRaisesRegex(ValueError,'exact_phase_settings_ref'):
+                C.validate(f.op_ref,dict(path=f.settings_ref['path'],sha256='a'*64),f.graph['phase_ref'])
+            f.graph['operation']['mechanism_pins']['consumer_validator']='0'*64
+            with self.assertRaisesRegex(ValueError,'actual_consumer_mechanism_pin'):
+                C.validate(f.op_ref,f.settings_ref,f.graph['phase_ref'])
+            probe.assert_not_called()
+
+    def test_canonical_two_ref_wire_and_finite_phase_mode(self):
+        f=self.f;phase=f.ref({'phase':'intake','proofs':{'consumer_settings':f.settings_ref}})
+        raw=S.actor_wire(f.op_ref,phase)
+        with patch.object(S,'consumer_actor'),patch.object(S,'sealed'),patch.object(C,'validate',return_value={'ok':'synthetic'})as call:
+            self.assertEqual(C.validate_wire(raw),{'ok':'synthetic'})
+            call.assert_called_once_with(f.op_ref,f.settings_ref,phase,mode='intake')
+            for bad in [raw[:-1],raw+b'\n',b'{"payload":{}}\n',S.wire({'operation_ref':f.op_ref,'phase_ref':phase,'settings':f.settings_ref})+b'\n']:
+                with self.subTest(bad=bad[:20]),self.assertRaises(ValueError):C.validate_wire(bad)
+        with self.assertRaisesRegex(ValueError,'fixed_validator_mode'):
+            C.validate({}, {}, {},mode='callback')
+
+    def test_intake_refuses_prepared_or_unselected_unit_without_new_claim(self):
+        f=self.f
+        with self.assertRaisesRegex(ValueError,'intake_requires_actual_current_work'):
+            C._intake(f.graph,f.declared)
+        f.declared['stage']='installed';f.graph['phase']['proofs']['selected_original_unit']=f.ref(dict(f.units[0],identifier='UIF-999'))
+        with patch.object(S,'sealed'),self.assertRaisesRegex(ValueError,'exact_selected_original_unit'):
+            C._intake(f.graph,f.declared)
+
+
+    def test_installed_actual_reader_calls_and_raw_state_immutability(self):
+        f=self.f;current=f.installed();before=(f.root/'current-owner.json').read_bytes()
+        sources={u['identifier']:S.load(u['sourceRef'])for u in f.units}
+        with patch.object(S,'consumer_actor'),patch.object(S,'sealed'),patch.object(S,'load_v1_graph',return_value=f.graph),\
+             patch.object(S,'settings_value',return_value=f.declared),patch.object(S,'measure_runtime',return_value=(copy.deepcopy(f.sample),current)),\
+             patch.object(S,'publisher_observation',return_value=({}, {}, f.publisher)),\
+             patch.object(f.prepare,'owner_intake_policy',return_value=f.policy),\
+             patch.object(f.prepare,'owner_policy_task_source',side_effect=lambda cfg,name,project:sources[name]):
+            self.assertEqual(C.validate(f.op_ref,f.settings_ref,f.graph['phase_ref'])['stage'],'installed')
+        self.assertIn('guard',f.calls)
+        self.assertIn(('template','UIF-901'),f.calls)
+        self.assertEqual({c[1]for c in f.calls if type(c)is tuple and c[0]=='context'},set(f.records))
+        self.assertEqual((f.root/'current-owner.json').read_bytes(),before)
+
+    def test_intake_real_readonly_pool_reader_and_one_selected_original(self):
+        f=self.f;unit=f.intake();before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()}
+        value=f.run_intake()
+        self.assertEqual(value['original_unit'],unit)
+        self.assertEqual(value['finished_pool'],f.fake_refs['result'])
+        self.assertEqual(value['current_work'],f.runtime['evidence'])
+        self.assertEqual(value['original_origin'],f.original_record['owner_policy'])
+        self.assertEqual(value['record_fingerprint'],S.fp(f.original_record))
+        self.assertEqual(value['current_admission'],dict(mode='original-readback-only',require_admission=False,no_new_claim=True))
+        self.assertEqual({p:p.read_bytes()for p in before},before)
+        self.assertEqual(set(f.root.rglob('*')),set(before)|{f.root/'qualification'})
+
+    def test_missing_unknown_or_cancelled_original_pool_row_never_qualifies(self):
+        f=self.f;f.intake()
+        for status,outcome in [('running',None),('finished','cancelled'),('finished','unknown')]:
+            with sqlite3.connect(f.pool)as db:db.execute('update leases set status=?,outcome=?',(status,outcome))
+            with self.subTest(status=status,outcome=outcome),self.assertRaisesRegex(RuntimeError,'receipt_or_missing_inputs'):
+                f.run_intake()
+        with sqlite3.connect(f.pool)as db:db.execute('delete from leases')
+        with self.assertRaisesRegex(RuntimeError,'receipt_or_missing_inputs'):f.run_intake()
+
+    def test_intake_result_drift_wrong_role_and_changed_source_are_scoped_refusals(self):
+        f=self.f;f.intake();original=(f.root/'qualification/result.json').read_bytes()
+        (f.root/'qualification/result.json').write_bytes(original+b' ')
+        with self.assertRaises(ValueError):f.run_intake()
+        (f.root/'qualification/result.json').write_bytes(original)
+        original_patch=f.patches[-1]
+        f.patches[-1]=patch.object(f.prepare,'owner_policy_web_intake',side_effect=
+            lambda *a,**kw:dict(f.read_intake(*a,**kw),role='foreign'))
+        with self.assertRaisesRegex(ValueError,'actual_original_intake_reader'):f.run_intake()
+        f.patches[-1]=original_patch
+        f.original_source['head']='9'*40
+        with self.assertRaisesRegex(ValueError,'original_task_source'):f.run_intake()
+
+
+    def test_observed_baseline_bytes_are_not_authorised_declarations(self):
+        f=self.f;observed_template=dict(f.template,schema='historical-observed-evidence')
+        observed_template_ref=f.ref(observed_template)
+        observed_cfg=dict(f.cfg,native_review_template=observed_template_ref)
+        cfgref=f.ref(observed_cfg);f.graph['header']['current_configuration']=cfgref
+        for label,observed,authorised in [('configuration',cfgref,f.cfg_ref),
+                ('policy',f.cfg['owner_intake_policy'],f.graph['proposal']['policy']),
+                ('review_template',observed_template_ref,f.cfg['native_review_template'])]:
+            f.graph['current'][label]=f.ref(dict(version=1,kind='native-adoption-runtime-facts-v1',
+                payload_type=label.replace('_','-'),source=f.source,observed_at=f.now,
+                observed=observed,authorised_payload=authorised,canonical_requirements=f.ref({'requirement':'currentV1'}),
+                authority=f.ref({'authority':'synthetic'}),observed_semantics_fingerprint='1'*64,authorised_semantics_fingerprint='2'*64))
+        with patch.object(S,'sealed'):
+            actual=C._inputs(f.graph,'baseline')
+        self.assertEqual(actual['review_template'],observed_template)
+        self.assertEqual(S.load(f.cfg['native_review_template'])['schema'],'native-review-template-v1')
+
+    def test_actual_source_without_original_api_holds_intake_only(self):
+        f=self.f;f.intake()
+        with patch.object(f.prepare,'owner_policy_web_origin_ref',None),self.assertRaisesRegex(ValueError,'original_intake_source_api_unavailable'):
+            f.run_intake()
+
+    def test_empty_import_source_allowed_empty_metadata_refused(self):
+        f=self.f;p=f.root/'empty.py';p.write_bytes(b'')
+        module=types.ModuleType('synthetic_empty_source');module.__file__=str(p)
+        sample=dict(source_root=str(f.root),import_closure=dict(files={'empty.py':S.sha(b'')}))
+        with patch.dict(sys.modules,{'synthetic_empty_source':module}),patch.object(S,'sealed'):
+            C._closure(sample)
+            with self.assertRaisesRegex(ValueError,'bounded_regular'):
+                S.root_record(dict(path=str(p),sha256=S.sha(b'')))
+
+    def test_real_isolated_cli_refuses_old_payload_without_actor_effects(self):
+        for raw in [b'{"payload":{},"settings":{}}\n',b'x'*(1048576+1)]:
+            result=subprocess.run([sys.executable,'-I','-B',str(Path(C.__file__).resolve())],input=raw,
+                stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,check=False)
+            self.assertEqual(result.returncode,2)
+            self.assertEqual(result.stdout,b'')
+            self.assertEqual(result.stderr,b'canonical_v1_consumer_refused\n')
+
+
+if __name__=='__main__':unittest.main()
