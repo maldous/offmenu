@@ -214,6 +214,43 @@ def _detection_pins(pins):
         sha(pin)
 
 
+def _detection_projects(config):
+    """Actual current V1 routing fields, never a translated ID-keyed map."""
+    from pathlib import PurePosixPath
+    from uuid import UUID
+    def identity(route):
+        project = route['project_id']
+        require(type(project) is str and str(UUID(project)) == project and UUID(project).int != 0,
+                'detection_route_project')
+        identifier(route['project_slug'])
+        return project, route['project_slug']
+    primary = None
+    if 'project_route' in config:
+        fields(config['project_route'], 'project_id project_slug')
+        primary = identity(config['project_route'])
+    if 'project_routes' not in config:
+        return {primary[0]} if primary is not None else set()
+    routes = config['project_routes']
+    # Match the existing CurrentWork V1 finite route grant boundary.
+    require(type(routes) is list and 1 <= len(routes) <= 2, 'detection_route_list')
+    projects, slugs, identities = set(), set(), set()
+    for route in routes:
+        fields(route, 'project_id project_slug normal_intake')
+        project, slug = identity(route)
+        require(project not in projects and slug not in slugs, 'detection_route_ambiguity')
+        projects.add(project); slugs.add(slug); identities.add((project, slug))
+        ref = route['normal_intake']
+        if ref is not None:
+            fields(ref, 'path sha256'); sha(ref['sha256'])
+            path = ref['path']
+            require(type(path) is str and path.startswith('/') and not path.startswith('//')
+                    and len(path) <= 2048 and str(PurePosixPath(path)) == path
+                    and '..' not in PurePosixPath(path).parts and '\\' not in path
+                    and not any(ord(c) < 32 for c in path), 'detection_route_intake_reference')
+    require(primary is None or primary in identities, 'detection_primary_route')
+    return projects
+
+
 def _detection_snapshot(inputs, ref, scope, epoch):
     value = inputs.load(ref)
     fields(value, 'version kind scope source source_manifest config contracts')
@@ -229,10 +266,7 @@ def _detection_snapshot(inputs, ref, scope, epoch):
     require(type(config) is dict and type(config.get('version')) is int and config['version'] == 1
             and config.get('owner') == scope['owner'] and config.get('source_head') == epoch['head'],
             'detection_config_owner_source_schema')
-    projects = set(config.get('project_routes', {}))
-    if type(config.get('project_route')) is dict:
-        projects.add(config['project_route'].get('project_id'))
-    require(scope['project_id'] in projects, 'detection_config_project')
+    require(scope['project_id'] in _detection_projects(config), 'detection_config_project')
     _detection_pins(config['source_sha256'])
     require(all(manifest['files'].get(n) == pin for n, pin in config['source_sha256'].items()),
             'detection_config_source_manifest')

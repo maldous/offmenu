@@ -1239,7 +1239,7 @@ class ContractChangeDetectionTests(unittest.TestCase):
         import contract_impact
         self.impact = contract_impact
         self.observed, self.artifacts = {}, {}
-        self.scope = dict(owner='root-owner', project_id='offmenu', repository='example/offmenu')
+        self.scope = dict(owner='root-owner', project_id='ce60c1ab-a732-4a71-8471-14c9dc393886', repository='example/offmenu')
         self.request = self.make_request('a', 'b')
 
     def ref(self, path, value):
@@ -1270,7 +1270,7 @@ class ContractChangeDetectionTests(unittest.TestCase):
             contracts[name] = dict(source=source, reference=surface_ref)
         manifest = self.ref('/facts/'+epoch+'/manifest.json', dict(version=1, **source, files=files))
         config = self.ref('/facts/'+epoch+'/config.json', dict(version=1, owner='root-owner', source_head=source['head'],
-                          source_sha256=files, project_route=dict(project_id='offmenu'), unknown={'retain':True}))
+                          source_sha256=files, project_route=dict(project_id=self.scope['project_id'],project_slug='synthetic-project'), unknown={'retain':True}))
         return self.ref('/facts/'+epoch+'/snapshot.json', dict(version=1, kind='contract-surface-snapshot-v1',
                         scope=self.scope, source=source, source_manifest=manifest, config=config, contracts=contracts))
 
@@ -1465,7 +1465,7 @@ class ContractChangeDetectionTests(unittest.TestCase):
                     contracts[name]=dict(source=epoch,reference=actual_ref('/'+label+'/'+name+'.json',surface))
                 manifest=actual_ref('/'+label+'/manifest.json',dict(version=1,**epoch,files=pins))
                 config=actual_ref('/'+label+'/config.json',dict(version=1,owner='root-owner',source_head=epoch['head'],
-                        source_sha256=pins,project_route=dict(project_id='offmenu')))
+                        source_sha256=pins,project_route=dict(project_id=self.scope['project_id'],project_slug='synthetic-project')))
                 ref=actual_ref('/'+label+'/snapshot.json',dict(version=1,kind='contract-surface-snapshot-v1',scope=self.scope,
                          source=epoch,source_manifest=manifest,config=config,contracts=contracts))
                 return ref,contracts
@@ -1496,6 +1496,63 @@ class ContractChangeDetectionTests(unittest.TestCase):
             self.assertEqual(effects,[])
             self.assertFalse((repo/'contracts').exists())
             self.assertEqual(git('rev-parse','HEAD').decode().strip(),after['head'])
+
+    def route_config(self, mutate):
+        for stage in ('before','after'):
+            ref=self.request['snapshots'][stage];snap=self.value(ref);config=self.value(snap['config'])
+            mutate(config)
+            snap['config']=self.ref(snap['config']['path'],config)
+            self.request['snapshots'][stage]=self.ref(ref['path'],snap)
+
+    def test_actual_v1_list_routes_preserve_unaffected_selected_work(self):
+        other='ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0'
+        def routes(config):
+            config['project_routes']=[dict(project_id=self.scope['project_id'],project_slug='synthetic-project',normal_intake=None),
+                                      dict(project_id=other,project_slug='platform-project',normal_intake=None)]
+        self.route_config(routes)
+        rows={r['id']:r for r in self.detection()['assessment']['rows']}
+        self.assertEqual(rows['stable']['classification'],'unaffected')
+        self.guard(self.receipt(),['stable'])
+        with self.assertRaises(ValueError):self.guard(self.receipt(),['native'])
+
+    def test_canonical_route_list_rejects_malformed_or_ambiguous_identity(self):
+        for fault in ('map','empty','scalar','missing','duplicate_project','duplicate_slug','wrong_primary',
+                      'wrong_slug','bad_uuid','bad_slug','bad_intake','foreign_scope'):
+            with self.subTest(fault=fault):
+                self.setUp()
+                def broken(config):
+                    primary=dict(project_id=self.scope['project_id'],project_slug='synthetic-project',normal_intake=None)
+                    other=dict(project_id='ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0',project_slug='platform-project',normal_intake=None)
+                    routes=[primary,other]
+                    if fault=='map':routes={self.scope['project_id']:primary}
+                    elif fault=='empty':routes=[]
+                    elif fault=='scalar':routes=['not-a-route']
+                    elif fault=='missing':primary.pop('project_slug')
+                    elif fault=='duplicate_project':other['project_id']=primary['project_id']
+                    elif fault=='duplicate_slug':other['project_slug']=primary['project_slug']
+                    elif fault=='wrong_primary':config['project_route']['project_id']='22222222-2222-4222-8222-222222222222'
+                    elif fault=='wrong_slug':config['project_route']['project_slug']='different'
+                    elif fault=='bad_uuid':other['project_id']='not-a-uuid'
+                    elif fault=='bad_slug':other['project_slug']='bad slug'
+                    elif fault=='bad_intake':other['normal_intake']=dict(path='/private/intake.json',sha256='invalid')
+                    else:
+                        config.pop('project_route');routes=[other]
+                    config['project_routes']=routes
+                self.route_config(broken)
+                proof=self.detection();rows={r['id']:r for r in proof['assessment']['rows']}
+                self.assertEqual(rows['stable']['classification'],'unknown')
+                with self.assertRaisesRegex(ValueError,'contract_alignment_unknown'):
+                    self.guard(self.receipt(),['stable'])
+
+    def test_canonical_routes_accept_pinned_intake_ref_without_opening_its_body(self):
+        private_ref=dict(path='/private/owner/intake.json',sha256='f'*64)
+        self.route_config(lambda config:config.update(project_routes=[dict(
+            project_id=self.scope['project_id'],project_slug='synthetic-project',normal_intake=private_ref)]))
+        self.assertNotIn(private_ref['path'],self.observed)
+        proof=self.detection();self.guard(self.receipt(),['stable'])
+        self.assertNotIn(private_ref['path'],{r['path'] for r in proof['inputs']})
+        # The existing protected CurrentWork reader owns intake-body authority;
+        # this pure impact helper verifies closed ref shape only, never opens it.
 
     def test_actual_snapshot_ref_drift_project_and_unknown_versions_do_not_pass(self):
         receipt=self.receipt();self.observed[self.request['snapshots']['after']['path']]+=b' '
