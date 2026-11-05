@@ -8,6 +8,7 @@ import argparse
 import ast
 import copy
 import ctypes
+from contextlib import contextmanager
 from dataclasses import dataclass, asdict
 import fcntl
 import sqlite3
@@ -1187,7 +1188,7 @@ _KERNEL_PROC = Path('/proc')
 
 _KERNEL_CGROUP = Path('/sys/fs/cgroup')
 
-def root_kernel_observation(guard, expected_sha256, held_locks):
+def root_kernel_observation(guard, expected_sha256, held_locks, *, mutable_data=None):
     """Fresh actual kernel/lease/process facts, independent of child assertions.
 
     Existing lock FDs stay held by the owner. This neither stops/starts a service
@@ -1205,9 +1206,12 @@ def root_kernel_observation(guard, expected_sha256, held_locks):
     _guard_require(type(held_locks) is tuple and len(held_locks) == 3, 'three_actual_lock_fds_required')
     def locks():
         rows = []
-        for fd,path,name in zip(held_locks,paths,names):
+        for index,(fd,path,name) in enumerate(zip(held_locks,paths,names)):
             _guard_require(type(fd) is int and fd > 2 and path == path.resolve(), 'actual_lock_fd_path')
             actual, declared = os.fstat(fd), path.lstat()
+            if mutable_data is not None and index<2:
+                _,qualified=mutable_data.read(path)
+                _guard_require((actual.st_dev,actual.st_ino)==(qualified['device'],qualified['inode']), 'actual_lock_identity')
             _guard_require(stat.S_ISREG(actual.st_mode) and actual.st_uid == declared.st_uid == 0
                 and not actual.st_mode & 0o022 and actual.st_nlink == declared.st_nlink == 1
                 and (actual.st_dev,actual.st_ino) == (declared.st_dev,declared.st_ino), 'actual_lock_identity')
@@ -1235,7 +1239,7 @@ def root_kernel_observation(guard, expected_sha256, held_locks):
             raw = _guard_raw(path); _guard_require(len(raw) <= 65536, 'bounded_cgroup_pids')
             group_pids.extend(int(pid) for pid in raw.split())
     _guard_require(not group_pids, 'actual_cgroup_children_active')
-    capacity = _guard_record(_guard_raw(runtime/'capacity-policy.json'))
+    capacity = _guard_record(mutable_data.read(runtime/'capacity-policy.json')[0] if mutable_data is not None else _guard_raw(runtime/'capacity-policy.json'))
     database = _guard_ref(dict(path=str(Path(capacity['symphony']['pool_path'])/'state.sqlite'),sha256='0'*64))
     database_info = database.lstat()
     _guard_require(stat.S_ISREG(database_info.st_mode) and database_info.st_nlink == 1,
@@ -1646,7 +1650,7 @@ def _root_prepared_binding(context, python_ref):
          and python['runtime_root']==locations['prepared_runtime_root'] and python['executable']==context['guard'].python,
          'Root_prepared_binding_actual_python')
     _root_fresh(context,python['observed_at'])
-    catalog = read_actual(configuration['catalog'],protected=True)
+    catalog = _root_data_slot(context,configuration['catalog'],'catalog')[0]
     need(digest(catalog) == current['catalog_sha256']
          and python['executable']['sha256'] == current['python_sha256'], 'Root_nonrelocating_binding_dependencies')
     value = dict(schema='protected-current-owner-v1',runtime=locations['installed_runtime_root'],
@@ -1659,6 +1663,226 @@ def _root_prepared_binding(context, python_ref):
     else:
         _root_atomic_file(context,path,raw,uid=0,gid=0,mode=0o444,create=True)
     return dict(path=str(path),sha256=digest(raw))
+
+
+class _BoundMutableData:
+    """Finite application DATA, never trusted Root code or arbitrary paths.
+
+    Directory FDs anchor each access; all ancestor identities are retained and
+    revalidated. User ancestry is treated as mutable, not granted Root custody.
+    The constructor is internal; production authority comes only from the fixed
+    protected binding and Root-approved direct current configuration below.
+    """
+    def __init__(self, runtime, global_root, *, forbidden=()):
+        self.runtime=metadata_path(runtime);self.global_root=metadata_path(global_root)
+        need(self.global_root != Path('/') and self.runtime.is_relative_to(self.global_root)
+             and self.runtime!=self.global_root, 'Root_data_bound_runtime_scope')
+        self.forbidden=tuple(metadata_path(path) for path in forbidden)
+        self.slots={};self.directories={};self.before_hashes={}
+        self.allow(self.runtime/'current-owner.json','state')
+
+    def allow(self, path, purpose):
+        path=metadata_path(path)
+        need(purpose in ('state','selection','review_template','policy','catalog','capacity','original-observation','lock'), 'Root_data_finite_purpose')
+        need(path.is_relative_to(self.global_root) and path!=self.global_root
+             and not any(path==root or path.is_relative_to(root) for root in self.forbidden), 'Root_data_path_scope')
+        need(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}',path.name), 'Root_data_fixed_basename')
+        if purpose=='state':need(path==self.runtime/'current-owner.json','Root_data_state_basename')
+        if purpose=='capacity':need(path==self.runtime/'capacity-policy.json','Root_data_capacity_basename')
+        if purpose=='selection':need(path.suffix=='.json' and path.name!='current-owner.json','Root_data_selection_basename')
+        if purpose=='original-observation':need(path.name in _STOP_RECORDS,'Root_data_original_basename')
+        if purpose=='lock':need(path in (self.runtime.parent/'coordinator.lock',self.runtime/'coordinator.lock'),
+                                'Root_data_lock_basename')
+        need(path not in self.slots or self.slots[path]==purpose,'Root_data_purpose_alias')
+        self.slots[path]=purpose
+        return path
+
+    @staticmethod
+    def attributes(fd):
+        values={key:os.getxattr(fd,key) for key in os.listxattr(fd)}
+        need(not any(key.startswith('system.posix_acl_') for key in values),'Root_data_ACL')
+        need('security.capability' not in values and not any(key.startswith('trusted.') for key in values),
+             'Root_data_privileged_attribute')
+        return values
+
+    def directory_identity(self, fd):
+        info=os.fstat(fd)
+        need(stat.S_ISDIR(info.st_mode), 'Root_data_directory_metadata')
+        return (info.st_dev,info.st_ino,info.st_uid,info.st_gid,stat.S_IMODE(info.st_mode),
+                tuple(sorted((key,digest(value)) for key,value in self.attributes(fd).items())))
+
+    @contextmanager
+    def parent(self, path, *, write=False):
+        path=metadata_path(path)
+        need(path in self.slots and (not write or self.slots[path] in ('state','selection','review_template','policy')), 'Root_data_unapproved_access')
+        fds=[];links=[]
+        try:
+            fd=os.open('/',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW);fds.append(fd)
+            current=Path('/')
+            for part in path.parent.parts[1:]:
+                child=os.open(part,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+                links.append((fd,part,child));fds.append(child);fd=child;current=current/part
+                identity=self.directory_identity(fd)
+                if current==self.global_root or current.is_relative_to(self.global_root):
+                    need(identity[2] in (0,1000) and identity[3] in (0,1000) and not identity[4]&0o002,
+                         'Root_data_directory_permission')
+                need(current not in self.directories or self.directories[current]==identity,
+                     'Root_data_namespace_changed')
+                self.directories.setdefault(current,identity)
+            def verify():
+                for parent,name,child in links:
+                    actual=os.stat(name,dir_fd=parent,follow_symlinks=False);opened=os.fstat(child)
+                    need(stat.S_ISDIR(actual.st_mode) and (actual.st_dev,actual.st_ino)==(opened.st_dev,opened.st_ino),
+                         'Root_data_namespace_changed')
+                cursor=Path('/')
+                for (_,name,child) in links:
+                    cursor=cursor/name
+                    need(self.directory_identity(child)==self.directories[cursor], 'Root_data_namespace_changed')
+            verify()
+            yield fd,path.name,verify
+            verify()
+        finally:
+            for fd in reversed(fds):os.close(fd)
+
+    def read_at(self, parent, name, path, *, lock=False):
+        fd=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+        try:
+            before=os.fstat(fd);attrs=self.attributes(fd)
+            need(stat.S_ISREG(before.st_mode) and before.st_nlink==1 and before.st_uid in (0,1000)
+                 and before.st_gid in (0,1000) and not before.st_mode&0o133
+                 and before.st_size<=LIMIT, 'Root_data_file_metadata')
+            if lock:need(before.st_uid==0,'Root_data_lock_owner')
+            with os.fdopen(fd,'rb',closefd=False) as stream:raw=stream.read(LIMIT+1)
+            after=os.fstat(fd);named=os.stat(name,dir_fd=parent,follow_symlinks=False)
+            keys=('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns')
+            need(len(raw)==before.st_size and all(getattr(before,k)==getattr(after,k)==getattr(named,k) for k in keys)
+                 and attrs==self.attributes(fd), 'Root_data_file_changed')
+            metadata=dict(reference=dict(path=str(path),sha256=digest(raw)),uid=after.st_uid,gid=after.st_gid,
+                mode=stat.S_IMODE(after.st_mode),device=after.st_dev,inode=after.st_ino,
+                attribute_pins={key:digest(value) for key,value in attrs.items()})
+            return raw,metadata,attrs
+        finally:os.close(fd)
+
+    def read(self, path):
+        path=metadata_path(path)
+        with self.parent(path) as (parent,name,verify):
+            raw,metadata,_=self.read_at(parent,name,path,lock=self.slots[path]=='lock');verify()
+            if self.slots[path]=='capacity':
+                need(digest(raw)==self.capacity_sha256,'Root_data_capacity_pin')
+            return raw,metadata
+
+    def open_lock(self, path):
+        path=self.allow(path,'lock');fd=None
+        try:
+            with self.parent(path) as (parent,name,verify):
+                _,metadata,_=self.read_at(parent,name,path,lock=True)
+                fd=os.open(name,os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+                info=os.fstat(fd)
+                need((info.st_dev,info.st_ino)==(metadata['device'],metadata['inode']), 'Root_data_lock_changed')
+                fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB);verify()
+            return fd
+        except BaseException:
+            if fd is not None:os.close(fd)
+            raise
+
+    def replace(self, context, path, raw, *, uid,gid,mode,before,expected_metadata):
+        need(os.getuid()==os.geteuid()==0, 'Root_data_writer_only')
+        path=metadata_path(path)
+        need(type(raw) is bytes and len(raw)<=LIMIT and expected_metadata is not None,
+             'Root_data_full_CAS_required')
+        with self.parent(path,write=True) as (parent,name,verify):
+            old,metadata,attrs=self.read_at(parent,name,path)
+            need(metadata==expected_metadata and digest(old)==before
+                 and (uid,gid,mode)==(metadata['uid'],metadata['gid'],metadata['mode']), 'Root_data_full_CAS')
+            temporary='.'+name+'.native-'+context['operation']['operation_id']
+            verify()
+            fd=os.open(temporary,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=parent)
+            try:
+                with os.fdopen(fd,'wb',closefd=False) as stream:stream.write(raw);stream.flush()
+                os.fchown(fd,uid,gid);os.fchmod(fd,mode)
+                for key,value in attrs.items():os.setxattr(fd,key,value)
+                os.fsync(fd);sealed=os.fstat(fd)
+                verify()
+                need(self.read_at(parent,name,path)[1]==metadata, 'Root_data_full_CAS')
+                named=os.stat(temporary,dir_fd=parent,follow_symlinks=False)
+                need(stat.S_ISREG(named.st_mode) and named.st_nlink==sealed.st_nlink==1
+                     and (named.st_dev,named.st_ino)==(sealed.st_dev,sealed.st_ino), 'Root_data_temporary_substituted')
+                os.replace(temporary,name,src_dir_fd=parent,dst_dir_fd=parent)
+                os.fsync(parent);verify()
+                observed,installed,actual_attrs=self.read_at(parent,name,path)
+                need(observed==raw and (installed['device'],installed['inode'])==(sealed.st_dev,sealed.st_ino)
+                     and (installed['uid'],installed['gid'],installed['mode'])==(uid,gid,mode)
+                     and actual_attrs==attrs, 'Root_data_exact_readback')
+            finally:os.close(fd)
+
+
+def _root_mutable(context):
+    """Only the actual fixed Root binding plus approved direct current data.
+
+    Old configuration observations remain opaque. No caller-supplied path or
+    JSON capability creates permission; this is reached only inside Root's
+    qualified existing operation and retains binding/source nonrelocation.
+    """
+    need(os.getuid()==os.geteuid()==0,'Root_data_authority_only')
+    binding=record(read_actual(_CURRENT_BINDING,protected=True));locations=context['package']['locations']
+    need(set(binding)=={'schema','runtime','config_sha256','catalog_sha256','source_root','python_sha256'}
+         and binding['schema']=='protected-current-owner-v1'
+         and binding['runtime']==locations['installed_runtime_root']
+         and binding['source_root']==locations['installed_source_root'], 'Root_runtime_or_source_relocation_held')
+    if '_mutable_data' not in context:
+        facts=record(_guard_protected(context['operation']['current_facts']))
+        envelope=record(_guard_protected(facts['configuration']))
+        need(envelope['kind']=='native-adoption-runtime-facts-v1' and envelope['payload_type']=='configuration'
+             and envelope['source']==context['operation']['baseline']
+             and envelope['authority']==facts['authority'], 'Root_data_direct_current_authority')
+        cfg=record(_guard_protected(envelope['authorised_payload']))
+        forbidden=[locations[key] for key in ('prepared_source_root','installed_source_root','artifact_root',
+            'root_directory','publisher_sibling_directory','consumer_sibling_directory') if key in locations]
+        scope=_BoundMutableData(binding['runtime'],cfg['runtime_root'],forbidden=forbidden)
+        scope.allow(cfg['catalog'],'catalog')
+        scope.allow(Path(binding['runtime'])/'capacity-policy.json','capacity')
+        for cfg_ref,state_ref in ((envelope['authorised_payload'],record(_guard_protected(context['proposal']['selected_header']))['current_state']),
+                                  (context['proposal']['configuration'],context['proposal']['target_state'])):
+            declared=record(_guard_protected(cfg_ref));state=record(_guard_protected(state_ref))
+            header=record(_guard_protected(context['proposal']['selected_header']))
+            for key,purpose in (('owner_intake_policy','policy'),('native_review_template','review_template')):
+                if key in declared:
+                    ref=reference(declared[key])
+                    if Path(ref['path']).is_relative_to(scope.global_root):scope.allow(ref['path'],purpose)
+            for identifier in header['selected_identifiers']:
+                ref=declared.get('native_harness_boundaries',{}).get(identifier)
+                if ref is None:ref=state['tasks'][identifier]['native_publication']['selection']
+                scope.allow(reference(ref)['path'],'selection')
+        initial=record(_guard_protected(record(_guard_protected(context['proposal']['selected_header']))['current_state']))
+        for issue,entry in initial.get('references',{}).items():
+            need(type(issue) is str and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}',issue),'Root_data_original_issue')
+            for name in _STOP_RECORDS:scope.allow(metadata_path(entry['runtime'])/'attempts'/issue/name,'original-observation')
+        scope.catalog_sha256=binding['catalog_sha256']
+        scope.capacity_sha256=cfg['policy_sha256']
+        for key,fact_name in (('owner_intake_policy','policy'),('native_review_template','review_template')):
+            if key in cfg and Path(cfg[key]['path']) in scope.slots:
+                fact=record(_guard_protected(facts[fact_name]))
+                need(fact['payload_type']==('review-template' if fact_name=='review_template' else fact_name),
+                     'Root_data_observed_fact_purpose')
+                scope.before_hashes[Path(cfg[key]['path'])]=reference(fact['observed'])['sha256']
+        for identifier in header['selected_identifiers']:
+            ref=cfg.get('native_harness_boundaries',{}).get(identifier)
+            if ref is None:ref=initial['tasks'][identifier]['native_publication']['selection']
+            scope.before_hashes[Path(ref['path'])]=reference(ref)['sha256']
+        scope.allow(scope.runtime.parent/'coordinator.lock','lock');scope.allow(scope.runtime/'coordinator.lock','lock')
+        context['_mutable_data']=scope
+    scope=context['_mutable_data']
+    need(type(scope) is _BoundMutableData and str(scope.runtime)==binding['runtime']
+         and scope.catalog_sha256==binding['catalog_sha256'], 'Root_data_binding_changed')
+    return scope
+
+
+def _root_data_slot(context,path,purpose):
+    scope=_root_mutable(context);path=metadata_path(path)
+    need(scope.slots.get(path)==purpose,'Root_data_unapproved_access')
+    result=scope.read(path)
+    if purpose=='catalog':need(digest(result[0])==scope.catalog_sha256,'Root_data_catalog_binding')
+    return result
 
 
 def _root_existing_slot(path, *, protected):
@@ -1687,7 +1911,7 @@ def _root_bound_runtime(context):
     locations = context['package']['locations']
     need(binding['runtime'] == locations['installed_runtime_root']
          and binding['source_root'] == locations['installed_source_root'], 'Root_runtime_or_source_relocation_held')
-    _root_directory(binding['runtime']);_root_directory(binding['source_root'])
+    _root_mutable(context);_root_directory(binding['source_root'])
     raw_config,config_metadata = _root_existing_slot(_CURRENT_CONFIG,protected=True)
     header = record(_guard_protected(context['proposal']['selected_header']))
     need(digest(raw_config) == binding['config_sha256'] == header['current_configuration']['sha256'],
@@ -1705,12 +1929,12 @@ def _root_install_destinations(context, target_binding_ref):
     proposal = context['proposal'];configuration = record(_guard_protected(proposal['configuration']))
     target_binding = record(_guard_protected(reference(target_binding_ref)))
     expected = dict(current,config_sha256=proposal['configuration']['sha256'])
-    catalog = read_actual(configuration['catalog'],protected=True)
+    catalog = _root_data_slot(context,configuration['catalog'],'catalog')[0]
     need(digest(catalog) == current['catalog_sha256'] and context['guard'].python['sha256'] == current['python_sha256']
          and target_binding == expected, 'Root_explicit_target_binding_data')
     header = record(_guard_protected(proposal['selected_header']))
     state_path = metadata_path(current['runtime'])/'current-owner.json'
-    raw_state,state_metadata = _root_existing_slot(state_path,protected=False)
+    raw_state,state_metadata = _root_data_slot(context,state_path,'state')
     need(digest(raw_state) == header['current_state']['sha256'], 'Root_actual_current_state_binding')
     slots = dict(configuration=dict(source=proposal['configuration'],destination=dict(path=str(_CURRENT_CONFIG),
         sha256=proposal['configuration']['sha256']),before=observed['configuration']),
@@ -1736,13 +1960,17 @@ def _root_install_destinations(context, target_binding_ref):
         selected[identifier] = reference(destination)
     paths = [row['destination']['path'] for row in slots.values()]+[ref['path'] for ref in selected.values()]
     need(len(paths) == len(set(paths)), 'Root_ambiguous_install_destination')
-    def before_metadata(ref):
-        path = metadata_path(ref['path']);_root_directory(path.parent)
+    def before_metadata(ref,purpose):
+        path = metadata_path(ref['path']);scope=_root_mutable(context)
+        if path not in scope.slots:_root_directory(path.parent)
         need(path == path.resolve(), 'Root_canonical_install_destination')
-        return _root_existing_slot(path,protected=False)[1] if os.path.lexists(path) else None
+        if not os.path.lexists(path):return None
+        raw,metadata=(_root_data_slot(context,path,purpose) if path in scope.slots else _root_existing_slot(path,protected=True))
+        if path in scope.before_hashes:need(digest(raw)==scope.before_hashes[path],'Root_data_original_observed_pin')
+        return metadata
     for name in ('policy','review_template'):
-        slots[name]['before'] = before_metadata(slots[name]['destination'])
-    selected_before = {name:before_metadata(ref) for name,ref in selected.items()}
+        slots[name]['before'] = before_metadata(slots[name]['destination'],name)
+    selected_before = {name:before_metadata(ref,'selection') for name,ref in selected.items()}
     return dict(slots=slots,selected_destinations=selected,runtime=current['runtime'],read_only=True,
                 selected_before=selected_before,install_manifest_qualified=False)
 
@@ -2257,7 +2485,7 @@ def _root_stop_observations(context, initial):
         for name in _STOP_RECORDS:
             path=runtime/'attempts'/issue/name
             if os.path.lexists(path):
-                raw,metadata=_root_existing_slot(path,protected=False)
+                raw,metadata=_root_data_slot(context,path,'original-observation')
                 need(metadata['uid'] in (0,1000) and not metadata['mode']&0o022
                      and not any(key.startswith('system.posix_acl_') for key in metadata['attribute_pins']),
                      'Root_stop_record_custody')
@@ -2322,7 +2550,7 @@ def _root_quiescent_cut(context, qualified, attempt_ref, locks):
     need(path==Path(context['package']['locations']['installed_runtime_root'])/'current-owner.json',
          'Root_cut_fixed_current_state_path')
     first=_root_boundary(context,locks)
-    raw,metadata=_root_existing_slot(path,protected=False)
+    raw,metadata=_root_data_slot(context,path,'state')
     need(all(metadata[key]==item['before'][key] for key in ('uid','gid','mode','attribute_pins')),
          'Root_cut_state_metadata_changed')
     initial=record(_guard_protected(header['current_state']))
@@ -2336,13 +2564,13 @@ def _root_quiescent_cut(context, qualified, attempt_ref, locks):
     qref=_root_evidence_bytes(context['directory'],'quiescent-state',raw)
     tqref=_root_evidence_bytes(context['directory'],'installed-state',tqraw)
     second=_root_boundary(context,locks)
-    raw_after,metadata_after=_root_existing_slot(path,protected=False)
+    raw_after,metadata_after=_root_data_slot(context,path,'state')
     need(raw_after==raw and metadata_after==metadata and first['locks']==second['locks']
          and first['pool_path']==second['pool_path']
          and first['lease_status_sha256']==second['lease_status_sha256'], 'Root_cut_unstable_state_or_kernel')
     for other in qualified['files']:
         if other is item:continue
-        _,actual=_root_existing_slot(other['row']['destination']['path'],protected=False)
+        _,actual=(_root_data_slot(context,other['row']['destination']['path'],other['row']['purpose']) if Path(other['row']['destination']['path']) in _root_mutable(context).slots else _root_existing_slot(other['row']['destination']['path'],protected=False))
         need(actual==other['before'], 'Root_cut_nonstate_destination_drift')
     rawkernel=_root_evidence_bytes(context['directory'],'kernel-before',wire(second)+b'\n')
     cut=dict(operation=context['guard'].operation,attempt=attempt_ref,selected_header=proposal['selected_header'],
@@ -2469,7 +2697,7 @@ def _root_install_runtime(context, qualified, target_binding_ref, locks, *, kern
              'Root_runtime_exact_effective_row')
     for item in qualified['files']:
         _root_boundary(context,locks);row=item['row'];before=item['before'];path=Path(row['destination']['path'])
-        old,actual=_root_existing_slot(path,protected=False)
+        old,actual=(_root_data_slot(context,path,row['purpose']) if Path(path) in _root_mutable(context).slots else _root_existing_slot(path,protected=False))
         need(actual==before, 'Root_runtime_original_before_metadata_drift')
         need(row['purpose'] in ('configuration','policy','review_template','state','selection')
              and not path.is_relative_to('/etc/offmenu-publisher'), 'Root_no_generic_publisher_write')
@@ -2478,7 +2706,7 @@ def _root_install_runtime(context, qualified, target_binding_ref, locks, *, kern
         _root_boundary(context,locks)
         _root_atomic_file(context,path,item['raw'],uid=row['uid'],gid=row['gid'],mode=row['mode'],
                           before=before['reference']['sha256'],expected_metadata=before)
-        need(read_actual(path)==item['raw'], 'Root_runtime_exact_installed_bytes')
+        need((_root_data_slot(context,path,row['purpose'])[0] if Path(path) in _root_mutable(context).slots else read_actual(path))==item['raw'], 'Root_runtime_exact_installed_bytes')
     _root_boundary(context,locks)
     raw=_guard_protected(target_binding_ref)
     binding_before=qualified['destinations']['slots']['binding']['before']
@@ -2545,7 +2773,13 @@ def _root_git(repository, *args):
 def _root_atomic_file(context, path, raw, *, uid, gid, mode, before=None, create=False, expected_metadata=None):
     """Bounded exact bytes, retained metadata, no follow, atomic file transition."""
     need(os.getuid() == os.geteuid() == 0, 'Root_target_writer_only')
-    path = metadata_path(path); need(path == path.resolve() and path.parent == path.parent.resolve(), 'Root_target_path')
+    path = metadata_path(path)
+    scope=context.get('_mutable_data')
+    if scope is not None and path in scope.slots:
+        need(not create, 'Root_data_existing_destination_required')
+        return scope.replace(context,path,raw,uid=uid,gid=gid,mode=mode,before=before,expected_metadata=expected_metadata)
+    root_custody(path.parent)
+    need(path == path.resolve() and path.parent == path.parent.resolve(), 'Root_target_path')
     need(type(raw) is bytes and len(raw) <= LIMIT, 'Root_target_byte_bound')
     if expected_metadata is not None:
         need(_root_existing_slot(path,protected=False)[1]==expected_metadata, 'Root_target_full_metadata_CAS')
@@ -2650,10 +2884,14 @@ def _root_open_locks(context):
     paths=(runtime.parent/'coordinator.lock',runtime/'coordinator.lock',Path(STATE)/'integration/repository-owner.lock')
     fds=[]
     try:
-        for path in paths:
-            fd=os.open(path,os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK);fds.append(fd)
+        for index,path in enumerate(paths):
+            if index<2:fd=_root_mutable(context).open_lock(path)
+            else:
+                _root_directory(path.parent)
+                fd=os.open(path,os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK)
+            fds.append(fd)
             fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        root_kernel_observation(context['guard'],context['guard_pin'],tuple(fds))
+        root_kernel_observation(context['guard'],context['guard_pin'],tuple(fds),mutable_data=_root_mutable(context))
         return tuple(fds)
     except BaseException:
         for fd in reversed(fds):os.close(fd)
@@ -2664,7 +2902,7 @@ def _root_boundary(context, locks):
     facts=record(_guard_protected(context['operation']['current_facts']))
     _root_fresh(context,facts['observed_at'])
     native_adoption_guard(context['guard'],context['guard_pin'])
-    return root_kernel_observation(context['guard'],context['guard_pin'],locks)
+    return root_kernel_observation(context['guard'],context['guard_pin'],locks,mutable_data=_root_mutable(context))
 
 
 
@@ -2881,7 +3119,7 @@ def _root_reconcile_context(context):
     for name,pin in context['package']['files'].items():
         need(digest(read_actual(source/name,protected=True))==pin, 'original_actual_installed_source_drift')
     header = load(proposal['selected_header']); target_state = load(proposal['target_state'])
-    actual_state = record(read_actual(Path(context['package']['locations']['installed_runtime_root'])/'current-owner.json'))
+    actual_state = record(_root_data_slot(context,Path(context['package']['locations']['installed_runtime_root'])/'current-owner.json','state')[0])
     for change in header['allowed_header_changes']:
         need(fingerprint(_at(actual_state,change['pointer'])) == fingerprint(_at(target_state,change['pointer'])),
              'original_owned_header_drift')
@@ -2891,7 +3129,7 @@ def _root_reconcile_context(context):
         ref = target_cfg.get('native_harness_boundaries',{}).get(identifier)
         if ref is None:
             ref = actual_state['tasks'][identifier]['native_publication']['selection']
-        actual = record(pinned_raw(ref,protected=False))
+        actual = record(_root_data_slot(context,ref['path'],'selection')[0])
         need(fingerprint(actual) == fingerprint(target_selections[identifier]), 'original_actual_selection_drift')
     original_intake = v1(load(completed['original_intake']),'native-adoption-original-intake-proof-v1')
     unit=original_intake['original_unit'];identity=record(pinned_raw(unit['identityRef']))
