@@ -75,7 +75,7 @@ an active service nor accepted BAU.
 Attempt the end state first and fix forward on demonstrated failures. Retain
 required integrity checks, source/permission boundaries, original unknown effects
 and recovery custody; do not create a repeating fallback/rollback workstream.
-Keep OffMenu and migrated CircularQuay profiles progressing independently under
+Keep OffMenu and migrated CQ profiles progressing independently under
 the general harness. CQ's active source/tasks/leases remain with its coordinator
 until verified per-unit handover. Its first read-only UIF-179 assessment needs no
 Go build or publisher mutation; finite per-unit Root pinning still leaves a
@@ -84,12 +84,12 @@ continuous CQ admission/refill gap, not a gate on unrelated OffMenu restoration.
 ## General framework and project ownership
 
 UIF is designed as a general harness for subprojects, including OffMenu and
-CircularQuay. The [harness contract](native-platform-harness.md#general-framework-and-qualified-project-bindings)
+CQ. The [harness contract](native-platform-harness.md#general-framework-and-qualified-project-bindings)
 separates that design from the specific OffMenu bindings qualified in this
 repository. Source presence, two Linear routes and synthetic OffMenu checks do
-not establish general multi-repository operation or CircularQuay support.
+not establish general multi-repository operation or CQ support.
 Each project's existing coordinator remains accountable for its requirements
-and subtasks; CircularQuay's ultimate coordinator is not replaced by this harness
+and subtasks; CQ's ultimate coordinator is not replaced by this harness
 documentation or by another framework planner. Root/Gateway retain the existing
 framework change and exception routes.
 
@@ -105,13 +105,13 @@ proof of a defect; the enforced identity and custody checks determine support.
 ### Subproject contracts
 
 The project descriptions below identify purpose and current evidence, not new
-execution grants. CircularQuay is the canonical name; earlier “CircularKey”
+execution grants. CQ is the canonical name; earlier “CircularKey”
 wording referred to the same project and must not create another identity.
 
 | Project | Purpose and source/toolchain evidence | Authority, privacy and publication |
 | --- | --- | --- |
 | OffMenu | The [product North Star](../../README.md) connects household product/ingredient knowledge, cooking, consumption, planning and shopping. It explicitly distinguishes intended experience from available behavior. Repository `maldous/offmenu`; accepted product and installed control sources have separate pins. The maintainer baseline is Node 24/Python 3.12; each admitted profile still needs its actual fixed tool/runtime and source evidence. | Existing product owners and Root's shared integration/Linear authority remain in place. Household/profile/health information and held food-source bodies retain their specific rights and custody. The current source-only synthetic role is not corpus access or live ordering authority. Develop integration, reviewed main/tag release and product deployment are separate. |
-| CircularQuay | Its [revision-scoped README](https://github.com/maldous/CircularQuay/blob/74e17dd62ac83d6504d6589e9d7a46b26ee77252/README.md) describes workload-scoped delivery of secrets from existing stores, with optional identity/MCP controls. Repository `maldous/CircularQuay`; the owner-reported public source lead is `74e17dd62ac83d6504d6589e9d7a46b26ee77252`, tree `b47d902663d55c400498d0eebe6fbc68096613be`, on `feature/initial-implementation`. Git objects were inspected locally; this is not a UIF accepted-source/admission grant. Workflows pin Go 1.27.3 while `go.mod` declares 1.27.0. SDK/native workflow matrices retain their own exact targets and evidence. | The existing “CircularQuay — Fix code and CI” coordinator owns its canonical checklist, task tree, active leases and all CQ Linear writes. Configuration stays client-side; existing loopback/SSH previews do not authorize another listener, hosted service or remote administration. Assessment uses source and synthetic fixtures, never operational secret values or provider credentials. UIF publication/release authority and the first transferred unit are unresolved until the CQ owner supplies exact pins; public source or CI badges do not establish a qualified release. |
+| CQ | Its [revision-scoped README](https://github.com/maldous/CircularQuay/blob/74e17dd62ac83d6504d6589e9d7a46b26ee77252/README.md) describes workload-scoped delivery of secrets from existing stores, with optional identity/MCP controls. Repository `maldous/CircularQuay`; the owner-reported public source lead is `74e17dd62ac83d6504d6589e9d7a46b26ee77252`, tree `b47d902663d55c400498d0eebe6fbc68096613be`, on `feature/initial-implementation`. Git objects were inspected locally; this is not a UIF accepted-source/admission grant. Workflows pin Go 1.27.3 while `go.mod` declares 1.27.0. SDK/native workflow matrices retain their own exact targets and evidence. | The existing “CQ — Fix code and CI” coordinator owns its canonical checklist, task tree, active leases and all CQ Linear writes. Configuration stays client-side; existing loopback/SSH previews do not authorize another listener, hosted service or remote administration. Assessment uses source and synthetic fixtures, never operational secret values or provider credentials. UIF publication/release authority and the first transferred unit are unresolved until the CQ owner supplies exact pins; public source or CI badges do not establish a qualified release. |
 
 CQ's coordinator remains `01a1a102-5d55-7593-96ea-0c9ef716faa7`.
 Root exchanges the framework configuration and source handoff through that
@@ -159,8 +159,8 @@ selected before code changes. Reuse UIF-140 for source/custody, UIF-141/UIF-142
 for complete-path/profile compatibility, UIF-159 for repeated delivery/refill,
 UIF-161 for affected-consumer alignment, and UIF-120/UIF-130 for framework intent
 and coherent verification, subject to Root's exact scope reconciliation.
-UIF-139 remains the OffMenu portfolio parent, not a CircularQuay work queue.
-The gap does not gate unrelated current OffMenu adoption, admit CircularQuay or
+UIF-139 remains the OffMenu portfolio parent, not a CQ work queue.
+The gap does not gate unrelated current OffMenu adoption, admit CQ or
 change CIX, production, access, data rights, credentials or spending permissions.
 
 ### Classification and saved views
@@ -303,7 +303,7 @@ not a rewrite of historical pins.
 Record the exact fixtures, source/configuration versions, original and successor
 identities, observed results and residual exceptions. A source-only test does not
 prove provider idempotency, a live upgrade, installed service recovery or
-continuous BAU. OffMenu and CircularQuay need their own affected-contract
+continuous BAU. OffMenu and CQ need their own affected-contract
 evidence and actual permissions; do not run an unrelated full-project matrix
 or hold unaffected work. Fixed binding/schema/security limits remain explicit
 until their supported replacement or migration is independently qualified.

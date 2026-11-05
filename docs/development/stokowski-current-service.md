@@ -70,7 +70,7 @@ bindings must retain their own repository/source, toolchain, rights, workspace,
 review, outcome/publication and recovery identities; see the
 [subproject contracts](delivery-architecture.md#subproject-contracts).
 
-CircularQuay's coordinator retains active product source, tasks and leases until
+CQ's coordinator retains active product source, tasks and leases until
 a verified per-unit handover. Its first selected unit, [UIF-179](https://linear.app/maldous/issue/UIF-179),
 is a narrowly read-only Sonar analyzer-version assessment. It does not require a
 Go build or publisher mutation. Exact inputs, assessment executor/output checks

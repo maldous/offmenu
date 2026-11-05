@@ -31,16 +31,20 @@ Foo-local ceiling and separate eight durable ceiling are upper limits, not quota
 
 ## General framework and qualified project bindings
 
+The product display name is CQ and its CLI is `cq`. Verified repository, package,
+configuration and API identifiers retain their bindings; display naming does not
+authorize a blanket namespace rename or change CQ ownership/admission.
+
 UIF is the general delivery harness for subprojects, including OffMenu and
-CircularQuay. Its design covers source selection, admitted execution, validation,
+CQ. Its design covers source selection, admitted execution, validation,
 independent review, publication and recovery under each project's authority.
 The implementation in this repository currently qualifies specific OffMenu/UIF
 bindings. Two Linear project routes do not establish two repository adapters or
-general multi-project delivery. OffMenu checks cannot establish CircularQuay
+general multi-project delivery. OffMenu checks cannot establish CQ
 support, toolchain compatibility or permission to operate that project.
 
 Each project's existing coordinator retains its requirements and subtasks;
-CircularQuay's ultimate coordinator continues to own CircularQuay work. Root/Gateway
+CQ's ultimate coordinator continues to own CQ work. Root/Gateway
 use the established owner routes for framework changes and exceptions. This
 design adds no planner, controller, queue or competing project coordinator.
 
@@ -62,7 +66,7 @@ paths and test counts belong to the OffMenu adapter's reviewed authority. Shared
 contract, source, lifecycle and publisher code that rejects other repositories
 is a separate generalization gap; renaming those constants would not qualify it.
 
-This clarification does not admit CircularQuay, extend rights or alter runtime
+This clarification does not admit CQ, extend rights or alter runtime
 policy. It proceeds independently of the current OffMenu adoption cut. Further
 implementation needs a bounded unit with actual second-project inputs, exact
 owner and source/profile/publication contracts, followed by independent review.
@@ -81,7 +85,7 @@ source identity, private job branch and owner-reviewed assessment output remain
 distinct. These source milestones do not establish live CQ admission or BAU.
 
 The [subproject contracts](delivery-architecture.md#subproject-contracts) describe
-OffMenu and CircularQuay purposes, repositories, toolchains and authority/privacy
+OffMenu and CQ purposes, repositories, toolchains and authority/privacy
 boundaries. Concrete CQ configuration preparation runs now alongside OffMenu
 fixes. Shared code changes require an explicitly appointed smallest source cut;
 the existing Go1.27.3/profile and repository restrictions cannot be resolved by
@@ -180,7 +184,7 @@ first ordinary cycle and a warranted successor using changed configuration or
 accepted source, plus supported upgrade, retry/idempotency, partial/unknown
 reconciliation and wrong-project refusal evidence. Keep source tests, synthetic
 checks, installed behavior and real effects distinct. OffMenu evidence does not
-qualify CircularQuay; the CQ coordinator retains its units and handover. This
+qualify CQ; the CQ coordinator retains its units and handover. This
 adds no controller, queue, broad audit or gate on unaffected eligible work.
 Read-only or no-op reconciliation must remain available within the supported
 boundary: report original state and unknown effects without manufacturing a new

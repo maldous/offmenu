@@ -13,7 +13,7 @@ Adding a project UUID alone cannot qualify source, tools, rights or execution.
 
 The [subproject contracts](delivery-architecture.md#subproject-contracts) retain
 each project's purpose, toolchain, authority and privacy boundaries. Actual
-CircularQuay's verified project is `98c8070a-2fb0-438c-9358-634064bf3cca`
+CQ's verified project is `98c8070a-2fb0-438c-9358-634064bf3cca`
 (`P-UIF-17`). Its unit identity, owner-selected source and exact authority still
 need their own binding; the OffMenu/UIF UUIDs cannot stand in for them.
 Project-bound [classification and saved views](delivery-architecture.md#classification-and-saved-views)
@@ -369,7 +369,7 @@ A later ordinary unit may resolve a newer accepted binding without a source
 edit or manual rewrite per issue. Existing or unknown units keep their original
 snapshot and operation identity for reconciliation. Never refresh an unresolved
 unit onto current source, silently reinterpret assessment as coding/publication,
-or borrow OffMenu permissions for CircularQuay. New bindings remain limited to
+or borrow OffMenu permissions for CQ. New bindings remain limited to
 the supported project, role, toolchain and owner-reviewed outcome.
 
 Verify selection with successive eligible units whose source/configuration
@@ -403,29 +403,45 @@ and activation/PID receipts are absent from the intent prerequisites.
 `native-adoption-current-facts-v1` binds fresh authoritative requirements,
 configuration, policy, review template, state, selection and original unit
 identity/source/generation/qualification/attempt evidence. Provenance records
-`direct-authoritative-v1`. Current configuration, policy, new-work, grant,
-role-profile, delivery-tail, review-template, state and selection all have exact
-V1 definitions in the schema. Opaque installed observations are evidence only;
+`direct-authoritative-v1`. Each configuration/policy/template/state/selection
+fact reference resolves a typed `native-adoption-runtime-facts-v1` record:
+fresh complete observed bytes, full authorized V1 payload, requirements,
+authority and independently bound semantic fingerprints. Its authorized payload
+uses the actual runtime definitions, not an abbreviated replacement file.
+Only target-proposal references identify full runtime files eligible to write.
+Those files validate `runtimeConfiguration`, `runtimePolicy`,
+`runtimeReviewTemplate`, `runtimeState`, `runtimeSelections` and actual readers.
+No generic projection or `retained_fields` decoder replaces service files/history.
+Opaque old
+observations are evidence only;
 neither old prepared rows nor a legacy parser creates current V1 authority.
 
-Grants bind ID, project, role, profile, authority, permissions and source
-constraints; preserve their authorized order. Roles/profiles and inert unknowns
-retain source-bound meaning and independent preservation fingerprints. Unknown
-permission-bearing authority holds rather than becoming inert defaults. Policy
+Actual role-based grants bind parent role, project/team, producer source pin,
+scope, rights and acceptance, with paired optional web-role/initial-state data;
+preserve their authorized order and actual role/profile associations. Inert
+unknowns remain only where the validated runtime schema permits them or as
+original evidence, not in a new authority envelope. Unknown permission-bearing
+authority holds rather than becoming an inert default. Policy
 delivery-tail source and template SHA equal the actual policy source and exact
 template bytes. Qualify before and target full template bodies against their
 configuration/policy/source/package references before permitting a typed hash
 change. This preserves the template-pin requirement without a conversion layer.
 
-The template binds independently fingerprinted grant facts, not the policy file
-that pins that template, avoiding a content-hash cycle. Package manifests/closures
+The actual template preserves source/installation/producer/grant security bounds
+and does not reference the policy file that pins it, avoiding a content-hash cycle.
+Package manifests/closures
 exclude their own descriptors and the operation/proofs referencing them. State
-and header fingerprints exclude their own fingerprint/review references as
-specified; reviewers still check the whole protected projection, not an arbitrary
-subset. Each selected-header row binds `identifier`, `before_fingerprint`,
+fingerprints hash the complete actual state bytes, without dropping history or
+unknowns. Only the adoption header review binding excludes its own `review`
+reference. Each selected-header row binds `identifier`, `before_fingerprint`,
 `after_fingerprint`, `invariant_identity`, `invariant_source` and
 `invariant_generation`, with exact current state/config/selection refs and
-selected identifiers. Whole before/after/unchanged fingerprints, Root review,
+selected identifiers. Actual `target_state` and `target_selection` byte references
+are required in target proposal and selected header and must agree.
+`allowed_header_changes` names exact reviewed pointers and before/after hashes;
+compute the unchanged projection by removing only those supported header paths.
+Reject any other state/history/intake/epoch/effect change.
+Whole before/after/unchanged fingerprints, Root review,
 `header_only: true` and `no_history_or_effect_changes: true` are mandatory.
 
 The seven existing semantic IDs/order remain `current-owner-code-config`,
@@ -461,3 +477,139 @@ the schema. Root stdlib components never import application code. These are
 source implementation obligations, not claims earlier code, fixtures or current
 data already satisfy them. Root owns final integration; existing source owners
 implement and reviewers qualify their own exact V1 pairs.
+
+## Actual runtime files and late proof bodies
+
+`runtimeConfiguration` retains the actual CurrentConfig V1 required fields:
+`version`, `owner`, `runtime_root`, `catalog`, `source_head`, `source_sha256`,
+`workflow_sha256`, `policy_sha256`, `installation_sha256`. Its twelve supported
+optional extensions retain route/intake, completed validation/executor, catalog,
+review/template/rework, boundary and owner-policy fields. The nine-field service
+binding is not replaced by a generic adoption configuration or by putting
+authority into `retained_fields`. Existing exact runtime reader constraints
+remain mandatory in addition to the common schema.
+
+Actual policy remains `offmenu-owner-policy-intake/1`, retaining owner/source/
+branch/runtime/expiry/resources/provider/installation/contracts and typed
+workclass/project-source/role/profile fields. Canonical `new_work` is solely
+`{version:1,grants:[...]}` with role-based grants: `parent_role`, `project_id`,
+`team_id`, `producer`, `scope`, `rights`, `acceptance`, and paired optional
+`web_role`/`initial_state`. Preserve actual ordered authorized producer pins,
+scope, rights and acceptance. This is direct current V1 semantics, not the old
+parent-ID V1 reader or a V2 tag change; actual Python consumers must be updated
+and tested for this sole meaning. Delivery-tail V1 retains controller, source,
+Python, project/profile bounds and exact review-template SHA.
+
+Actual `native-review-template-v1` keeps all existing template fields:
+owner/reviewer/project, source head/pins, installation hash, derived source root/
+resources/acceptance, validation receipt, provider/model/effort/timeout,
+stopped-child/read-only role and Git-author/source-repository producer. Existing
+source/installation/provider/reviewer independence checks are not removed.
+Runtime state and selections retain their complete actual payloads, including
+history and unknown fields; observation/projection records are never installed
+as their replacement. Baseline/installed verification invokes actual
+`stokowski_adapter.CurrentWork(...,read_only=True)`, `current_config` and
+`CurrentWork.guard()`. Prepared byte-only source is explicitly static-only,
+never a fabricated CurrentWork or `.git` directory.
+
+The baseline observation calls the existing installed engine against its actual
+installed files and records the result as evidence. It does not feed the new
+authorized fact declaration into that engine or claim observed older nested
+bytes are already canonical. Prepared/installed target checks instead use actual
+canonical V1 target bytes and explicitly aligned target readers. The adoption
+reader has no old-format parser, conversion, wrapper decode or dual-version
+fallback. Both observed and independently authorized facts stay distinct and
+source-bound; their equality or permitted semantic changes require actual proof.
+
+Static manifest and import closure V1 records carry `source:{head,tree}` and
+`files:{relative:sha256}`. Git evidence V1 carries that source, independent
+`repository` and byte-only `source_root`. Actual target objects/index and exact
+static/import union/fixed siblings must agree; independent repository HEAD need
+not be target for prepared checks, while installed source requires actual target
+Git HEAD/tree. Package locations bind prepared/installed source/runtime roots,
+artifact root and sibling directories as data. Operator basename is
+`native_adoption_operator.py`; `native_harness_adoption.py` is the separate
+unprivileged router. Root-approved `native-adoption-copy-readset-v1` binds exact
+source path/hash/byte-length/UID, authority and destination-relative/UID/GID/mode
+rows under fixed approved namespaces, with Git/static/import evidence. Copy
+identical approved bytes without reference rewrites, overwrites or link/ACL
+surprises. A stable Root operation reference can reside outside the create-only
+target; every actor still consumes that same reference.
+
+Publisher stage evidence resolves `native-adoption-publisher-observation-v1`:
+actual UID984/GID976, stage/source/time/operation, controller config raw SHA,
+publisher config/closure hashes only, module/dependency pins, returned native V1
+public view and Root transport submitted-payload/evidence hashes. The actual
+fixed API is `native_publisher_invocation.native_publication_capabilities(base)`.
+Run `_Host()._sealed()` and validate the fixed closure before any fixed private
+config/hash read. No private body, secret, arbitrary executable or transcript
+enters the proof; baseline observation does not require itself as input.
+
+Settings reference explicit `native-adoption-current-work-readback-v1`,
+`native-adoption-python-proof-v1` and `native-adoption-runtime-proof-v1` bodies.
+They bind actual APIs, interpreter/isolation/dependency and physical runtime/
+source/install/Git/closure observations, not just typed JSON. Original intake
+proof invokes actual `owner_policy_web_origin_ref` and
+`owner_policy_web_intake(...,require_admission=False)`, preserving original
+unit identity/source/generation/qualification/attempt without input rewrite or
+replay. Actual seven-consumer proof carries all seven IDs/axes and the same
+operation, full header, CurrentWork and publisher evidence. Declared check labels
+cannot substitute for executing and verifying those readers.
+
+`operation_id` is Root's stable intent-derived SHA over owner/project scope/
+baseline/target and the current-fact provenance `intent_nonce`; it is not the
+operation byte SHA. Exclude operation/proposal/package/reference hashes from
+that derivation. Operation impact/alignment bind pre-bootstrap current/desired
+source-contract intent, with no operation-byte or future-stage reference.
+Actual detection/pre-effect alignment is late phase evidence binding the same
+operation. Neither operation→alignment→future-stage cycles nor template/policy
+raw-hash cycles are permitted.
+
+Actual proof freshness and future-clock skew limits are explicit Root-authorized
+current facts, not defaults derived from old captures. Kernel proof bodies bind
+actual UID0, the three existing locks, before/after phase, quiescence/children and
+selected lease evidence. Original qualification, origin and completed Pool
+references remain original evidence in intake readback; no new admission/claim
+or old-proof conversion is permitted. The Root-approved copy-readset carries
+explicit count/byte bounds and authority before any create-only byte copy.
+
+Source ownership remains explicit: 129 assets/observer, 123 sealer, 127 settings/
+consumer, 128 operator/hooks and 126 detection/impact. Root coordinates required
+actual `protected_owner_install`/`stokowski_adapter`/`stokowski_prepare` and
+`native_harness_linear` reader alignment with the existing source owners. The
+bounded named-reader scan found the old template discriminator in adapter and
+prepare; it did not establish a JS reader requiring an edit. Preserve applicable
+JS validation/profile semantics and qualify any actual affected JS reader rather
+than guessing a namespace-wide replacement. No implementation or interoperability
+is accepted by these schema/docs changes.
+
+## Existing native integration binding V1
+
+The same Root-selected producer/reader contract is `version:1`,
+`kind:native-integration-binding-v1` with `repository`, immutable-intent
+`pr_number:null`, `issue_id`, `project_id`, `owner`, `unit_sha256`,
+`packet_sha256`, `head`, `base`, `tree`, `head_branch`, `policy_sha256`,
+`capacity_policy_sha256`, `validation_operation_key`, `outputs` and
+`publication:{plan_sha256,qualification_sha256}`. Build it directly from actual
+fresh admitted-unit facts: no PR-first path, `source_projection` variant, old
+binding retag or control-source substitution for the product unit's source.
+
+The actual integration-family publisher configuration remains version1 and
+dispatches by `binding.kind`, retaining app/installation/repository/actor identity,
+logical owner, code/Python/source pins, binding, snapshot, plan and workspace,
+plus its actual qualified optional admission/continuation/native-policy fields.
+No active binding2/3 or configuration1|2 discriminator remains a valid route.
+This schema's actual required field set is not a claim that nested app-policy,
+plan, snapshot or private configuration is qualified; those owned V1 validators
+and actual identity/custody/source evidence must agree. Do not export private
+body values. Separate pending `release-promotion-v1`/version1 needs its own exact
+frozen release contract and does not grant execution/main/tag/production rights.
+
+Existing [delivery-handoff V1](../../contracts/schemas/delivery-handoff-v1.schema.json)
+and native-harness security/source/validation/review semantics remain. Publisher
+binding outputs are a path-to-raw-SHA map; the handoff's outputs remain its
+reference array. Both are built from actual unit facts, not an old-format bridge.
+Canonical fingerprints retain existing sorted compact JSON, ASCII escaping and
+nonfinite rejection; raw file SHA remains a separate byte-hash domain. Root
+brokers actual producer127/reader129 field agreement and required runtime source
+updates. The metadata schema does not accept their code or complete the package.
