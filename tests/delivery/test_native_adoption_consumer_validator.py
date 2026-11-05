@@ -320,6 +320,16 @@ class ConsumerValidatorTests(unittest.TestCase):
         self.f=Fixture(self.temp.name)
         observation=patch.object(S,'measure_selection_observation',side_effect=self.f.observe_selection)
         observation.start();self.addCleanup(observation.stop)
+        # Explicit seams for the declared upcoming cut API. Actual lifecycle,
+        # private-attempt access and cut qualification remain settings-owned.
+        def resolve(graph,stage):
+            reference=graph['header']['current_state'] if stage=='baseline' else graph['proposal']['target_state']
+            value=S.load(reference)
+            return dict(reference=reference,value=value,fingerprint=S.fp(value),cut=None)
+        for name,call in (('resolve_runtime_state',resolve),
+                          ('state_stage_declarations',lambda graph,stage:copy.deepcopy(self.f.declared['semantic_consumers']))):
+            seam=patch.object(S,name,side_effect=call,create=True)
+            seam.start();self.addCleanup(seam.stop)
 
     def test_prepared_semantics_real_named_v1_validators_and_exact_carrier(self):
         f=self.f;before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()}
@@ -383,8 +393,16 @@ class ConsumerValidatorTests(unittest.TestCase):
         f=self.f;f.units[0]['generation']='a'*64
         with self.assertRaisesRegex(ValueError,'original_header_invariants|native_generation_absent'):f.run()
         f.units[0]['generation']=None;f.state['unknown_history']['keep'].append('drift')
-        f.sample['full_state']=f.ref(f.state);f.graph['proposal']['target_state']=f.sample['full_state'];f.readback['full_state']=f.sample['full_state'];f.seal_runtime()
+        f.sample['full_state']=f.ref(f.state);f.graph['proposal']['target_state']=f.sample['full_state'];f.readback['full_state']=f.sample['full_state']
+        # Reach the semantic comparison with coherent full raw-state pins;
+        # byte-domain corruption has its own earlier-boundary negative below.
+        f.sample.update(state_before_sha256=f.sample['full_state']['sha256'],
+                        state_after_sha256=f.sample['full_state']['sha256']);f.seal_runtime()
         with self.assertRaisesRegex(ValueError,'actual_semantic_drift'):f.run()
+
+    def test_raw_full_state_byte_pin_corruption_refuses_before_semantics(self):
+        f=self.f;f.sample['state_before_sha256']='f'*64;f.seal_runtime()
+        with self.assertRaisesRegex(ValueError,'actual_runtime_full_state_byte_pins'):f.run()
 
     def test_exact_settings_binding_and_mechanism_refusals_precede_measurement(self):
         f=self.f
@@ -726,12 +744,233 @@ class ConsumerValidatorTests(unittest.TestCase):
             C._prior_original(f.graph,unit,identity,record)
         self.assertNotEqual(reference,f.graph['phase']['proofs']['original_intake'])
 
+    def test_state_resolver_precedes_raw_runtime_observation(self):
+        f=self.f;order=[];readback=S.runtime_readback
+        resolved=dict(reference=f.state_ref,value=copy.deepcopy(f.state),fingerprint=S.fp(f.state),cut=None)
+        def resolve(*args):order.append('expected');return resolved
+        def reopen(*args):order.append('readback');return readback(*args)
+        def measure(*args):order.append('actual');return copy.deepcopy(f.sample),None
+        with patch.object(S,'sealed'),patch.object(S,'resolve_runtime_state',side_effect=resolve),\
+             patch.object(S,'runtime_readback',side_effect=reopen),patch.object(S,'measure_runtime',side_effect=measure):
+            runtime,_,sample,_=C._measured(f.graph,'prepared')
+        self.assertEqual(order,['expected','readback','expected','actual'])
+        self.assertEqual(sample['full_state'],resolved['reference'])
+        self.assertEqual(runtime['evidence'],f.runtime['evidence'])
+
+    def test_state_resolver_body_fingerprint_and_sample_ref_mismatch_refuse(self):
+        f=self.f
+        for field,bad in (('value',dict(f.state,extra='wrong')),('fingerprint','f'*64)):
+            resolved=dict(reference=f.state_ref,value=copy.deepcopy(f.state),fingerprint=S.fp(f.state),cut=None)
+            resolved[field]=bad
+            with self.subTest(field=field),patch.object(S,'sealed'),\
+                 patch.object(S,'resolve_runtime_state',return_value=resolved),\
+                 patch.object(S,'measure_runtime')as actual,\
+                 self.assertRaisesRegex(ValueError,'resolved_state_body_fingerprint'):
+                C._measured(f.graph,'prepared')
+            actual.assert_not_called()
+        other=dict(f.state,stopped=True);reference=f.ref(other)
+        resolved=dict(reference=reference,value=other,fingerprint=S.fp(other),cut={'trusted-seam':'only'})
+        with patch.object(S,'sealed'),patch.object(S,'resolve_runtime_state',return_value=resolved),\
+             patch.object(S,'measure_runtime')as actual,\
+             self.assertRaisesRegex(ValueError,'actual_current_work_readback_join'):
+            C._measured(f.graph,'prepared')
+        actual.assert_not_called()
+        # Isolate the consumer's additional join only after explicitly trusting
+        # the shared readback seam; production still runs both checks.
+        with patch.object(S,'sealed'),patch.object(S,'resolve_runtime_state',return_value=resolved),\
+             patch.object(S,'runtime_readback',return_value=(copy.deepcopy(f.readback),copy.deepcopy(f.sample))),\
+             patch.object(S,'measure_runtime')as actual,\
+             self.assertRaisesRegex(ValueError,'resolved_runtime_state_reference'):
+            C._measured(f.graph,'prepared')
+        actual.assert_not_called()
+
+    def test_state_materializer_drift_refuses_before_runtime_probe(self):
+        f=self.f;other=copy.deepcopy(f.declared['semantic_consumers'])
+        other[5]['required']['recovery']['whole_state_sha256']='f'*64
+        with patch.object(S,'state_stage_declarations',return_value=other),\
+             patch.object(S,'measure_runtime')as actual,\
+             self.assertRaisesRegex(ValueError,'exact_state_stage_declarations'):
+            f.run()
+        actual.assert_not_called()
+
+    def test_cut_state_whole_fingerprint_only_and_exact_readback_propagation(self):
+        f=self.f;current=f.installed();original=copy.deepcopy(f.declared['semantic_consumers'])
+        initial_state=f.graph['proposal']['target_state'];original_graph=copy.deepcopy(f.graph['current']['semantic_consumers'])
+        state=dict(f.state,stopped=True);reference=f.ref(state);fingerprint=S.fp(state)
+        material=copy.deepcopy(original)
+        for part in ('current','required'):material[5][part]['recovery']['whole_state_sha256']=fingerprint
+        for part in ('current','required'):
+            restored=copy.deepcopy(material);restored[5][part]['recovery']['whole_state_sha256']=original[5][part]['recovery']['whole_state_sha256']
+            self.assertEqual(restored[5][part],original[5][part])
+        for index in range(7):
+            if index!=5:self.assertEqual(material[index],original[index])
+        f.declared['semantic_consumers']=material
+        f.sample.update(full_state=reference,state_before_sha256=reference['sha256'],state_after_sha256=reference['sha256'])
+        f.readback['full_state']=reference;current.state=state
+        (f.root/'current-owner.json').write_bytes(S.wire(state));f.seal_runtime()
+        resolved=dict(reference=reference,value=state,fingerprint=fingerprint,cut={'trusted-cut-resolver-seam':True})
+        sources={u['identifier']:S.load(u['sourceRef'])for u in f.units}
+        with patch.object(S,'consumer_actor'),patch.object(S,'sealed'),patch.object(S,'load_v1_graph',return_value=f.graph),\
+             patch.object(S,'settings_value',return_value=f.declared),\
+             patch.object(S,'state_stage_declarations',return_value=material),\
+             patch.object(S,'resolve_runtime_state',return_value=resolved),\
+             patch.object(S,'runtime_readback',side_effect=lambda *args:(copy.deepcopy(f.readback),copy.deepcopy(f.sample))),\
+             patch.object(S,'measure_runtime',return_value=(copy.deepcopy(f.sample),current)),\
+             patch.object(S,'publisher_observation',return_value=({}, {}, f.publisher)),\
+             patch.object(f.prepare,'owner_intake_policy',return_value=f.policy),\
+             patch.object(f.prepare,'owner_policy_task_source',side_effect=lambda cfg,name,project:sources[name]):
+            proof=C.validate(f.op_ref,f.settings_ref,f.graph['phase_ref'])
+        self.assertEqual(proof['consumers'][5]['current']['recovery']['whole_state_sha256'],fingerprint)
+        self.assertEqual(proof['current_work'],f.runtime['evidence'])
+        self.assertEqual(proof['evidence'],f.readback['evidence'])
+        self.assertEqual(f.graph['proposal']['target_state'],initial_state)
+        self.assertEqual(f.graph['current']['semantic_consumers'],original_graph)
+        self.assertEqual(S.load(reference),state)
+
+    def test_resolved_F_Q_T0_TQ_stage_refs_and_missing_cut_refusal(self):
+        f=self.f;quiescent=dict(f.state,stopped=True);qref=f.ref(quiescent)
+        installed=dict(quiescent,config_sha256='e'*64);tqref=f.ref(installed)
+        cases=[('baseline',f.state_ref,f.state,None),('baseline',qref,quiescent,{'trusted-cut':True}),
+               ('prepared',f.state_ref,f.state,None),('installed',tqref,installed,{'trusted-cut':True})]
+        for stage,reference,value,cut in cases:
+            with self.subTest(stage=stage,cut=bool(cut)):
+                f.runtime['stage']=stage;f.readback['stage']=stage;f.sample['stage']=stage
+                f.readback['full_state']=reference;f.sample['full_state']=reference
+                f.sample.update(state_before_sha256=reference['sha256'],state_after_sha256=reference['sha256'])
+                apis=[] if stage=='prepared' else ['stokowski_adapter.CurrentWork(read_only=True)','CurrentWork.guard()','stokowski_adapter.current_config']
+                for observation in (f.sample,f.readback):
+                    observation.update(mode='prepared-static-only' if stage=='prepared' else 'actual-current-work',apis=apis)
+                f.seal_runtime()
+                resolved=dict(reference=reference,value=value,fingerprint=S.fp(value),cut=cut)
+                with patch.object(S,'sealed'),patch.object(S,'resolve_runtime_state',return_value=resolved),\
+                     patch.object(S,'runtime_readback',return_value=(copy.deepcopy(f.readback),copy.deepcopy(f.sample))),\
+                     patch.object(S,'measure_runtime',return_value=(copy.deepcopy(f.sample),None)):
+                    self.assertEqual(C._measured(f.graph,stage)[2]['full_state'],reference)
+        with patch.object(S,'resolve_runtime_state',side_effect=ValueError('validated_cut_required')),\
+             patch.object(S,'measure_runtime')as actual,self.assertRaisesRegex(ValueError,'validated_cut_required'):
+            C._measured(f.graph,'installed')
+        actual.assert_not_called()
+        with patch.object(S,'sealed'),patch.object(S,'measure_runtime')as actual,\
+             self.assertRaisesRegex(ValueError,'resolved_runtime_stage'):
+            C._measured(f.graph,'prepared')
+        actual.assert_not_called()
+
+    def test_consumer_does_not_open_opaque_root_adoption_attempt(self):
+        f=self.f;private='/etc/offmenu-stokowski-current/attempts/synthetic-private-attempt.json'
+        f.graph['phase']['proofs']['kernel_before']=f.ref({'attempt':{'path':private,'sha256':'a'*64}})
+        read=S.read;attempt_opens=[]
+        def accessible(path,*args,**kwargs):
+            if str(path)==private:
+                attempt_opens.append(path);raise AssertionError('opaque Root attempt body')
+            return read(path,*args,**kwargs)
+        with patch.object(S,'sealed'),patch.object(S,'read',side_effect=accessible),\
+             patch.object(S,'measure_runtime',return_value=(copy.deepcopy(f.sample),None)):
+            self.assertEqual(C._measured(f.graph,'prepared')[2]['full_state'],f.state_ref)
+        self.assertEqual(attempt_opens,[])
+
     def test_baseline_calls_original_record_reader_not_absent_origin_api(self):
         f=self.f;f.baseline_original()
         with patch.object(f.prepare,'owner_policy_qualification_record',wraps=f.prepare.owner_policy_qualification_record)as record_reader,\
              patch.object(f.prepare,'owner_policy_web_origin_ref',side_effect=AssertionError('absent baseline API must not be called')):
             f.run_intake(capture=True)
             record_reader.assert_called_once_with(f.current.config,f.original_record['reference'],state=f.current.state)
+
+
+class ActualCutConsumerJoinTests(unittest.TestCase):
+    """Real frozen cut/state/readback APIs; explicit sampling/custody seams.
+
+    The settings fixture supplies its original publication header. No header,
+    actor or private attempt proof is manufactured to complete the join.
+    Other consumer axes use the existing synthetic projection inputs; actual
+    selected/native readers are qualified by the separate settings tests.
+    """
+    def setUp(self):
+        from test_native_adoption_validation_settings import QuiescentCutStateTests
+        self.cut=QuiescentCutStateTests(methodName='runTest');self.addCleanup(self.cut.doCleanups)
+        self.cut.setUp();self.graph,self.F,self.T0,self.Q,self.TQ=self.cut.fixture()
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.outer=Fixture(self.temp.name)
+
+    def sample(self,graph,stage,reference):
+        src=graph['operation']['baseline' if stage=='baseline' else 'target']
+        cfg=graph['header']['current_configuration'] if stage=='baseline' else graph['proposal']['configuration']
+        mode='prepared-static-only' if stage=='prepared' else 'actual-current-work'
+        apis=[] if stage=='prepared' else ['stokowski_adapter.CurrentWork(read_only=True)','CurrentWork.guard()','stokowski_adapter.current_config']
+        state_declarations=S.state_stage_declarations(graph,stage)
+        part='current' if stage=='baseline' else 'required'
+        selections=S.root_record(graph['proposal']['target_selection'])
+        sample=copy.deepcopy(self.outer.sample)
+        locations=graph['package']['locations']
+        sample.update(operation=graph['operation_ref'],stage=stage,source=src,configuration=cfg,
+            source_root=locations['prepared_source_root' if stage=='prepared' else 'installed_source_root'],
+            runtime_root=locations['prepared_runtime_root' if stage=='prepared' else 'installed_runtime_root'],
+            full_state=reference,selections=graph['proposal']['target_selection'],mode=mode,apis=apis,
+            observed_at=self.cut.stamp,state_before_sha256=reference['sha256'],state_after_sha256=reference['sha256'],
+            selected_records=selections,selection_measurements={n:dict(observation=copy.deepcopy(o))for n,o in
+                state_declarations[5][part]['recovery']['selected_readback'].items()})
+        sample['binding_value']=S.load(self.cut.root_ref('before-binding.json' if stage=='baseline' else 'staged/runtime/binding.json'))
+        sample['git_evidence'].update(source=src,repository=str(self.cut.root/'repo'),source_root=sample['source_root'])
+        sample['import_closure'].update(source=src,files=copy.deepcopy(graph['package']['files']))
+        readback=dict(version=1,kind='native-adoption-current-work-readback-v1',actor={'uid':1000},
+            **{k:sample[k]for k in ('operation','stage','observed_at','configuration','full_state','selections','source','mode','apis')},
+            evidence=self.cut.save(stage+'-consumer-sample.json',sample))
+        proof={k:sample[k]for k in ('operation','stage','actor','observed_at','source','configuration','source_root','runtime_root','install_root','python')}
+        proof.update(version=1,kind='native-adoption-runtime-proof-v1',
+            binding=self.cut.save(stage+'-consumer-binding.json',sample['binding_value']),
+            git_evidence=self.cut.save(stage+'-consumer-git.json',sample['git_evidence']),
+            import_closure=self.cut.save(stage+'-consumer-imports.json',sample['import_closure']),
+            evidence=self.cut.save(stage+'-consumer-readback.json',readback))
+        graph['phase']['proofs']['runtime']=self.cut.save(stage+'-consumer-runtime.json',proof)
+        return sample,readback,proof
+
+    def test_actual_cut_expected_state_seven_projection_and_raw_readback_join(self):
+        original_F=S.root_bytes(self.cut.cut['initial_state']);original_T0=S.root_bytes(self.cut.cut['initial_target_state'])
+        cases=[('initial','baseline',self.cut.cut['initial_state']),('original','prepared',self.cut.cut['initial_target_state']),
+               ('poststop','baseline',self.cut.cut['quiescent_state']),('installed','installed',self.cut.cut['installed_state'])]
+        for purpose,stage,reference in cases:
+            with self.subTest(purpose=purpose):
+                graph=copy.deepcopy(self.graph)
+                if purpose in ('initial','original'):graph['phase']['proofs'].pop('kernel_before')
+                declarations=copy.deepcopy(graph['current']['semantic_consumers'])
+                resolved=S.resolve_runtime_state(graph,stage)
+                self.assertEqual(resolved['reference'],reference)
+                sample,readback,proof=self.sample(graph,stage,reference)
+                # Only physical sampling is injected. Resolver, independent
+                # readback, source/lifecycle qualifier and state axes are REAL.
+                with patch.object(S,'measure_runtime',return_value=(copy.deepcopy(sample),None)):
+                    actual_runtime,actual_readback,actual,_=C._measured(graph,stage)
+                self.assertEqual(actual_runtime['evidence'],proof['evidence'])
+                self.assertEqual(actual_readback['evidence'],readback['evidence'])
+                self.assertEqual(actual['full_state'],reference)
+                self.assertEqual(actual['state_before_sha256'],reference['sha256'])
+                self.assertEqual(actual['state_after_sha256'],reference['sha256'])
+                boundaries={C.IDS[3]:'UIF-102',C.IDS[4]:'UIF-138'}
+                capture=dict(self.outer.capture,state=S.root_record(actual['full_state']))
+                measured=C.projections(capture,actual,self.outer.publisher,boundaries)
+                expected=S.state_stage_declarations(graph,stage)
+                part='current' if stage=='baseline' else 'required'
+                self.assertEqual(measured[C.IDS[5]]['recovery']['whole_state_sha256'],
+                    expected[5][part]['recovery']['whole_state_sha256'])
+                initial=self.F if stage=='baseline' else self.T0
+                initial_projection=C.projections(dict(capture,state=initial),actual,self.outer.publisher,boundaries)
+                measured[C.IDS[5]]['recovery']['whole_state_sha256']=initial_projection[C.IDS[5]]['recovery']['whole_state_sha256']
+                self.assertEqual(measured,initial_projection)
+                self.assertEqual(graph['current']['semantic_consumers'],declarations)
+        self.assertEqual(S.root_bytes(self.cut.cut['initial_state']),original_F)
+        self.assertEqual(S.root_bytes(self.cut.cut['initial_target_state']),original_T0)
+        self.assertNotIn(self.cut.attempt_path,self.cut.opened)
+
+    def test_actual_cut_missing_or_relabelled_state_ref_refuses_before_sampling(self):
+        graph=copy.deepcopy(self.graph);graph['phase']['proofs'].pop('kernel_before')
+        with patch.object(S,'measure_runtime')as sample,self.assertRaisesRegex(ValueError,'installed_quiescent_cut_required'):
+            C._measured(graph,'installed')
+        sample.assert_not_called()
+        graph=copy.deepcopy(self.graph)
+        self.sample(graph,'baseline',self.cut.cut['initial_state'])
+        with patch.object(S,'measure_runtime')as sample,self.assertRaisesRegex(ValueError,'actual_current_work_readback_join'):
+            C._measured(graph,'baseline')
+        sample.assert_not_called()
+        self.assertNotIn(self.cut.attempt_path,self.cut.opened)
 
 
 class RecoveryStageMaterializerTests(unittest.TestCase):

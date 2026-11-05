@@ -487,6 +487,13 @@ class BaselinePersistedStateTests(unittest.TestCase):
             self.assertEqual(current._native_harness_selection(name,primary=True),selected)
             return {'record_fingerprint':settings.fp(selected),'reader':'actual-original-selection-test-seam'}
         stack.enter_context(patch.object(settings,'measure_selection_observation',side_effect=selection_seam))
+        # Old-constructor memory semantics are independent of the separately
+        # tested quiescent-cut contract. This fixture remains F/T0-only.
+        def state_seam(graph,stage):
+            ref=graph['header']['current_state'] if stage=='baseline' else graph['proposal']['target_state']
+            value=settings.root_record(ref)
+            return dict(reference=ref,value=value,fingerprint=settings.fp(value),cut=None)
+        stack.enter_context(patch.object(settings,'resolve_runtime_state',side_effect=state_seam))
         return fixture,graph,save('operation.json',{}),source,state
 
     def test_original_reader_memory_is_observed_without_replacing_full_persisted_state(self):
@@ -671,6 +678,14 @@ class SelectedRecoveryObservationTests(unittest.TestCase):
         current=actual.CurrentWork(runtime,read_only=True)
         self.graph,self.cfg,self.current,self.values=graph,cfg,current,values
         self.before_state=runtime.joinpath('current-owner.json').read_bytes()
+        # 901 tests exercise source-qualified observations and actual runtime
+        # Ref chains. Full cut validation has its own independent fixtures.
+        def state_seam(graph,stage):
+            ref=graph['header']['current_state'] if stage=='baseline' else graph['proposal']['target_state']
+            value=settings.root_record(ref)
+            return dict(reference=ref,value=value,fingerprint=settings.fp(value),cut=None)
+        patcher=patch.object(settings,'resolve_runtime_state',side_effect=state_seam)
+        patcher.start();self.addCleanup(patcher.stop)
         return graph,cfg,current,values
 
     def test_old_102_138_hold_truthfully_all_readers_run_and_unrelated_context_returns(self):
@@ -905,6 +920,380 @@ class SelectedRecoveryObservationTests(unittest.TestCase):
         return dict(path=str(path),sha256=settings.sha(raw))
 
 
+class QuiescentCutStateTests(unittest.TestCase):
+    """Public-byte/pure-lifecycle tests, NOT an actual Root cut/lock/transport.
+
+    Private adoption attempt intentionally does not exist: SDK has no right to
+    open it. Real Root private-body/phase/kernel execution is owner128's lane.
+    """
+    def setUp(self):
+        from datetime import datetime,timezone
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name);self.stamp=datetime.now(timezone.utc).isoformat()
+        RuntimeReadbackCarrierTests.setUpClass();self.schema=RuntimeReadbackCarrierTests.schema
+        patcher=patch.object(settings,'sealed');patcher.start();self.addCleanup(patcher.stop)
+        # Explicit Root0444-custody seam only; bytes/Refs/shape/source/Cut/CAS
+        # derivation remain real and every access is counted below.
+        self.opened=[]
+        def public(reference):
+            self.opened.append(reference['path'])
+            self.assertNotEqual(reference['path'],getattr(self,'attempt_path',None))
+            return settings.root_bytes(reference)
+        patcher=patch.object(settings,'_cut_public',side_effect=public);patcher.start();self.addCleanup(patcher.stop)
+
+    def save(self,name,value,*,raw=None):
+        path=self.root/name;path.parent.mkdir(parents=True,exist_ok=True)
+        raw=settings.wire(value) if raw is None else raw;path.write_bytes(raw)
+        return dict(path=str(path),sha256=settings.sha(raw))
+
+    def fixture(self,active=True,second_baseline=False,source_mutation=None):
+        from test_native_harness_runtime import REAL_CHECK_OUTPUT
+        repo=self.root/'repo';repo.mkdir()
+        def git(*args):return REAL_CHECK_OUTPUT(['git','-C',str(repo),*args],text=True).strip()
+        git('init','-q');git('config','user.name','Synthetic');git('config','user.email','synthetic@example.invalid')
+        worktree=Path(__file__).resolve().parents[2]
+        actual_head='5bf0561a0a62d08cc7fc625e87e6e31a8a1e6f09' if second_baseline else '5b8ca36e3a212d60db7b74bb8ccb37e3993bb01e'
+        source_pins={}
+        for name in ('tools/delivery/stokowski_adapter.py','tools/delivery/symphony_workspace.py'):
+            raw=REAL_CHECK_OUTPUT(['git','-C',str(worktree),'show',actual_head+':'+name])
+            if source_mutation=='binding' and name.endswith('/stokowski_adapter.py'):
+                raw+=b'\nread_record = lambda path: {}\n'
+            if source_mutation=='workspace' and name.endswith('/symphony_workspace.py'):
+                raw+=b'\n# unqualified checkpoint implementation\n'
+            file=repo/name;file.parent.mkdir(parents=True,exist_ok=True);file.write_bytes(raw);source_pins[name]=settings.sha(raw)
+        git('add','.');git('commit','-qm','Actual baseline stop source blobs')
+        baseline=dict(head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'))
+        raw=REAL_CHECK_OUTPUT(['git','-C',str(worktree),'show',
+            'a688afd580384bbe4ec3ddf5cbd5d503b06d0856:tools/delivery/native_adoption_operator.py'])
+        self.assertEqual(settings.sha(raw),'d14fb5b129298dd0da53a7e49c59035aad2ef7ee62594d87dc2d13ead7f74917')
+        (repo/'tools/delivery/native_adoption_operator.py').write_bytes(raw)
+        git('add','.');git('commit','-qm','Exact owner128 pure lifecycle implementation test dependency')
+        target=dict(head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'))
+        artifact=self.root/'staged';prepared=artifact/'runtime';source=artifact/'source'
+        (source/'tools/delivery').mkdir(parents=True);prepared.mkdir(parents=True)
+        (source/'tools/delivery/native_adoption_operator.py').write_bytes(raw)
+        self.operator_pin=settings.sha(raw)
+        runtime=self.root/'.delivery/stokowski/current';runtime.mkdir(parents=True)
+        capacity=runtime/'capacity-policy.json';capacity.write_bytes(settings.wire({'symphony':{'pool_path':str(runtime/'pool')}}))
+        cfg=dict(owner='existing-owner',runtime_root=str(runtime.parent),source_head=baseline['head'],source_sha256=source_pins,
+            policy_sha256=settings.sha(capacity.read_bytes()))
+        before_cfg=self.save('before-config.json',cfg)
+        next_cfg=copy.deepcopy(cfg);next_cfg.update(source_head=target['head'],
+            owner_intake_policy=self.save('policy.json',{'source':'target'}),
+            native_review_template=self.save('template.json',{'source':'target'}),native_harness_boundaries={})
+        selections={};units=[];refs={};tasks={};observations={}
+        project='00000000-0000-4000-8000-000000000001'
+        for n in (102,138):
+            name='UIF-'+str(n);issue='00000000-0000-4000-8000-'+str(n).zfill(12)
+            body=self.save(name+'-body.json',{'issue_id':issue,'original_uuid':'kept-'+name})
+            identity=self.save(name+'-identity.json',dict(version=1,kind='native-adoption-unit-identity-v1',
+                category='native-unit',fingerprint=settings.fp(settings.load(body)),evidence=body,reader='CurrentWork.gate_binding'))
+            original_source=self.save(name+'-source.json',dict(repository='example/offmenu',head=baseline['head'],
+                tree=baseline['tree'],branch='feature/original',checkout=str(repo),accepted=None,ref=None))
+            unit=dict(identifier=name,identityRef=identity,sourceRef=original_source,generation=None)
+            units.append(unit)
+            selection=dict(binding=dict(issue_id=issue,project_id=project,owner=cfg['owner'],phase='integration',
+                operation_id=settings.fp(name),packet_sha256='a'*64,unit_sha256=identity['sha256']),
+                packet=self.save(name+'-packet.json',{'original':name}),context={})
+            selections[name]=selection
+            staged=self.save('staged/runtime/selections/'+name+'.json',selection)
+            next_cfg['native_harness_boundaries'][name]=dict(path=str(runtime/(name+'-selection.json')),sha256=staged['sha256'])
+            original_runtime=runtime.parent/('original-'+name);directory=original_runtime/'attempts'/name
+            directory.mkdir(parents=True)
+            refs[name]=dict(issue=name,issue_id=issue,runtime=str(original_runtime),admission_sha256='b'*64)
+            tasks[name]={'native_harness':{'selection_sha256':settings.fp(selection)},'original_unknown':'UUID-'+name}
+            observations[name]={}
+            for filename in ('dispatch-intent.json','intent.json','receipt.json'):
+                value={'original':name,'child_tree_gone':True}
+                file=directory/filename;file.write_bytes(settings.wire(value));file.chmod(0o644)
+                observations[name][filename]=dict(path=str(file),sha256=settings.sha(file.read_bytes()),record=value)
+        target_cfg=self.save('target-config.json',next_cfg)
+        F=dict(owner=cfg['owner'],config_sha256=before_cfg['sha256'],pid=12345,stopped=not active,
+            references=refs,tasks=tasks,native_harness_publisher_invocations={'old':{'version':2,
+                'history':['original'],'invocations':[{'status':'unknown','uuid':'preserved-original-UUID'}]}},
+            unselected={'lease':'unknown','permissions':[False,None]})
+        T0=copy.deepcopy(F);T0['config_sha256']=target_cfg['sha256']
+        f=self.save('F.json',F);t0=self.save('T0.json',T0)
+        smap=self.save('selections.json',selections)
+        masked=copy.deepcopy(F);masked['config_sha256']=None
+        header=dict(version=1,kind='native-adoption-selected-header-v1',header_only=True,no_history_or_effect_changes=True,
+            current_state=f,current_configuration=before_cfg,current_selection=smap,target_state=t0,
+            selected_identifiers=list(selections),whole_before_fingerprint=settings.fp(F),whole_after_fingerprint=settings.fp(T0),
+            unchanged_projection_fingerprint=settings.fp(masked),review=self.save('header-review.json',{'independent':True}),
+            rows=[dict(identifier=u['identifier'],before_fingerprint=settings.fp(selections[u['identifier']]),
+                after_fingerprint=settings.fp(selections[u['identifier']]),invariant_identity=settings.load(u['identityRef'])['fingerprint'],
+                invariant_source=u['sourceRef']['sha256'],invariant_generation=None) for u in units],
+            allowed_header_changes=[dict(pointer=['config_sha256'],before_fingerprint=settings.fp(F['config_sha256']),
+                after_fingerprint=settings.fp(T0['config_sha256']))])
+        header_ref=self.save('header.json',header)
+        authority=self.save('authority.json',{'purpose':'source-only synthetic test'})
+        current=dict(original_units=units,authority=authority,provenance={'current_observations':[]},
+            proof_freshness={'max_age_seconds':3600,'max_future_skew_seconds':1})
+        declarations=[dict(id=n,role=r,current={a:{} for a in settings.AXES},required={a:{} for a in settings.AXES})
+            for n,r in zip(settings.IDS,settings.SEMANTIC_ROLES)]
+        def expected_observation(unit,stage):
+            return dict(purpose='metadata-recovery',authority=authority,original_identity=unit['identityRef'],
+                original_source=unit['sourceRef'],observer_source=baseline if stage=='baseline' else target,
+                context_source={'head':None,'source_sha256':None},readers={k:{'outcome':
+                    'not-executed' if stage=='prepared' else 'returned','reason':None} for k in ('selection','context','unit')})
+        base={u['identifier']:expected_observation(u,'baseline') for u in units}
+        future={s:{u['identifier']:expected_observation(u,s) for u in units} for s in ('prepared','installed')}
+        declarations[5]['current']['recovery'].update(whole_state_sha256=settings.fp(F),selected_readback=base,
+            untouched_unknown_graph=settings.fp(F['native_harness_publisher_invocations']))
+        declarations[5]['required']['recovery'].update(whole_state_sha256=settings.fp(T0),selected_readback=future,
+            untouched_unknown_graph=settings.fp(F['native_harness_publisher_invocations']))
+        for index,unit in zip((3,4),units):
+            name=unit['identifier']
+            declarations[index]['current']['recovery']['selected_readback']=copy.deepcopy(base[name])
+            declarations[index]['required']['recovery']['selected_readback']={s:copy.deepcopy(future[s][name]) for s in future}
+        current['semantic_consumers']=declarations
+        before={}
+        for key,observed in [('configuration',before_cfg),('state',f),('selection',smap),
+                             ('policy',self.save('before-policy.json',{})),('review_template',self.save('before-template.json',{}))]:
+            current[key]=self.save(key+'-facts.json',dict(version=1,kind='native-adoption-runtime-facts-v1',
+                payload_type=key.replace('_','-'),source=baseline,observed_at=self.stamp,observed=observed,
+                authorised_payload=observed,canonical_requirements=authority,authority=authority,
+                observed_semantics_fingerprint=settings.fp(settings.load(observed)),authorised_semantics_fingerprint=settings.fp(settings.load(observed))))
+            before[key]=observed
+        original_binding=self.save('before-binding.json',dict(schema='protected-current-owner-v1',runtime=str(runtime),
+            source_root=str(repo),config_sha256=before_cfg['sha256'],catalog_sha256='c'*64,python_sha256='d'*64))
+        current['provenance']['current_observations'].append(original_binding)
+        proposal=dict(selected_header=header_ref,target_state=t0,configuration=target_cfg,
+            policy=next_cfg['owner_intake_policy'],review_template=next_cfg['native_review_template'],
+            target_selection=smap,publisher_patch=self.save('publisher-patch.json',{'nonsecret':True}))
+        package=dict(files={'tools/delivery/native_adoption_operator.py':self.operator_pin},locations={
+            'artifact_root':str(artifact),'prepared_runtime_root':str(prepared),'prepared_source_root':str(source),
+            'installed_runtime_root':str(runtime),'installed_source_root':str(repo)},
+            git_evidence=self.save('git.json',{'repository':str(repo),'source_root':str(repo)}),
+            **{k:self.save(k+'.json',{'source':'synthetic'}) for k in ('static_manifest','git_index','import_closure')})
+        op=dict(operation_id='a'*64,owner=cfg['owner'],baseline=baseline,target=target,
+            current_facts=self.save('current-facts.json',current),target_proposal=self.save('proposal.json',proposal),
+            source_package=self.save('package.json',package),mechanism_pins={'operator':self.operator_pin,'assets':'e'*64},
+            artifact_namespace={'root':str(self.root),'operation_directory':'staged'})
+        opref=self.save('operation.json',op)
+        copies=[];sealed_files={}
+        for name in selections:
+            relative='runtime/selections/'+name+'.json';file=artifact/relative;pin=settings.sha(file.read_bytes())
+            copies.append(dict(source=dict(path=str(file),sha256=pin,bytes=file.stat().st_size,uid=0),
+                destination_relative=relative,destination_uid=0,destination_gid=0,destination_mode=0o444,authority=authority))
+            sealed_files[relative]=dict(sha256=pin,bytes=file.stat().st_size)
+        readset=self.save('readset.json',dict(version=1,kind='native-adoption-copy-readset-v1',operation=opref,
+            source_namespace=str(repo),target_namespace=str(artifact),authority=authority,rows=copies,
+            limits={'max_files':128,'max_file_bytes':1048576,'max_total_bytes':10485760,'authority':authority},
+            **{k:package[k] for k in ('static_manifest','git_index','import_closure')}))
+        seal_phase=self.save('seal-phase.json',dict(version=1,kind='native-adoption-phase-v1',operation=opref,phase='seal',proofs={'copy_readset':readset}))
+        receipt=self.save('staged/seal-receipt.json',dict(version=1,kind='native-adoption-seal-receipt-v1',operation=opref,
+            seal_phase=seal_phase,files=sealed_files,scope='source-only'))
+        prepare=self.save('prepare-phase.json',dict(version=1,kind='native-adoption-phase-v1',operation=opref,phase='prepare',proofs={'copy_readset':readset}))
+        rows=[]
+        for key,ref,dst in [('configuration',target_cfg,'/etc/offmenu-stokowski-current/current.json'),
+                            ('state',t0,str(runtime/'current-owner.json')),
+                            ('policy',proposal['policy'],proposal['policy']['path']),
+                            ('review_template',proposal['review_template'],proposal['review_template']['path'])]:
+            rows.append(dict(purpose=key,identifier=None,source=ref,destination={'path':dst,'sha256':ref['sha256']},uid=0,gid=0,mode=0o444))
+        for name,destination in next_cfg['native_harness_boundaries'].items():
+            src=dict(path=str(prepared/'selections'/(name+'.json')),sha256=destination['sha256'])
+            rows.append(dict(purpose='selection',identifier=name,source=src,destination=destination,uid=0,gid=0,mode=0o444))
+        manifest=self.save('manifest.json',dict(version=1,kind='native-adoption-install-manifest-v1',operation=opref,
+            phase=prepare,source_package=op['source_package'],target_proposal=op['target_proposal'],current_facts=op['current_facts'],
+            source=target,authority=authority,copy_readset=readset,seal_receipt=receipt,current_binding={
+                'path':'/etc/offmenu-stokowski-current/binding.json','sha256':original_binding['sha256']},
+            runtime=str(runtime),before=before,files=rows,publisher_configuration=proposal['publisher_patch']))
+        target_binding=self.save('staged/runtime/binding.json',dict(settings.load(original_binding),config_sha256=target_cfg['sha256']))
+        transport=self.save('prepare-transport.json',dict(root_actor_uid=0,process_pid=12345,exit_code=0,
+            operation=opref,phase=prepare,stdout_sha256=manifest['sha256'],assets_sha256=op['mechanism_pins']['assets']))
+        self.save(op['operation_id']+'-prepared.json',dict(operation=opref,source_package=op['source_package'],
+            captured={'manifest':manifest,'prepare_phase':prepare,'transport':transport},baseline={'original':True},
+            prepared={'original':True},baseline_seven=authority,prepared_seven=authority,baseline_original=authority,
+            baseline_intake=authority,selected_original_unit=authority,target_binding=target_binding,effects=False))
+        Q=copy.deepcopy(F)
+        if active:
+            for name,records in observations.items():Q['tasks'][name].update(records)
+            Q.update(stopped=True,child_cleanup_proven=True)
+        q=self.save('Q.json',Q)
+        TQ=copy.deepcopy(settings.load(q));TQ['config_sha256']=T0['config_sha256']
+        tq=self.save('TQ.json',TQ,raw=(json.dumps(TQ,indent=2,ensure_ascii=True,allow_nan=False)+'\n').encode())
+        locks=[dict(name=n,path=str(p),uid=0,device=1,inode=i+1) for i,(n,p) in enumerate(zip(
+            ('shared-root-coordinator','runtime-coordinator','publisher-repository'),
+            (runtime.parent/'coordinator.lock',runtime/'coordinator.lock',Path('/var/lib/offmenu-publisher/integration/repository-owner.lock'))))]
+        kernel=dict(actor_uid=0,observed_at=self.stamp,locks=locks,inflight=0,children_gone=True,
+            actual_service=dict(MainPID='0',ActiveState='inactive',SubState='dead',ControlGroup='/test'),cgroup_path='/sys/fs/cgroup/test',
+            cgroup_pids=[],owned_pids=[],pool_path=str(runtime/'pool/state.sqlite'),lease_status_sha256='f'*64)
+        rawkernel=self.save('raw-kernel.json',kernel)
+        leases=self.save('leases.json',{k:kernel[k] for k in ('pool_path','lease_status_sha256','inflight','observed_at')})
+        self.attempt_path=str(self.root/(op['operation_id']+'-attempt.json'))
+        cut=dict(operation=opref,attempt={'path':self.attempt_path,'sha256':'d'*64},selected_header=header_ref,
+            early_manifest=manifest,initial_state=f,initial_target_state=t0,quiescent_state=q,installed_state=tq,kernel_observation=rawkernel)
+        self.cut=cut;self.kernel=kernel;self.proof=dict(version=1,kind='native-adoption-kernel-proof-v1',operation=opref,
+            phase='before',actor_uid=0,observed_at=self.stamp,locks=locks,inflight=0,children_gone=True,selected_lease_evidence=leases)
+        graph=dict(schema=self.schema,operation_ref=opref,operation=op,header=header,proposal=proposal,package=package,
+            current=current,phase={'proofs':{}})
+        self.graph=graph;self.refresh();return graph,F,T0,Q,TQ
+
+    def refresh(self):
+        self.proof['evidence']=self.save('cut.json',self.cut)
+        self.graph['phase']['proofs']['kernel_before']=self.save('kernel-proof.json',self.proof)
+
+    def test_active_and_inactive_exact_complete_states_never_open_private_attempt(self):
+        graph,F,T0,Q,TQ=self.fixture()
+        for stage,value,ref in [('baseline',Q,self.cut['quiescent_state']),('installed',TQ,self.cut['installed_state'])]:
+            measured=settings.resolve_runtime_state(graph,stage)
+            self.assertEqual(measured['value'],value);self.assertEqual(measured['reference'],ref)
+            self.assertEqual(measured['fingerprint'],settings.fp(value))
+        self.assertEqual(settings.resolve_runtime_state(graph,'prepared')['value'],T0)
+        graph['phase']['proofs']={}
+        self.assertEqual(settings.resolve_runtime_state(graph,'baseline')['value'],F)
+        with self.assertRaisesRegex(ValueError,'installed_quiescent_cut_required'):settings.resolve_runtime_state(graph,'installed')
+        self.assertNotIn(self.attempt_path,self.opened)
+
+    def test_second_baseline_actual_new_adapter_sha_qualifies_without_old_pin_remint(self):
+        graph,F,T0,Q,TQ=self.fixture(second_baseline=True)
+        cfg=settings.load(graph['header']['current_configuration'])
+        self.assertEqual(cfg['source_sha256']['tools/delivery/stokowski_adapter.py'],
+            '8cf2459ff5743953d9f473887453cc3236072925a88ee80695b4224e45adf6c3')
+        self.assertEqual(settings.resolve_runtime_state(graph,'installed')['value'],TQ)
+        self.assertEqual(cfg,settings.load(graph['header']['current_configuration']))
+
+    def test_closed_cut_namespace_phase_kernel_and_target_corruption_refuse(self):
+        graph,_,_,_,_=self.fixture();original=copy.deepcopy(self.cut);proof=copy.deepcopy(self.proof)
+        for case in ('missing','extra','wrong-attempt','cross-op','after','live','locks','history','raw-encoding'):
+            self.cut=copy.deepcopy(original);self.proof=copy.deepcopy(proof)
+            if case=='missing':del self.cut['early_manifest']
+            elif case=='extra':self.cut['kind']='not permitted'
+            elif case=='wrong-attempt':self.cut['attempt']['path']=str(self.root/'different-attempt.json')
+            elif case=='cross-op':self.cut['operation']=self.save('other-op.json',{'different':True})
+            elif case=='after':self.proof['phase']='after'
+            elif case=='live':self.proof['inflight']=1
+            elif case=='locks':self.proof['locks'][0]['path']='/wrong/lock'
+            elif case=='history':
+                q=settings.load(self.cut['quiescent_state']);q['unselected']['lease']='rewritten'
+                self.cut['quiescent_state']=self.save('bad-Q.json',q)
+            else:self.cut['installed_state']=self.save('wrong-encoding.json',settings.load(self.cut['installed_state']))
+            self.refresh()
+            with self.subTest(case=case),self.assertRaises((ValueError,KeyError)):
+                settings.resolve_runtime_state(graph,'installed')
+        self.assertNotIn(self.attempt_path,self.opened)
+
+    def test_inactive_q_equals_f_uses_same_closed_cut_path(self):
+        graph,F,T0,Q,TQ=self.fixture(active=False)
+        self.assertEqual(Q,F);self.assertEqual(TQ,T0)
+        self.assertEqual(settings.resolve_runtime_state(graph,'installed')['value'],TQ)
+
+    def test_actual_before_source_mutation_is_not_an_accepted_old_pin_or_ast_remap(self):
+        graph,_,_,_,_=self.fixture(source_mutation='binding')
+        with self.assertRaises(ValueError):settings.resolve_runtime_state(graph,'installed')
+
+    def test_any_public_ref_alias_to_private_attempt_refuses_before_open(self):
+        graph,_,_,_,_=self.fixture()
+        graph['phase']['proofs']['kernel_before']=copy.deepcopy(self.cut['attempt'])
+        with self.assertRaisesRegex(ValueError,'private_adoption_attempt_reference'):
+            settings.resolve_runtime_state(graph,'installed')
+        with patch.object(settings,'read',side_effect=AssertionError('private body read')):
+            with self.assertRaisesRegex(ValueError,'private_adoption_attempt_reference'):
+                settings.root_bytes(self.cut['attempt'])
+        # The public loader logs an attempted ROLE access, but the underlying
+        # read guard must reject before any filesystem/body operation occurs.
+
+    def test_only_whole_state_semantic_paths_change_and_prepared_remains_T0(self):
+        graph,F,T0,Q,TQ=self.fixture()
+        for stage in ('baseline','installed','prepared'):
+            original=settings.selection_stage_declarations(graph['current']['semantic_consumers'],stage)
+            expected=copy.deepcopy(original)
+            if stage=='baseline':expected[5]['current']['recovery']['whole_state_sha256']=settings.fp(Q)
+            if stage!='prepared':expected[5]['required']['recovery']['whole_state_sha256']=settings.fp(TQ)
+            self.assertEqual(settings.state_stage_declarations(graph,stage),expected)
+        self.assertEqual(settings.load(self.cut['initial_state']),F)
+        self.assertEqual(settings.load(self.cut['initial_target_state']),T0)
+        self.assertNotEqual(settings.fp(F),settings.fp(Q))
+        self.assertNotEqual(settings.fp(T0),settings.fp(TQ))
+
+    def test_actual_cut_refs_join_raw_readback_and_never_relabel_prior_F_T0(self):
+        graph,F,T0,Q,TQ=self.fixture();runtime=graph['package']['locations']['installed_runtime_root']
+        for stage in ('baseline','installed','prepared'):
+            resolved=settings.resolve_runtime_state(graph,stage)
+            src=graph['operation']['baseline' if stage=='baseline' else 'target']
+            cfg=graph['header']['current_configuration'] if stage=='baseline' else graph['proposal']['configuration']
+            mode='prepared-static-only' if stage=='prepared' else 'actual-current-work'
+            apis=[] if stage=='prepared' else ['stokowski_adapter.CurrentWork(read_only=True)','CurrentWork.guard()','stokowski_adapter.current_config']
+            binding=settings.load(self.root_ref('before-binding.json'))
+            git=dict(version=1,kind='native-adoption-git-evidence-v1',source=src,repository=str(self.root/'repo'),source_root=str(self.root/'repo'))
+            closure=dict(version=1,kind='native-adoption-import-closure-v1',source=src,files={})
+            sample=dict(version=1,kind='native-adoption-runtime-sample-v1',operation=graph['operation_ref'],stage=stage,
+                actor={'role':'consumer','uid':1000,'gid':1000},observed_at=self.stamp,source=src,configuration=cfg,
+                full_state=resolved['reference'],selections=graph['proposal']['target_selection'],mode=mode,apis=apis,
+                source_root=str(self.root/'repo'),runtime_root=runtime,install_root=str(self.root/'python'),
+                python=self.save('python-'+stage+'.json',{}),binding_value=binding,git_evidence=git,import_closure=closure,
+                state_before_sha256=resolved['reference']['sha256'],state_after_sha256=resolved['reference']['sha256'])
+            readback=dict(version=1,kind='native-adoption-current-work-readback-v1',actor={'uid':1000},
+                **{k:sample[k] for k in ('operation','stage','observed_at','configuration','full_state','selections','source','mode','apis')},
+                evidence=self.save(stage+'-sample.json',sample))
+            proof={k:sample[k] for k in ('operation','stage','actor','source','configuration','source_root','runtime_root','install_root','python')}
+            proof.update(binding=self.save(stage+'-binding.json',binding),git_evidence=self.save(stage+'-git.json',git),
+                import_closure=self.save(stage+'-closure.json',closure),evidence=self.save(stage+'-readback.json',readback))
+            _,raw=settings.runtime_readback(graph,proof)
+            self.assertEqual(raw['full_state'],resolved['reference'])
+            if stage=='baseline':
+                readback['full_state']=graph['header']['current_state']
+                proof['evidence']=self.save('relabelled-F-readback.json',readback)
+                with self.assertRaisesRegex(ValueError,'actual_current_work_readback_join'):
+                    settings.runtime_readback(graph,proof)
+            if stage=='installed':
+                sample['state_before_sha256']='0'*64
+                readback['evidence']=self.save('wrong-before-state.json',sample)
+                proof['evidence']=self.save('wrong-before-readback.json',readback)
+                with self.assertRaisesRegex(ValueError,'actual_runtime_full_state_byte_pins'):
+                    settings.runtime_readback(graph,proof)
+        self.assertNotIn(self.attempt_path,self.opened)
+
+    def root_ref(self,name):
+        path=self.root/name
+        return dict(path=str(path),sha256=settings.sha(path.read_bytes()))
+
+    def test_manifest_substitution_and_missing_public_original_binding_cannot_be_hidden_by_cut(self):
+        graph,_,_,_,_=self.fixture();manifest=settings.load(self.cut['early_manifest'])
+        manifest['files'][0]['uid']=1000
+        self.cut['early_manifest']=self.save('substituted-manifest.json',manifest);self.refresh()
+        with self.assertRaisesRegex(ValueError,'cut_original_preparation_capture'):
+            settings.resolve_runtime_state(graph,'installed')
+        # The private attempt was not opened to catch this substitution.
+        self.assertNotIn(self.attempt_path,self.opened)
+
+    def test_public_kernel_pool_and_lock_scope_are_independent_of_asserted_root_flags(self):
+        graph,_,_,_,_=self.fixture();original=copy.deepcopy(self.kernel);proof=copy.deepcopy(self.proof)
+        for case,reason in [('pool','cut_actual_pool_scope'),('lock','cut_fixed_kernel_locks'),
+                            ('boolean','cut_raw_kernel_types'),('cgroup','cut_actual_cgroup_scope')]:
+            kernel=copy.deepcopy(original);self.proof=copy.deepcopy(proof)
+            if case=='pool':kernel['pool_path']=str(self.root/'foreign/state.sqlite')
+            elif case=='lock':kernel['locks'][0]['path']=str(self.root/'foreign.lock');self.proof['locks']=kernel['locks']
+            elif case=='boolean':kernel['actor_uid']=False
+            else:kernel['cgroup_path']='/sys/fs/cgroup/foreign'
+            self.cut['kernel_observation']=self.save('bad-kernel-'+case+'.json',kernel)
+            self.refresh()
+            with self.subTest(case=case),self.assertRaisesRegex(ValueError,reason):
+                settings.resolve_runtime_state(graph,'installed')
+
+    def test_changed_native_stop_receipt_and_reordered_unknown_history_are_not_progress_waivers(self):
+        graph,_,_,Q,_=self.fixture()
+        entry=next(iter(Q['references'].values()));issue=entry['issue']
+        file=Path(entry['runtime'])/'attempts'/issue/'receipt.json';raw=file.read_bytes()
+        file.write_bytes(settings.wire({'unknown':'new value not captured in Q'}))
+        with self.assertRaises(ValueError):settings.resolve_runtime_state(graph,'installed')
+        file.write_bytes(raw)
+        bad=copy.deepcopy(Q);bad['native_harness_publisher_invocations']['old']['history'].append('new unsupported history')
+        self.cut['quiescent_state']=self.save('rewritten-history.json',bad);self.refresh()
+        with self.assertRaises(ValueError):settings.resolve_runtime_state(graph,'installed')
+
+    def test_real_public_custody_check_does_not_accept_user_owned_mutable_json(self):
+        # The positive tests explicitly isolate Root custody. Exercise the real
+        # public guard independently so that seam never becomes production law.
+        ref=self.save('not-root-public.json',{'actor_uid':0})
+        with patch.object(settings,'_cut_public',wraps=QuiescentCutStateTests.real_public):
+            with self.assertRaisesRegex(ValueError,'cut_public_custody'):
+                settings._cut_public(ref)
+
+    real_public=staticmethod(settings._cut_public)
+
+
 class RuntimeReadbackCarrierTests(unittest.TestCase):
     """Real selected V1 schema/file pins; Root custody is an explicit seam."""
     @classmethod
@@ -933,7 +1322,8 @@ class RuntimeReadbackCarrierTests(unittest.TestCase):
             actor={'role':'consumer','uid':1000,'gid':1000},observed_at=self.stamp,configuration=self.cfg,
             source=self.source,full_state=self.state,selections=self.selections,mode='prepared-static-only',apis=[],
             source_root=str(self.root/'source'),runtime_root=str(self.root),install_root=str(self.root/'python'),
-            python=self.save('python',{}),binding_value=self.binding,git_evidence=self.git,import_closure=self.closure)
+            python=self.save('python',{}),binding_value=self.binding,git_evidence=self.git,import_closure=self.closure,
+            state_before_sha256=self.state['sha256'],state_after_sha256=self.state['sha256'])
         self.readback=dict(version=1,kind='native-adoption-current-work-readback-v1',operation=self.op,stage='prepared',
             actor={'uid':1000},observed_at=self.stamp,configuration=self.cfg,source=self.source,
             full_state=self.state,selections=self.selections,mode='prepared-static-only',apis=[])
@@ -942,7 +1332,10 @@ class RuntimeReadbackCarrierTests(unittest.TestCase):
             import_closure=self.save('closure',self.closure))
         self.graph=dict(schema=self.schema,operation_ref=self.op,current={'proof_freshness':{
             'max_age_seconds':60,'max_future_skew_seconds':1}},proposal={'target_state':self.state,
-            'target_selection':self.selections})
+            'target_selection':self.selections},phase={'proofs':{}},header={
+            'current_state':self.state,'current_selection':self.selections,
+            'whole_before_fingerprint':settings.fp(settings.load(self.state)),
+            'whole_after_fingerprint':settings.fp(settings.load(self.state))})
         patcher=patch.object(settings,'sealed');patcher.start();self.addCleanup(patcher.stop)
 
     def save(self,name,value):
@@ -996,7 +1389,7 @@ class RuntimeReadbackCarrierTests(unittest.TestCase):
         self.graph.update(operation={'owner':'owner','current_facts':facts,'baseline':{'head':'c'*40,'tree':'d'*40},
             'target':self.source,'source_package':self.save('package',{}),'project_scope':{'projects':[{'project_id':project}]}},
             package={'locations':{'prepared_runtime_root':str(self.root),'prepared_source_root':str(self.root/'source')}},
-            header={'current_selection':self.selections},phase={'proofs':{
+            header=self.graph['header']|{'current_selection':self.selections},phase={'proofs':{
                 'stage_capture':self.save('capture',capture),'python':pyref,'runtime':runtime_ref}})
         self.graph['proposal']['configuration']=self.cfg
         self.graph['current']['semantic_consumers']=[{'id':name,'role':role,

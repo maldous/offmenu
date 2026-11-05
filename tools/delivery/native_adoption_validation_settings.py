@@ -374,6 +374,11 @@ def consumer_actor():
 
 def root_bytes(reference):
     lexical_reference(reference)
+    # The standalone Root adoption attempt has a reserved operation-derived
+    # name and remains 0400. Even a malformed public proof/ref alias must not
+    # turn a recursive metadata read into a private-attempt body-open attempt.
+    need(not re.fullmatch('[0-9a-f]{64}-attempt[.]json',Path(reference['path']).name),
+         'private_adoption_attempt_reference')
     need(not any(reference['path'] == prefix or reference['path'].startswith(prefix + '/')
          for prefix in ('/etc', '/var', '/proc', '/sys', '/dev', '/opt/offmenu-publisher')),
          'private_metadata_forbidden')
@@ -553,12 +558,350 @@ def actual_python(graph, reference):
     return proof
 
 
+_CUT_MEMBERS=frozenset(('operation','attempt','selected_header','early_manifest',
+    'initial_state','initial_target_state','quiescent_state','installed_state','kernel_observation'))
+
+
+def _cut_public(reference):
+    """Public cut data only. NEVER call this for the private adoption attempt."""
+    raw=root_bytes(reference);path=Path(reference['path']);info=path.lstat()
+    need(info.st_uid==0 and info.st_gid==0 and stat.S_IMODE(info.st_mode)==0o444
+         and info.st_nlink==1 and not any(k.startswith('system.posix_acl_') for k in os.listxattr(path)),
+         'cut_public_custody')
+    return raw
+
+
+def _cut_record(reference):
+    lexical_reference(reference)
+    need(not re.fullmatch('[0-9a-f]{64}-attempt[.]json',Path(reference['path']).name),
+         'private_adoption_attempt_reference')
+    return obj(_cut_public(reference))
+
+
+def _cut_operator(graph):
+    """Only the accepted fixed stdlib source's PURE transition functions.
+
+    Root independently uses its fixed standalone program. UID1000 reopens all
+    public inputs and derives the full value itself; no Root result Boolean,
+    application callback or Root effect function is invoked here.
+    """
+    root=canonical_v1_path(graph['package']['locations']['prepared_source_root'])
+    member='tools/delivery/native_adoption_operator.py'
+    pin=graph['operation']['mechanism_pins']['operator']
+    need(graph['package']['files'].get(member)==pin,'cut_operator_mechanism_pin')
+    raw=_cut_public(dict(path=str(root/member),sha256=pin))
+    repository=root_record(graph['package']['git_evidence'])['repository']
+    need(sha(git(repository,'show',graph['operation']['target']['head']+':'+member))==sha(raw),
+         'cut_operator_source_revision')
+    name='_approved_cut_operator_'+fp(dict(path=str(root),sha256=pin))
+    if name not in sys.modules:
+        spec=importlib.util.spec_from_file_location(name,root/member)
+        module=importlib.util.module_from_spec(spec);sys.modules[name]=module
+        spec.loader.exec_module(module)
+    module=sys.modules[name]
+    need(Path(module.__file__).resolve()==root/member
+         and callable(getattr(module,'qualify_stop_sources',None))
+         and callable(getattr(module,'quiescent_target',None)), 'cut_source_implementation_unqualified')
+    return module
+
+
+def _cut_manifest(graph,cut):
+    op=graph['operation'];package=graph['package'];proposal=graph['proposal'];header=graph['header']
+    manifest=_cut_record(cut['early_manifest'])
+    need(type(manifest) is dict and set(manifest)=={'version','kind','operation','phase','source_package',
+        'target_proposal','current_facts','source','authority','copy_readset','seal_receipt','current_binding',
+        'runtime','before','files','publisher_configuration'} and type(manifest['version']) is int
+        and manifest['version']==1 and manifest['kind']=='native-adoption-install-manifest-v1'
+        and manifest['operation']==graph['operation_ref']
+        and all(manifest[k]==op[k] for k in ('source_package','target_proposal','current_facts'))
+        and manifest['source']==op['target'] and manifest['publisher_configuration']==proposal['publisher_patch']
+        and manifest['runtime']==package['locations']['installed_runtime_root'],'cut_original_manifest')
+    # Public create-only original preparation is independently available at its
+    # existing fixed operation name. This is distinct from the private attempt.
+    prepared_path=canonical_v1_path(str(Path(op['artifact_namespace']['root'])/(op['operation_id']+'-prepared.json')))
+    prepared_raw=read(prepared_path)
+    original_preparation=_cut_record(dict(path=str(prepared_path),sha256=sha(prepared_raw)))
+    need(type(original_preparation) is dict and set(original_preparation)=={'operation','source_package','captured',
+        'baseline','prepared','baseline_seven','prepared_seven','baseline_original','baseline_intake',
+        'selected_original_unit','target_binding','effects'}
+        and original_preparation['operation']==graph['operation_ref']
+        and original_preparation['source_package']==op['source_package'] and original_preparation['effects'] is False
+        and original_preparation['captured']['manifest']==cut['early_manifest']
+        and original_preparation['captured']['prepare_phase']==manifest['phase'], 'cut_original_preparation_capture')
+    captured=original_preparation['captured']
+    need(type(captured) is dict and set(captured)=={'manifest','transport','prepare_phase'},
+         'cut_original_capture_scope')
+    transport=_cut_record(captured['transport'])
+    need(type(transport) is dict and set(transport)=={'root_actor_uid','process_pid','exit_code',
+         'operation','phase','stdout_sha256','assets_sha256'}
+         and type(transport['root_actor_uid']) is int and transport['root_actor_uid']==0
+         and type(transport['process_pid']) is int and transport['process_pid']>0
+         and type(transport['exit_code']) is int and transport['exit_code']==0
+         and transport['operation']==graph['operation_ref'] and transport['phase']==manifest['phase']
+         and transport['stdout_sha256']==cut['early_manifest']['sha256']
+         and transport['assets_sha256']==op['mechanism_pins']['assets'], 'cut_original_prepare_transport')
+    phase=_cut_record(manifest['phase']);validate_phase_envelope(phase,graph['operation_ref'])
+    need(phase['phase']=='prepare' and phase['proofs'].get('copy_readset')==manifest['copy_readset']
+         and 'kernel_before' not in phase['proofs'],'cut_original_prepare_phase')
+    _cut_public(manifest['authority'])
+    before={}
+    for key in ('configuration','policy','review_template','state','selection'):
+        fact=_cut_record(graph['current'][key]);schema_value(fact,'runtimeFacts',graph['schema'])
+        need(fact['source']==op['baseline'] and fact['authority']==graph['current']['authority']
+             and fact['payload_type']==key.replace('_','-'),'cut_original_runtime_facts')
+        before[key]=fact['observed'];_cut_public(fact['observed'])
+    need(manifest['before']==before and before['state']==cut['initial_state']
+         and before['configuration']==header['current_configuration']
+         and before['selection']==header['current_selection'],'cut_original_observed_refs')
+    # Protected controller binding6 is nonsecret historical data, qualified by
+    # an exact public snapshot. Do not reopen a changed protected live path.
+    lexical_reference(manifest['current_binding'])
+    need(manifest['current_binding']['path']=='/etc/offmenu-stokowski-current/binding.json',
+         'cut_fixed_controller_binding_path')
+    originals=[r for r in graph['current']['provenance']['current_observations']
+               if r['sha256']==manifest['current_binding']['sha256']]
+    need(len(originals)==1,'cut_original_controller_binding_provenance')
+    binding=_cut_record(originals[0]);schema_value(binding,'currentOwnerBinding',graph['schema'])
+    need(binding['runtime']==manifest['runtime'] and binding['source_root']==package['locations']['installed_source_root']
+         and binding['config_sha256']==header['current_configuration']['sha256'],'cut_original_controller_binding')
+    target_binding=_cut_record(original_preparation['target_binding'])
+    need(original_preparation['target_binding']['path']==str(Path(package['locations']['prepared_runtime_root'])/'binding.json')
+         and target_binding==dict(binding,config_sha256=proposal['configuration']['sha256']),
+         'cut_original_prepared_binding')
+    readset=_cut_record(manifest['copy_readset']);schema_value(readset,'copyReadset',graph['schema'])
+    staged=canonical_v1_path(package['locations']['artifact_root'])
+    need(staged==Path(op['artifact_namespace']['root'])/op['artifact_namespace']['operation_directory'],
+         'cut_operation_artifact_namespace')
+    evidence=root_record(package['git_evidence'])
+    need(readset['operation']==graph['operation_ref'] and readset['target_namespace']==str(staged)
+         and readset['source_namespace']==evidence['source_root'] and readset['authority']==manifest['authority']
+         and all(readset[k]==package[k] for k in ('static_manifest','git_index','import_closure')),
+         'cut_manifest_copy_namespace')
+    need(manifest['seal_receipt']['path']==str(staged/'seal-receipt.json'),'cut_original_seal_path')
+    seal=_cut_record(manifest['seal_receipt'])
+    need(type(seal) is dict and set(seal)=={'version','kind','operation','seal_phase','files','scope'}
+         and seal['version']==1 and seal['kind']=='native-adoption-seal-receipt-v1'
+         and seal['operation']==graph['operation_ref'],'cut_original_seal_receipt')
+    seal_phase=_cut_record(seal['seal_phase']);validate_phase_envelope(seal_phase,graph['operation_ref'])
+    need(seal_phase['phase']=='seal' and seal_phase['proofs']==dict(copy_readset=manifest['copy_readset']),
+         'cut_original_seal_phase')
+    limits=readset['limits'];_cut_public(limits['authority'])
+    need(0<limits['max_files']<=128 and 0<limits['max_file_bytes']<=16777216
+         and 0<limits['max_total_bytes']<=268435456,'cut_copy_limits')
+    copies={};total=0
+    for row in readset['rows']:
+        relative=row['destination_relative']
+        need(relative not in copies and row['authority']==manifest['authority']
+             and row['destination_uid']==row['destination_gid']==0 and row['destination_mode']==0o444,
+             'cut_copy_row_custody')
+        ref=dict(path=str(staged/relative),sha256=row['source']['sha256'])
+        raw=_cut_public(ref);total+=len(raw)
+        need(len(raw)==row['source']['bytes']<=limits['max_file_bytes']
+             and total<=limits['max_total_bytes'] and len(copies)<limits['max_files']
+             and seal['files'].get(relative)==dict(sha256=ref['sha256'],bytes=len(raw)), 'cut_original_sealed_copy')
+        copies[relative]=ref
+    need(set(copies)==set(seal['files']),'cut_original_seal_copy_scope')
+    configuration=_cut_record(proposal['configuration']);state=_cut_record(proposal['target_state'])
+    selected=_cut_record(proposal['target_selection'])
+    runtime=Path(manifest['runtime']);prefix=Path(package['locations']['prepared_runtime_root']).relative_to(staged)
+    expected={('configuration',None):(proposal['configuration'],dict(path='/etc/offmenu-stokowski-current/current.json',sha256=proposal['configuration']['sha256'])),
+        ('state',None):(proposal['target_state'],dict(path=str(runtime/'current-owner.json'),sha256=proposal['target_state']['sha256']))}
+    for key,field in (('policy','owner_intake_policy'),('review_template','native_review_template')):
+        expected[key,None]=(proposal[key],configuration[field])
+    need(set(selected)==set(header['selected_identifiers']),'cut_manifest_selected_scope')
+    for identifier,value in selected.items():
+        original=configuration.get('native_harness_boundaries',{}).get(identifier)
+        if original is None:original=state['tasks'][identifier]['native_publication']['selection']
+        source=copies.get((prefix/'selections'/(identifier+'.json')).as_posix())
+        need(source is not None and _cut_record(source)==value and source['sha256']==original['sha256'],
+             'cut_original_selected_copy')
+        expected['selection',identifier]=(source,original)
+    seen=set()
+    need(type(manifest['files']) is list and len(manifest['files'])==len(expected),'cut_original_install_row_scope')
+    for row in manifest['files']:
+        need(type(row) is dict and set(row)=={'purpose','identifier','source','destination','uid','gid','mode'},
+             'cut_original_install_row')
+        key=(row['purpose'],row['identifier'])
+        need(key in expected and key not in seen,'cut_original_install_row_scope');seen.add(key)
+        source,destination=expected[key]
+        need(row['source']==source and row['destination']==destination
+             and all(type(row[k]) is int and row[k]>=0 for k in ('uid','gid','mode'))
+             and row['mode']<=0o7777 and not row['mode']&0o022
+             and source['sha256']==destination['sha256'],'cut_original_state_only_rows')
+        _cut_public(source)
+    return manifest
+
+
+def _cut_stop_observations(initial,configuration):
+    observations={};root=canonical_v1_path(configuration['runtime_root'])
+    refs=initial.get('references',{})
+    need(type(refs) is dict and len(refs)<=128,'cut_stop_original_scope')
+    for issue,entry in refs.items():
+        need(type(issue) is str and re.fullmatch(r'UIF-[1-9][0-9]*',issue),'cut_stop_issue')
+        runtime=canonical_v1_path(entry['runtime']);need(runtime.is_relative_to(root),'cut_stop_runtime')
+        rows={}
+        for filename in ('dispatch-intent.json','intent.json','receipt.json'):
+            path=runtime/'attempts'/issue/filename
+            if not os.path.lexists(path):continue
+            need(path==path.resolve(),'cut_stop_record_alias')
+            info=path.lstat()
+            need(info.st_uid in (0,1000) and not stat.S_IMODE(info.st_mode)&0o022
+                 and not any(k.startswith('system.posix_acl_') for k in os.listxattr(path)), 'cut_stop_record_custody')
+            raw=read(path);rows[filename]=dict(path=str(path),sha256=sha(raw),record=obj(raw))
+        observations[issue]=rows
+    return observations
+
+
+def _validated_quiescent_cut(graph):
+    reference=graph['phase']['proofs']['kernel_before']
+    proof=_cut_record(reference);schema_value(proof,'kernelProof',graph['schema'])
+    need(proof['operation']==graph['operation_ref'] and proof['phase']=='before'
+         and type(proof['actor_uid']) is int and proof['actor_uid']==0
+         and type(proof['inflight']) is int and proof['inflight']==0 and proof['children_gone'] is True,
+         'cut_before_kernel_purpose')
+    fresh(proof,graph)
+    cut=_cut_record(proof['evidence'])
+    need(type(cut) is dict and set(cut)==_CUT_MEMBERS,'closed_quiescent_cut')
+    for ref in cut.values():lexical_reference(ref)
+    need(len({r['path'] for r in cut.values()})==len(cut)
+         and all(r not in (reference,proof['evidence'],graph.get('phase_ref')) for r in cut.values()),
+         'cut_aliased_or_cyclic')
+    op=graph['operation'];header=graph['header'];proposal=graph['proposal']
+    need(cut['operation']==graph['operation_ref'] and _cut_record(cut['operation'])==op
+         and cut['selected_header']==proposal['selected_header']
+         and _cut_record(cut['selected_header'])==header
+         and cut['initial_state']==header['current_state']
+         and cut['initial_target_state']==header['target_state']==proposal['target_state'], 'cut_original_graph')
+    need(_cut_record(op['current_facts'])==graph['current']
+         and _cut_record(op['target_proposal'])==proposal
+         and _cut_record(op['source_package'])==graph['package'],'cut_original_graph_bodies')
+    # Deliberately lexical only: NO stat/resolve/open/recursive loader for this
+    # Root0400 file. Root independently checks its full private body/hash/phase.
+    expected_attempt=str(Path(op['artifact_namespace']['root'])/(op['operation_id']+'-attempt.json'))
+    need(cut['attempt']['path']==expected_attempt,'cut_opaque_attempt_namespace')
+    manifest=_cut_manifest(graph,cut)
+    rawkernel=_cut_record(cut['kernel_observation'])
+    need(set(rawkernel)=={'actor_uid','observed_at','locks','inflight','children_gone','actual_service',
+         'cgroup_path','cgroup_pids','pool_path','lease_status_sha256','owned_pids'}
+         and all(rawkernel[k]==proof[k] for k in ('actor_uid','observed_at','locks','inflight','children_gone'))
+         and {k:rawkernel['actual_service'].get(k) for k in ('MainPID','ActiveState','SubState')}==
+             dict(MainPID='0',ActiveState='inactive',SubState='dead')
+         and rawkernel['cgroup_pids']==rawkernel['owned_pids']==[], 'cut_raw_kernel_join')
+    need(type(rawkernel['actor_uid']) is int and type(rawkernel['inflight']) is int
+         and rawkernel['children_gone'] is True,'cut_raw_kernel_types')
+    runtime=Path(graph['package']['locations']['installed_runtime_root'])
+    configuration=_cut_record(header['current_configuration'])
+    policy_raw=read(runtime/'capacity-policy.json')
+    need(sha(policy_raw)==configuration['policy_sha256'],'cut_actual_capacity_policy_pin')
+    policy=obj(policy_raw)
+    need(rawkernel['pool_path']==str(Path(policy['symphony']['pool_path'])/'state.sqlite'),
+         'cut_actual_pool_scope')
+    lexical_reference(dict(path=rawkernel['pool_path'],sha256=rawkernel['lease_status_sha256']))
+    lexical_reference(dict(path=rawkernel['cgroup_path'],sha256='0'*64))
+    cgroup=rawkernel['actual_service'].get('ControlGroup') or '/system.slice/offmenu-stokowski-current.service'
+    need(type(cgroup) is str and cgroup.startswith('/') and '\\' not in cgroup
+         and all(part not in ('.','..') for part in cgroup.split('/'))
+         and rawkernel['cgroup_path']==str(Path('/sys/fs/cgroup')/cgroup.lstrip('/')),
+         'cut_actual_cgroup_scope')
+    paths=(runtime.parent/'coordinator.lock',runtime/'coordinator.lock',
+           Path('/var/lib/offmenu-publisher/integration/repository-owner.lock'))
+    names=('shared-root-coordinator','runtime-coordinator','publisher-repository')
+    need(type(proof['locks']) is list and len(proof['locks'])==3,'cut_three_kernel_locks')
+    for lock,path,name in zip(proof['locks'],paths,names):
+        need(set(lock)=={'name','path','device','inode','uid'} and lock['name']==name and lock['path']==str(path)
+             and type(lock['uid']) is int and lock['uid']==0
+             and type(lock['device']) is int and lock['device']>=0
+             and type(lock['inode']) is int and lock['inode']>0,'cut_fixed_kernel_locks')
+    leases=_cut_record(proof['selected_lease_evidence'])
+    need(leases=={k:rawkernel[k] for k in ('pool_path','lease_status_sha256','inflight','observed_at')}
+         and type(leases['inflight']) is int
+         and type(rawkernel['lease_status_sha256']) is str
+         and re.fullmatch('[0-9a-f]{64}',rawkernel['lease_status_sha256']), 'cut_actual_lease_join')
+    initial=obj(_cut_public(cut['initial_state']));target=obj(_cut_public(cut['initial_target_state']))
+    qraw=_cut_public(cut['quiescent_state']);q=obj(qraw)
+    before=_cut_record(header['current_selection']);after=_cut_record(proposal['target_selection'])
+    invariants={}
+    for row in header['rows']:
+        units=[u for u in graph['current']['original_units'] if u['identifier']==row['identifier']]
+        need(len(units)==1,'cut_original_unit_scope');unit=units[0]
+        identity=_cut_record(unit['identityRef']);schema_value(identity,'unitIdentity',graph['schema'])
+        need(fp(_cut_record(identity['evidence']))==identity['fingerprint'],'cut_original_identity_evidence')
+        original_source=_cut_record(unit['sourceRef'])
+        need(set(original_source)=={'repository','head','tree','branch','checkout','accepted','ref'},
+             'cut_original_source_fields')
+        need(git(canonical_v1_path(original_source['checkout']),'rev-parse',
+                 original_source['head']+'^{tree}').decode().strip()==original_source['tree'],
+             'cut_original_source_git')
+        invariants[unit['identifier']]=dict(identity=identity['fingerprint'],source=unit['sourceRef']['sha256'],
+            generation=unit['generation'],category=identity['category'])
+    verify_whole_v1_header(header,initial,target,before,after,invariants=invariants)
+    configuration=_cut_record(header['current_configuration'])
+    repository=root_record(graph['package']['git_evidence'])['repository'];baseline=op['baseline']
+    need(git(repository,'rev-parse',baseline['head']+'^{tree}').decode().strip()==baseline['tree']
+         and configuration['source_head']==baseline['head'],'cut_original_source_epoch')
+    source_bytes={name:git(repository,'show',baseline['head']+':'+name)
+        for name in ('tools/delivery/stokowski_adapter.py','tools/delivery/symphony_workspace.py')}
+    for name,raw in source_bytes.items():
+        need(configuration['source_sha256'].get(name)==sha(raw)
+             and git(repository,'ls-tree',baseline['head'],'--',name).split()[:2]
+                 in ([b'100644',b'blob'],[b'100755',b'blob']), 'cut_actual_baseline_source_pin')
+    operator=_cut_operator(graph)
+    operator.qualify_stop_sources(configuration['source_sha256'],source_bytes)
+    if q==initial:
+        service=dict(ActiveState='inactive',SubState='dead',MainPID='0');observations={}
+    else:
+        need(type(initial.get('pid')) is int and initial['pid']>0 and initial.get('stopped') is False,
+             'cut_original_active_owner_state')
+        # This selects the DATA relation only. Actual before-service PID/source
+        # and private-attempt chronology are independently enforced by Root128;
+        # no SDK claim of reading that private service-before observation.
+        service=dict(ActiveState='active',SubState='running',MainPID=str(initial['pid']))
+        observations=_cut_stop_observations(initial,configuration)
+    derived=operator.quiescent_target(initial,target,q,header,source_pins=configuration['source_sha256'],
+        source_bytes=source_bytes,service_before=service,observations=observations)
+    expected=(json.dumps(derived,indent=2,ensure_ascii=True,allow_nan=False)+'\n').encode()
+    need(_cut_public(cut['installed_state'])==expected,'cut_independent_installed_bytes')
+    # Neither returned target nor Boolean can substitute for exact Q/TQ bytes.
+    need(_cut_public(cut['quiescent_state'])==qraw,'cut_quiescent_input_drift')
+    return dict(cut=proof['evidence'],baseline=dict(reference=cut['quiescent_state'],value=q,fingerprint=fp(q)),
+                installed=dict(reference=cut['installed_state'],value=derived,fingerprint=fp(derived)))
+
+
+def resolve_runtime_state(graph,stage):
+    """ONE complete expected-state resolver, before reading installed bytes."""
+    need(stage in ('baseline','prepared','installed'),'actual_runtime_stage')
+    if stage!='prepared' and 'kernel_before' in graph['phase']['proofs']:
+        validated=_validated_quiescent_cut(graph)
+        return dict(validated[stage],cut=validated['cut'])
+    need(stage!='installed','installed_quiescent_cut_required')
+    reference=graph['header']['current_state'] if stage=='baseline' else graph['proposal']['target_state']
+    value=root_record(reference);fingerprint=fp(value)
+    need(fingerprint==graph['header']['whole_before_fingerprint' if stage=='baseline' else 'whole_after_fingerprint'],
+         'probe_whole_state_pin')
+    return dict(reference=reference,value=value,fingerprint=fingerprint,cut=None)
+
+
+def state_stage_declarations(graph,stage):
+    """Only the state-header whole-body expectation depends on a valid cut."""
+    result=selection_stage_declarations(graph['current']['semantic_consumers'],stage)
+    need(stage!='installed' or 'kernel_before' in graph['phase']['proofs'],'installed_quiescent_cut_required')
+    if stage=='prepared' or 'kernel_before' not in graph['phase']['proofs']:return result
+    validated=_validated_quiescent_cut(graph)
+    original=graph['current']['semantic_consumers'][5]
+    need(original['current']['recovery']['whole_state_sha256']==graph['header']['whole_before_fingerprint']
+         and original['required']['recovery']['whole_state_sha256']==graph['header']['whole_after_fingerprint'],
+         'cut_original_semantic_whole_state')
+    if stage=='baseline':result[5]['current']['recovery']['whole_state_sha256']=validated['baseline']['fingerprint']
+    result[5]['required']['recovery']['whole_state_sha256']=validated['installed']['fingerprint']
+    return result
+
+
 def runtime_readback(graph, runtime):
     """Root-selected existing evidence carrier, distinct from publisher stageProof."""
     readback=checked_record(runtime['evidence'],'currentWorkReadback',graph)
     same_operation(readback,graph);fresh(readback,graph)
     stage=runtime['stage'];baseline=stage=='baseline'
-    state=graph['header']['current_state'] if baseline else graph['proposal']['target_state']
+    state=resolve_runtime_state(graph,stage)['reference']
     selections=graph['header']['current_selection'] if baseline else graph['proposal']['target_selection']
     need(readback['actor']=={'uid':1000} and readback['full_state']==state
          and readback['selections']==selections
@@ -575,6 +918,8 @@ def runtime_readback(graph, runtime):
          and all(raw[key]==runtime[key] for key in
                  ('source_root','runtime_root','install_root','python')),
          'actual_runtime_raw_sample_join')
+    need(raw['state_before_sha256']==raw['state_after_sha256']==state['sha256'],
+         'actual_runtime_full_state_byte_pins')
     need(root_record(runtime['binding'])==raw['binding_value']
          and checked_record(runtime['git_evidence'],'gitEvidence',graph)==raw['git_evidence']
          and checked_record(runtime['import_closure'],'importClosure',graph)==raw['import_closure'],
@@ -611,7 +956,7 @@ def settings_value(graph):
     value = dict(version=1, kind='native-adoption-consumer-settings-v1', operation=graph['operation_ref'],
         current_selection=graph['header']['current_selection'], source_package=graph['operation']['source_package'],
         stage=capture['stage'], proofs={key:proofs[key] for key in ('stage_capture','python','runtime')},
-        semantic_consumers=selection_stage_declarations(graph['current']['semantic_consumers'],capture['stage']))
+        semantic_consumers=state_stage_declarations(graph,capture['stage']))
     return schema_value(value, 'consumerSettings', graph['schema'])
 
 
@@ -1200,6 +1545,8 @@ def measure_runtime(graph,stage,operation_reference):
     need(stage in ('baseline','prepared','installed'),'actual_runtime_stage')
     current=None
     proofs=graph['phase']['proofs'];need('python' in proofs,'earlier_actual_python_proof_required')
+    need(stage!='prepared' or 'kernel_before' not in proofs,'prepared_cut_recapture_not_selected')
+    resolved=resolve_runtime_state(graph,stage)
     python=actual_python(graph,proofs['python'])
     op=graph['operation'];locations=graph['package']['locations'];header=graph['header']
     baseline=stage=='baseline';prepared=stage=='prepared'
@@ -1212,10 +1559,7 @@ def measure_runtime(graph,stage,operation_reference):
     need(runtime.is_dir() and python['runtime_root']==str(runtime),'actual_probe_python_runtime_join')
     repository=root_record(graph['package']['git_evidence'])['repository']
     pins=measured_imports(root,repository,source,expected['source_sha256'])
-    state_reference=header['current_state'] if baseline else graph['proposal']['target_state']
-    expected_state=root_record(state_reference)
-    need(fp(expected_state)==header['whole_before_fingerprint' if baseline else 'whole_after_fingerprint'],
-         'probe_whole_state_pin')
+    state_reference=resolved['reference'];expected_state=resolved['value']
     if prepared:
         need(not (root/'.git').exists(),'prepared_probe_byte_only_source')
         binding_path=runtime/'binding.json';sealed(binding_path);binding_raw=read(binding_path)
