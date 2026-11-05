@@ -86,18 +86,21 @@ def _boundaries(graph, sample):
     return result
 
 
-def selection_projection(value):
+def selection_projection(value, observation=None):
     binding = value['binding']
     context = copy.deepcopy(value['context'])
     pending = context.get('pending_unit_review')
     source = {}
     if pending is not None:
         source = dict(source_head=pending.pop('source_head'), source_sha256=fp(pending.pop('source_sha256')))
-    return dict(schema=dict(selection_fields=sorted(value), binding_fields=sorted(binding)), source=source,
+    measured = dict(schema=dict(selection_fields=sorted(value), binding_fields=sorted(binding)), source=source,
         scope_permissions={key: binding[key] for key in ('owner', 'issue_id', 'project_id')},
         validation={key: binding[key] for key in ('unit_sha256', 'packet_sha256')},
         review_publication=dict(stable_context_sha256=fp(context)), outputs=dict(packet_sha256=fp(value['packet'])),
         recovery=dict(binding_sha256=fp(binding), operation_id=binding['operation_id']))
+    if observation is not None:
+        measured['recovery']['selected_readback'] = copy.deepcopy(observation)
+    return measured
 
 
 def projections(capture, sample, publisher, boundaries):
@@ -130,8 +133,7 @@ def projections(capture, sample, publisher, boundaries):
         review_publication={key: template[key] for key in ('producer', 'provider', 'model', 'effort')},
         recovery=dict(template_sha256=fp(template)))
     for slot, identifier in boundaries.items():
-        out[slot] = selection_projection(selections[identifier])
-        out[slot]['recovery']['selected_readback'] = copy.deepcopy(
+        out[slot] = selection_projection(selections[identifier],
             sample['selection_measurements'][identifier]['observation'])
     names = sorted(selections)
     epochs = state.get('native_harness_publisher_invocations', {})

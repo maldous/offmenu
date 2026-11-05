@@ -708,6 +708,24 @@ class ConsumerValidatorTests(unittest.TestCase):
         f.settings_ref=f.ref(f.declared);f.graph['phase']['proofs']['consumer_settings']=f.settings_ref
         with self.assertRaisesRegex(ValueError,'actual_semantic_drift'):f.run()
 
+    def test_prior_original_stays_bound_to_initial_F_not_a_later_cut(self):
+        f=self.f;f.baseline_original();prior=f.prior_original()
+        # This tests historical proof attribution only. A full current-phase
+        # cut is independently qualified by settings, never by this helper.
+        f.graph['phase']['proofs']['kernel_before']=f.ref({'later-cut':'opaque-to-prior-original'})
+        with patch.object(S,'sealed'):
+            unit,identity,record=C._intake_unit(f.graph)
+            reference,observed,_=C._prior_original(f.graph,unit,identity,record)
+        self.assertEqual(observed,prior)
+        before=S.load(prior['current_work'])
+        self.assertEqual(before['full_state'],f.graph['header']['current_state'])
+        before['full_state']=f.ref({'synthetic':'different-poststop-state'})
+        relabelled=dict(prior,current_work=f.ref(before))
+        f.graph['phase']['proofs']['original_intake']=f.ref(relabelled)
+        with patch.object(S,'sealed'),self.assertRaisesRegex(ValueError,'original_observer_source_binding'):
+            C._prior_original(f.graph,unit,identity,record)
+        self.assertNotEqual(reference,f.graph['phase']['proofs']['original_intake'])
+
     def test_baseline_calls_original_record_reader_not_absent_origin_api(self):
         f=self.f;f.baseline_original()
         with patch.object(f.prepare,'owner_policy_qualification_record',wraps=f.prepare.owner_policy_qualification_record)as record_reader,\
