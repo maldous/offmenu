@@ -611,7 +611,7 @@ def settings_value(graph):
     value = dict(version=1, kind='native-adoption-consumer-settings-v1', operation=graph['operation_ref'],
         current_selection=graph['header']['current_selection'], source_package=graph['operation']['source_package'],
         stage=capture['stage'], proofs={key:proofs[key] for key in ('stage_capture','python','runtime')},
-        semantic_consumers=copy.deepcopy(graph['current']['semantic_consumers']))
+        semantic_consumers=selection_stage_declarations(graph['current']['semantic_consumers'],capture['stage']))
     return schema_value(value, 'consumerSettings', graph['schema'])
 
 
@@ -730,6 +730,442 @@ def installed_probe_reader(root, runtime, pins, expected_configuration):
     return current, path, dict(path=str(binding_path),sha256=sha(raw_binding)), binding
 
 
+def _selection_observation(value):
+    need(type(value) is dict and set(value)=={'purpose','authority','original_identity',
+         'original_source','observer_source','context_source','readers'}
+         and value['purpose'] in ('metadata-recovery','current-context-validation'),
+         'selection_observation_shape')
+    for key in ('authority','original_identity','original_source'):lexical_reference(value[key])
+    exact_epoch(value['observer_source'])
+    source=value['context_source']
+    need(type(source) is dict and set(source)=={'head','source_sha256'}
+         and ((source['head'] is None and source['source_sha256'] is None)
+              or (type(source['head']) is str and re.fullmatch('[0-9a-f]{40}',source['head'])
+                  and type(source['source_sha256']) is str
+                  and re.fullmatch('[0-9a-f]{64}',source['source_sha256']))), 'selection_context_source')
+    readers=value['readers']
+    need(type(readers) is dict and set(readers)=={'selection','context','unit'},'selection_reader_scope')
+    for result in readers.values():
+        need(type(result) is dict and set(result)=={'outcome','reason'}
+             and result['outcome'] in ('returned','held','not-executed')
+             and ((result['outcome']=='held' and type(result['reason']) is str and result['reason'])
+                  or (result['outcome']!='held' and result['reason'] is None)), 'selection_reader_outcome')
+    return value
+
+
+def selection_stage_declarations(semantic_consumers,stage):
+    """Materialize only Root's declared stage table; never project raw inputs."""
+    need(stage in ('baseline','prepared','installed') and type(semantic_consumers) is list
+         and [v['id'] for v in semantic_consumers]==IDS,'selection_declaration_stage')
+    result=copy.deepcopy(semantic_consumers)
+    header=semantic_consumers[5]
+    baseline=header['current']['recovery'].get('selected_readback')
+    table=header['required']['recovery'].get('selected_readback')
+    need(type(baseline) is dict and baseline and type(table) is dict
+         and set(table)=={'prepared','installed'}
+         and all(type(v) is dict and set(v)==set(baseline) for v in table.values()),
+         'selection_expectation_scope')
+    for values in (baseline,*table.values()):
+        for observation in values.values():_selection_observation(observation)
+    chosen=[]
+    for index in (3,4):
+        consumer=semantic_consumers[index]
+        original=consumer['current']['recovery'].get('selected_readback')
+        future=consumer['required']['recovery'].get('selected_readback')
+        need(type(future) is dict and set(future)=={'prepared','installed'},'boundary_expectation_stage')
+        matches=[name for name,value in baseline.items() if value==original]
+        need(len(matches)==1 and all(future[key]==table[key][matches[0]] for key in table),
+             'boundary_expectation_agreement')
+        chosen.extend(matches)
+        result[index]['required']['recovery']['selected_readback']=copy.deepcopy(
+            future['prepared' if stage=='prepared' else 'installed'])
+    result[5]['required']['recovery']['selected_readback']=copy.deepcopy(
+        table['prepared' if stage=='prepared' else 'installed'])
+    need(len(set(chosen))==2,'distinct_boundary_expectations')
+    return result
+
+
+def _original_metadata_bytes(graph,path,pin):
+    """Original mutable paths need either exact bytes or a Root-sealed witness."""
+    lexical_reference(dict(path=path,sha256=pin))
+    forbidden=any(path==p or path.startswith(p+'/') for p in
+        ('/etc','/var','/proc','/sys','/dev','/opt/offmenu-publisher'))
+    if not forbidden:
+        try:raw=read(path)
+        except FileNotFoundError:raw=None
+        if raw is not None and sha(raw)==pin:return raw
+    matches=[ref for ref in graph['current']['provenance']['current_observations']
+             if ref['sha256']==pin]
+    need(len(matches)==1,'original_metadata_pin_or_provenance')
+    return root_bytes(matches[0])
+
+
+def observe_original_native_metadata(current,selected,original_unit,graph):
+    """Original unstaged native receipts, not CURRENT context/effect admission.
+
+    Returns identity/source/admission data for the shared semantic reader. The
+    original unitIdentity.reader remains attribution of its original evidence;
+    this measurement is attributed separately to this SDK and its actual calls.
+    """
+    unit=original_unit;name=unit['identifier'];binding=selected['binding']
+    root_bytes(unit['original_qualification']);root_bytes(unit['original_attempt'])
+    identity=checked_record(unit['identityRef'],'unitIdentity',graph)
+    need(identity['category']=='native-unit' and identity['reader']=='CurrentWork.gate_binding'
+         and unit['generation'] is None,'original_native_metadata_reader')
+    body=root_record(identity['evidence'])
+    facts=graph['current'];provenance=facts['provenance']
+    observation_refs=provenance['current_observations']
+    need(all(ref in observation_refs for ref in (unit['identityRef'],identity['evidence'],unit['sourceRef'])),
+         'original_native_reader_provenance')
+    original_facts=checked_record(facts['selection'],'runtimeFacts',graph)
+    before_cfg=root_record(graph['header']['current_configuration'])
+    need(facts['source']==graph['operation']['baseline']==original_facts['source']
+         and before_cfg['source_head']==facts['source']['head']
+         and original_facts['payload_type']=='selection'
+         and original_facts['observed']==graph['header']['current_selection']
+         and original_facts['authority']==facts['authority']
+         and original_facts['canonical_requirements'] in provenance['requirements'],
+         'original_native_reader_source_provenance')
+    # A prepared observer has no CurrentWork. Qualify the meaning of the
+    # existing unstaged receipt reader with BOTH immutable source blobs rather
+    # than treating an arbitrary sealed object as an original reader proof.
+    import ast
+    repository=root_record(graph['package']['git_evidence'])['repository']
+    relative='tools/delivery/stokowski_adapter.py'
+    need(type(before_cfg['source_sha256']) is dict and 0<len(before_cfg['source_sha256'])<=256,
+         'original_native_reader_source_map')
+    for source_name,pin in before_cfg['source_sha256'].items():
+        need(type(source_name) is str and not source_name.startswith('/') and '\\' not in source_name
+             and all(part not in ('','.','..') for part in source_name.split('/'))
+             and type(pin) is str and re.fullmatch('[0-9a-f]{64}',pin),
+             'original_native_reader_source_map')
+        need(git(repository,'ls-tree',facts['source']['head'],'--',source_name).split()[:2]
+             in ([b'100644',b'blob'],[b'100755',b'blob'])
+             and sha(git(repository,'show',facts['source']['head']+':'+source_name))==pin,
+             'original_native_reader_code_pin')
+    original_code=git(repository,'show',facts['source']['head']+':'+relative)
+    need(sha(original_code)==before_cfg['source_sha256'][relative],'original_native_reader_code_pin')
+    target_code=git(repository,'show',graph['operation']['target']['head']+':'+relative)
+    def receipt_reader(raw):
+        cls=next((node for node in ast.parse(raw).body
+                  if isinstance(node,ast.ClassDef) and node.name=='CurrentWork'),None)
+        need(cls is not None,'original_native_reader_source')
+        method=next((node for node in cls.body if isinstance(node,ast.FunctionDef)
+                     and node.name=='_native_unit_binding'),None)
+        need(method is not None,'original_native_reader_source')
+        return ast.dump(method,include_attributes=False)
+    need(receipt_reader(original_code)==receipt_reader(target_code),'original_native_reader_source')
+    need(fp(body)==identity['fingerprint']==binding['unit_sha256']
+         and body['project_id']==unit['project_id']==binding['project_id']
+         and body['issue_id']==binding['issue_id'],'original_native_metadata_identity')
+    state=root_record(graph['header']['current_state'])
+    entry=state['references'][name]
+    need(state['bindings'][name]==fp(entry) and entry['issue']==name
+         and entry['issue_id']==binding['issue_id'],'original_native_metadata_catalog')
+    cfg=current.config if current is not None else root_record(graph['proposal']['configuration'])
+    catalog=obj(read(canonical_v1_path(cfg['catalog'])))
+    need(catalog['version']==1 and entry in catalog['entries']
+         and (current is None or current.entries.get(name)==entry),'original_native_metadata_catalog')
+    runtime=canonical_v1_path(entry['runtime']);root=canonical_v1_path(cfg['runtime_root'])
+    need(runtime.is_relative_to(root),'original_native_metadata_path')
+    admission=obj(_original_metadata_bytes(graph,str(runtime/'current-admission.json'),entry['admission_sha256']))
+    need(set(admission)=={'version','owner','issue','issue_id','source','manifest_sha256',
+         'request_sha256','policy_sha256','installation_sha256','inputs'}
+         and type(admission['version']) is int and admission['version']==1
+         and admission['owner']==binding['owner']==cfg['owner']
+         and admission['issue']==name and admission['issue_id']==binding['issue_id'],
+         'original_native_metadata_admission')
+    manifest=obj(_original_metadata_bytes(graph,str(runtime/'manifest.json'),admission['manifest_sha256']))
+    request=obj(_original_metadata_bytes(graph,str(runtime/'requests'/(name+'.json')),admission['request_sha256']))
+    need(manifest['project_id']==binding['project_id'] and set(manifest['tasks'])=={name},
+         'original_native_metadata_manifest')
+    task=manifest['tasks'][name]
+    need('stage' not in task and task['owner']==binding['owner'] and task['issue_id']==binding['issue_id'],
+         'original_unstaged_native_required')
+    for filename,key in (('capacity-policy.json','policy_sha256'),('installation.json','installation_sha256')):
+        _original_metadata_bytes(graph,str(runtime/filename),admission[key])
+    need(type(admission['inputs']) is dict,'original_native_metadata_inputs')
+    for path,pin in admission['inputs'].items():_original_metadata_bytes(graph,path,pin)
+    # Intent/dispatch/receipt hashes are bound by the independently sealed unit
+    # identity and the original exact entry/manifest/request, not current policy.
+    directory=runtime/'attempts'/name
+    intent=obj(read(directory/'intent.json'));dispatch=obj(read(directory/'dispatch-intent.json'))
+    receipt_raw=_original_metadata_bytes(graph,str(directory/'receipt.json'),body['native_receipt_sha256'])
+    receipt=obj(receipt_raw)
+    native=dict(branch=manifest['branch'],head=manifest['base_revision'],owner=task['owner'],
+        write_roots=task['allowed_paths'],resources=task['resources'],
+        task_sha256=fp(dict(runtime=str(runtime),manifest=manifest,request=request)))
+    lease=intent.get('lease')
+    need(type(lease) is str and lease and intent.get('binding')==native
+         and dispatch.get('entry_sha256')==fp(entry) and dispatch.get('owner')==binding['owner']
+         and dispatch.get('request_sha256')==admission['request_sha256']
+         and dispatch.get('manifest_sha256')==admission['manifest_sha256']
+         and dispatch.get('expected_lease')==lease==receipt.get('lease')
+         and receipt.get('binding_sha256')==fp(native) and receipt.get('issue')==name
+         and receipt.get('status')=='succeeded' and receipt.get('child_tree_gone') is True
+         and receipt.get('accepted_delivery') is False,'original_native_metadata_receipt')
+    measured=dict(project_id=manifest['project_id'],issue_id=binding['issue_id'],
+        admission_sha256=entry['admission_sha256'],operation_sha256=fp(native),
+        request_sha256=admission['request_sha256'],native_receipt_sha256=sha(receipt_raw))
+    need(measured==body,'original_native_metadata_identity')
+    if current is not None:
+        from types import SimpleNamespace
+        actual=current._native_unit_binding(SimpleNamespace(identifier=name,id=binding['issue_id']),entry,runtime,manifest)
+        need(actual==body,'original_native_actual_receipt_reader')
+    source=root_record(unit['sourceRef'])
+    need(set(source)=={'repository','head','tree','branch','checkout','accepted','ref'}
+         and all(type(source[k]) is str and re.fullmatch('[0-9a-f]{40}',source[k]) for k in ('head','tree')),
+         'original_source_seven_fields')
+    checkout=canonical_v1_path(source['checkout'])
+    need(git(checkout,'rev-parse',source['head']+'^{tree}').decode().strip()==source['tree'],
+         'original_source_git_objects')
+    for reference in (source['accepted'],source['ref']):
+        if reference is not None:root_bytes(reference)
+    return dict(identity=body,source=source,admission=admission)
+
+
+def _selection_reference(current,identifier):
+    reference=current.config.get('native_harness_boundaries',{}).get(identifier)
+    if reference is None:reference=current.state['tasks'][identifier].get('native_publication',{}).get('selection')
+    exact_reference(reference)
+    raw=read(current.private(reference['path']))
+    need(sha(raw)==reference['sha256'],'probe_actual_selection_bytes')
+    return reference,obj(raw)
+
+
+def _selection_static_integrity(selected,configuration,graph):
+    """Same reference/identity integrity for prepared data and actual readers."""
+    need(type(selected) is dict and set(selected)=={'binding','packet','context'},'selection_record_shape')
+    # Harness OwnerBinding7 also has the linear phase. Neither protected
+    # currentOwnerBinding6 nor publisher invocationOwnerBinding is its type.
+    from uuid import UUID
+    binding=selected['binding']
+    need(type(binding) is dict and set(binding)=={'issue_id','project_id','owner','packet_sha256',
+         'operation_id','phase','unit_sha256'} and binding['phase'] in ('linear','integration','release')
+         and type(binding['owner']) is str and binding['owner'].strip()
+         and all(type(binding[k]) is str and re.fullmatch('[0-9a-f]{64}',binding[k])
+                 for k in ('packet_sha256','operation_id','unit_sha256')),'selection_owner_binding')
+    for key in ('issue_id','project_id'):
+        need(type(binding[key]) is str and str(UUID(binding[key]))==binding[key]
+             and UUID(binding[key]).int!=0,'selection_owner_binding')
+    reference=exact_reference(selected['packet']);raw=read(reference['path'])
+    need(sha(raw)==reference['sha256'],'selection_packet_raw_pin')
+    packet=obj(raw);binding=selected['binding'];handoff=packet['handoff']
+    need(fp(packet)==binding['packet_sha256']
+         and all(handoff[k]==binding[k] for k in ('issue_id','project_id','owner')),
+         'selection_packet_original_identity')
+    schema_value(handoff['source'],'nativeTaskSource',graph['schema'])
+    need(handoff['source']['policy_sha256']==fp(packet['policy']),'selection_original_release_policy')
+    context=selected['context']
+    need(type(context) is dict and not set(context)-{'engine_root','engine_task','unit_review',
+        'reviewed_runtime','native_runtime','pending_unit_review','publisher_invocation','publisher_continuation'},
+        'selection_context_shape')
+    for key in ('publisher_invocation','publisher_continuation'):
+        if key in context:need(type(context[key]) is dict and context[key],'selection_context_shape')
+    root=canonical_v1_path(configuration['runtime_root'])
+    for name in ('engine_root','reviewed_runtime','native_runtime'):
+        if name in context:
+            path=canonical_v1_path(context[name])
+            need(path.is_dir() and path.is_relative_to(root),'selection_context_private_path')
+    for name in ('engine_task','unit_review'):
+        if name in context:
+            ref=exact_reference(context[name]);path=canonical_v1_path(ref['path'])
+            need(path.is_relative_to(root) and sha(read(path))==ref['sha256'],'selection_context_raw_pin')
+    return packet
+
+
+def measure_selected_current_readers(current,identifier,expected):
+    """Run ALL fixed readonly readers; only independently justified exact holds."""
+    from symphony_capacity import AdmissionError
+    from types import SimpleNamespace
+    _selection_observation(expected)
+    need(current.read_only,'selection_readonly_reader_required')
+    reference,selected=_selection_reference(current,identifier);pending=selected['context'].get('pending_unit_review')
+    cfg=current.config
+    pending_hold=False
+    if pending is not None:
+        need(type(pending) is dict and pending.get('runtime')==str(current.runtime)
+             and pending.get('issue')==identifier and type(pending.get('actor_uid')) is int
+             and pending['actor_uid']==1000,'selection_pending_non_source_identity')
+        pending_hold=(pending['source_head']!=cfg['source_head'] or pending['source_sha256']!=cfg['source_sha256'])
+    entry=current.entries[identifier]
+    admission=obj(read(current.private(entry['runtime'])/'current-admission.json'))
+    need(sha(read(current.private(entry['runtime'])/'current-admission.json'))==entry['admission_sha256'],
+         'selection_original_admission_pin')
+    installation_hold=admission['installation_sha256']!=cfg['installation_sha256']
+    issue=SimpleNamespace(identifier=identifier,id=selected['binding']['issue_id'])
+    calls={'selection':lambda:current._native_harness_selection(identifier,primary=True),
+        'context':lambda:current.context(identifier,review=True,observation=True),
+        'unit':lambda:current.gate_binding(issue,observation=True)}
+    results={};values={}
+    for name,call in calls.items():
+        try:
+            values[name]=call();results[name]=dict(outcome='returned',reason=None)
+        except AdmissionError as error:
+            reason=str(error)
+            results[name]=dict(outcome='held',reason=reason)
+    for name,result in results.items():
+        if result['outcome']=='held':
+            reason=result['reason']
+            justified=(expected['purpose']=='metadata-recovery' and
+                ((name=='selection' and reason=='native_harness_pending_unit_context' and pending_hold)
+                 or (name in ('context','unit') and reason=='current_policy_drift' and installation_hold)))
+            need(justified,'selection_unqualified_reader_hold')
+    need(results==expected['readers'],'selection_expected_reader_outcome')
+    if 'selection' in values:need(values['selection']==selected,'probe_actual_selection_drift')
+    if 'unit' in values:
+        identity=root_record(expected['original_identity'])
+        need(values['unit']==root_record(identity['evidence']),'selection_actual_unit_identity')
+    return results
+
+
+def _current_native_context(binding,pending,packet,graph):
+    """Readonly checks of existing full V1 values; never mint a runtime/binding."""
+    b=pending['publisher_review_binding'];schema_value(b,'nativeIntegrationBinding',graph['schema'])
+    source=packet['handoff']['source'];schema_value(source,'nativeTaskSource',graph['schema'])
+    # These are the existing native-runtime six-fact association invariants,
+    # checked directly on their actual sources, without constructing a new 6.
+    need(all(b[k]==binding[k] for k in ('issue_id','project_id','owner','unit_sha256','packet_sha256'))
+         and fp(b)==binding['operation_id']
+         and all(b[k]==source[k] for k in ('repository','head','base','tree'))
+         and b['head_branch']==source['branch'] and source['target']=='develop'
+         and b['outputs']=={v['path']:v['sha256'] for v in packet['handoff']['outputs']},
+         'selection_current_native_binding_source')
+
+
+def _context_controller_provenance(graph,pending,configuration):
+    """Original context epoch can precede more than one control upgrade."""
+    before=root_record(graph['header']['current_configuration'])
+    epoch=graph['operation']['baseline'];candidates=[]
+    if (before['source_head']==pending['source_head']
+            and before['source_sha256']==pending['source_sha256']):
+        candidates.append((before,epoch))
+    else:
+        # Historical facts are ordinary Root provenance DATA. An arbitrary
+        # sealed/non-JSON body cannot become a source-qualified reader witness.
+        for reference in graph['current']['provenance']['current_observations']:
+            raw=root_bytes(reference)
+            try:value=obj(raw)
+            except (json.JSONDecodeError,UnicodeDecodeError):continue
+            if not (type(value) is dict and value.get('kind')=='native-adoption-runtime-facts-v1'
+                    and value.get('payload_type')=='configuration'
+                    and value.get('source',{}).get('head')==pending['source_head']):continue
+            schema_value(value,'runtimeFacts',graph['schema'])
+            need(value['authority']==graph['current']['authority']
+                 and value['canonical_requirements'] in graph['current']['provenance']['requirements']
+                 and value['observed'] in graph['current']['provenance']['current_observations'],
+                 'selection_original_controller_provenance')
+            candidates.append((root_record(value['observed']),value['source']))
+    need(len(candidates)==1,'selection_original_controller_provenance')
+    original,epoch=candidates[0];exact_epoch(epoch)
+    need(original['source_head']==epoch['head']==pending['source_head']
+         and original['source_sha256']==pending['source_sha256']
+         and original['owner']==configuration['owner']
+         and original['runtime_root']==configuration['runtime_root'], 'selection_original_controller_provenance')
+    repository=root_record(graph['package']['git_evidence'])['repository']
+    need(git(repository,'rev-parse',epoch['head']+'^{tree}').decode().strip()==epoch['tree'],
+         'selection_original_controller_git')
+    for name,pin in original['source_sha256'].items():
+        need(type(name) is str and not name.startswith('/') and '\\' not in name
+             and all(part not in ('','.','..') for part in name.split('/'))
+             and sha(git(repository,'show',epoch['head']+':'+name))==pin,'selection_original_controller_git')
+
+
+def measure_selection_observation(graph,stage,configuration,identifier,selected,current=None):
+    """Source-bound metadata continuity and truthful readonly reader outcomes."""
+    need((current is None)==(stage=='prepared'),'actual_selection_reader_required')
+    declarations=selection_stage_declarations(graph['current']['semantic_consumers'],stage)
+    part='current' if stage=='baseline' else 'required'
+    need(set(declarations[5][part]['recovery']['selected_readback'])==set(graph['header']['selected_identifiers']),
+         'selection_expectation_identifier_scope')
+    expected=declarations[5][part]['recovery']['selected_readback'][identifier]
+    _selection_observation(expected)
+    need(expected['authority']==graph['current']['authority'],'selection_observation_authority')
+    root_bytes(expected['authority'])
+    provenance=graph['current']['provenance']
+    need(provenance['requirements'] and graph['header']['current_selection'] in provenance['current_observations'],
+         'selection_original_provenance')
+    for reference in [*provenance['requirements'],*provenance['current_observations']]:root_bytes(reference)
+    originals=[u for u in graph['current']['original_units'] if u['identifier']==identifier]
+    need(len(originals)==1,'selection_original_unit_scope');unit=originals[0]
+    need(expected['original_identity']==unit['identityRef'] and expected['original_source']==unit['sourceRef'],
+         'selection_original_observation_refs')
+    binding=selected['binding']
+    packet=_selection_static_integrity(selected,configuration,graph)
+    need(set(binding)=={'issue_id','project_id','owner','packet_sha256','operation_id','phase','unit_sha256'}
+         and binding['owner']==configuration['owner']==graph['operation']['owner']
+         and binding['project_id']==unit['project_id']
+         and any(p['project_id']==binding['project_id'] for p in graph['operation']['project_scope']['projects']),
+         'selection_observation_scope')
+    # No historical purpose can hide a foreign boundary slot under an equal shape.
+    for slot in declarations[3:5]:
+        observation=slot[part]['recovery']['selected_readback']
+        if observation==expected:
+            need(slot[part]['scope_permissions']['issue_id']==binding['issue_id'],'selection_boundary_issue')
+    source=graph['operation']['baseline' if stage=='baseline' else 'target']
+    need(configuration['source_head']==source['head'],'selection_observer_configuration_source')
+    if current is not None:current.guard()
+    pending=selected['context'].get('pending_unit_review')
+    context_source=dict(head=None,source_sha256=None)
+    if pending is not None:
+        need(type(pending) is dict and type(pending.get('source_head')) is str
+             and re.fullmatch('[0-9a-f]{40}',pending['source_head'])
+             and type(pending.get('source_sha256')) is dict and pending['source_sha256']
+             and all(type(k) is str and type(v) is str and re.fullmatch('[0-9a-f]{64}',v)
+                     for k,v in pending['source_sha256'].items()),'selection_original_context_source')
+        context_source=dict(head=pending['source_head'],source_sha256=fp(pending['source_sha256']))
+    need(expected['observer_source']==source and expected['context_source']==context_source,
+         'selection_observation_source')
+    if expected['purpose']=='metadata-recovery':
+        before=root_record(graph['header']['current_selection'])
+        need(before[identifier]==selected,'selection_original_metadata_unchanged')
+        before_cfg=root_record(graph['header']['current_configuration'])
+        need(before_cfg['source_head']==graph['operation']['baseline']['head'],
+             'selection_original_observer_epoch')
+        if pending is not None:
+            need(pending.get('runtime')==root_record(graph['header']['current_state'])['runtime']
+                 and pending.get('issue')==identifier and type(pending.get('actor_uid')) is int
+                 and pending['actor_uid']==1000,
+                 'selection_original_pending_provenance')
+            _context_controller_provenance(graph,pending,configuration)
+        original_state=root_record(graph['header']['current_state'])
+        epoch=original_state.get('native_harness_publisher_invocations',{}).get(binding['operation_id'])
+        if epoch is not None:
+            need(type(epoch) is dict and type(epoch.get('invocations')) is list
+                 and type(epoch.get('history',[])) is list
+                 and all(type(call) is dict and call.get('status') in
+                         ('pending','unknown','complete','failed','refused') for call in epoch['invocations'])
+                 and ('binding' not in epoch or epoch['binding']==binding),
+                 'selection_original_history_shape')
+    memory_before=fp(current.state) if current is not None else None
+    state_before=sha(read(current.state_path)) if current is not None else None
+    metadata=observe_original_native_metadata(current,selected,unit,graph)
+    if pending is not None:
+        need(type(pending.get('unit_binding')) is dict and pending['unit_binding']==metadata['identity']
+             and type(pending.get('publisher_review_binding')) is dict
+             and type(pending.get('publisher_review')) is dict,'selection_original_pending_identity')
+    if expected['purpose']=='current-context-validation' and pending is not None:
+        _current_native_context(binding,pending,packet,graph)
+    reference=graph['proposal']['target_selection'] if stage=='prepared' else _selection_reference(current,identifier)[0]
+    if stage=='prepared':
+        need(current is None,'prepared_no_current_work_reader')
+        readers={k:dict(outcome='not-executed',reason=None) for k in ('selection','context','unit')}
+        need(expected['readers']==readers,'selection_expected_reader_outcome')
+        reader='prepared-target-selection-bytes'
+    else:
+        need(current is not None and current.config==configuration,'actual_selection_reader_required')
+        readers=measure_selected_current_readers(current,identifier,expected)
+        _,actual=_selection_reference(current,identifier)
+        need(actual==selected,'probe_actual_selection_drift')
+        reader='CurrentWork.readonly-selected-context-unit'
+    observation=dict(expected,readers=readers)
+    if current is not None:
+        current.guard()
+        need(fp(current.state)==memory_before and sha(read(current.state_path))==state_before,
+             'selection_readonly_state_drift')
+    return dict(record_fingerprint=fp(selected),observed=reference,reader=reader,observation=observation)
+
+
 def measured_selections(graph, stage, configuration, *, current=None):
     """Reopen the raw pinned map and measure each selected actual record."""
     reference=(graph['header']['current_selection'] if stage=='baseline'
@@ -742,25 +1178,7 @@ def measured_selections(graph, stage, configuration, *, current=None):
     for name,selected in records.items():
         need(fp(selected)==rows[name]['before_fingerprint' if stage=='baseline' else 'after_fingerprint'],
              'probe_selection_header_pin')
-        pending=selected['context'].get('pending_unit_review')
-        if pending is not None:
-            need(pending['source_head']==configuration['source_head']
-                 and pending['source_sha256']==configuration['source_sha256'],'probe_selection_source')
-        if stage=='prepared':
-            need(current is None,'prepared_no_current_work_reader')
-            witness[name]={'record_fingerprint':fp(selected),'reader':'prepared-target-selection-bytes'}
-        else:
-            need(current is not None,'actual_selection_reader_required')
-            actual=current._native_harness_selection(name,primary=True)
-            need(actual==selected,'probe_actual_selection_drift')
-            original=current.config.get('native_harness_boundaries',{}).get(name)
-            if original is None:
-                original=current.state['tasks'][name].get('native_publication',{}).get('selection')
-            exact_reference(original)
-            actual_raw=read(current.private(original['path']))
-            need(sha(actual_raw)==original['sha256'] and obj(actual_raw)==actual,'probe_actual_selection_bytes')
-            witness[name]={'record_fingerprint':fp(actual),'observed':original,
-                           'reader':'CurrentWork._native_harness_selection(primary=True)'}
+        witness[name]=measure_selection_observation(graph,stage,configuration,name,selected,current=current)
     need(sha(root_bytes(reference))==sha(raw),'probe_selection_map_drift')
     return dict(path=reference['path'],sha256=sha(raw)),records,witness
 

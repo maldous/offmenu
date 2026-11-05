@@ -97,7 +97,15 @@ class Fixture:
             binding_value={'binding':'measured'},git_evidence=dict(version=1,kind='native-adoption-git-evidence-v1',source=self.source,repository=str(ROOT),source_root=str(BASIS)),
             import_closure=dict(version=1,kind='native-adoption-import-closure-v1',source=self.source,files=self.pins),
             full_state=self.state_ref,selections=self.selections_ref,selected_records=self.records,
-            selection_measurements={n:{'record_fingerprint':S.fp(v)}for n,v in self.records.items()},
+            selection_measurements={n:dict(record_fingerprint=S.fp(v),observed=self.selections_ref,
+                reader='synthetic-shared-metadata-seam',observation=dict(
+                    purpose='current-context-validation',authority=self.op_ref,
+                    original_identity=u['identityRef'],original_source=u['sourceRef'],
+                    observer_source=self.source,context_source=dict(head=v['context']['pending_unit_review']['source_head'],
+                        source_sha256=S.fp(v['context']['pending_unit_review']['source_sha256'])),
+                    readers={k:dict(outcome='not-executed' if stage=='prepared' else 'returned',reason=None)
+                             for k in ('selection','context','unit')}))
+                for (n,v),u in zip(self.records.items(),self.units)},
             state_before_sha256=self.state_ref['sha256'],state_after_sha256=self.state_ref['sha256'],
             mode='prepared-static-only' if stage=='prepared' else 'actual-current-work',
             apis=[] if stage=='prepared' else ['stokowski_adapter.CurrentWork(read_only=True)','CurrentWork.guard()','stokowski_adapter.current_config'])
@@ -129,6 +137,14 @@ class Fixture:
             semantic_consumers=[dict(id=n,role=role,current=copy.deepcopy(measured[n]),required=copy.deepcopy(measured[n]))for n,role in zip(C.IDS,roles)])
         self.graph['current']['semantic_consumers']=copy.deepcopy(self.declared['semantic_consumers'])
         self.settings_ref=self.ref(self.declared);self.graph['phase']['proofs']['consumer_settings']=self.settings_ref
+        self.measured_witnesses=copy.deepcopy(self.sample['selection_measurements'])
+
+    def observe_selection(self, graph, stage, configuration, identifier, selected, current=None):
+        # The actual authority/original-metadata/reader grammar belongs to the
+        # settings tests. This seam only supplies independently frozen results.
+        if current is not None:
+            current.context(identifier,review=True,observation=True)
+        return copy.deepcopy(self.measured_witnesses[identifier])
 
     def installed(self, *, intake=False):
         self.stage='installed';self.sample['stage']='installed';self.readback['stage']='installed';self.runtime['stage']='installed'
@@ -143,6 +159,16 @@ class Fixture:
         self.current.postcoding_template=lambda identifier:(self.calls.append(('template',identifier)) or self.template)
         self.current.context=lambda identifier,**kw:self.calls.append(('context',identifier,kw))
         self.current.gate_binding=lambda issue,**kw:({'original_gate':issue.identifier})
+        for identifier,witness in self.sample['selection_measurements'].items():
+            for reader in witness['observation']['readers'].values():reader['outcome']='returned'
+        self.measured_witnesses=copy.deepcopy(self.sample['selection_measurements'])
+        for consumer in self.declared['semantic_consumers']:
+            for axis in ('current','required'):
+                if consumer['id']==C.IDS[5]:
+                    consumer[axis]['recovery']['selected_readback']={n:copy.deepcopy(v['observation'])for n,v in self.measured_witnesses.items()}
+                elif consumer['id'] in C.IDS[3:5]:
+                    identifier=list(self.records)[C.IDS.index(consumer['id'])-3]
+                    consumer[axis]['recovery']['selected_readback']=copy.deepcopy(self.measured_witnesses[identifier]['observation'])
         self.seal_runtime()
         return self.current
 
@@ -292,6 +318,8 @@ class ConsumerValidatorTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.f=Fixture(self.temp.name)
+        observation=patch.object(S,'measure_selection_observation',side_effect=self.f.observe_selection)
+        observation.start();self.addCleanup(observation.stop)
 
     def test_prepared_semantics_real_named_v1_validators_and_exact_carrier(self):
         f=self.f;before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()}
@@ -604,12 +632,152 @@ class ConsumerValidatorTests(unittest.TestCase):
                 C._original_ref(reference)
             read.assert_not_called()
 
+    def test_recovery_prepared_observes_static_metadata_without_reader_claim(self):
+        f=self.f;before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()}
+        proof=f.run();observed=proof['consumers'][5]['current']['recovery']['selected_readback']
+        self.assertEqual(set(observed),set(f.records))
+        for observation in observed.values():
+            self.assertEqual({v['outcome']for v in observation['readers'].values()},{'not-executed'})
+            self.assertTrue(all(v['reason'] is None for v in observation['readers'].values()))
+        self.assertEqual(proof['current_work'],f.runtime['evidence'])
+        self.assertEqual({p:p.read_bytes()for p in before},before)
+
+    def test_recovery_witness_scope_drift_and_unknown_reader_errors_refused(self):
+        f=self.f;original=copy.deepcopy(f.sample['selection_measurements'])
+        f.sample['selection_measurements'].pop(next(iter(f.records)));f.seal_runtime()
+        with self.assertRaisesRegex(ValueError,'exact_selected_measurement_scope'):f.run()
+        f.sample['selection_measurements']=copy.deepcopy(original)
+        name=next(iter(f.records));f.sample['selection_measurements'][name]['observation']['purpose']='metadata-recovery'
+        f.seal_runtime()
+        with self.assertRaisesRegex(ValueError,'actual_selected_observation_drift'):f.run()
+        f.sample['selection_measurements']=original;f.seal_runtime()
+        for error in (ValueError('undeclared_hold'),RuntimeError('unknown_reader_error')):
+            with self.subTest(error=str(error)),patch.object(S,'measure_selection_observation',side_effect=error),\
+                 self.assertRaises(type(error)):
+                f.run()
+
+    def test_recovery_witness_cannot_substitute_original_identity_or_source(self):
+        f=self.f;name=next(iter(f.records))
+        for key in ('original_identity','original_source'):
+            original=copy.deepcopy(f.measured_witnesses)
+            foreign=f.ref({'foreign':'synthetic'})
+            f.measured_witnesses[name]['observation'][key]=foreign
+            f.sample['selection_measurements']=copy.deepcopy(f.measured_witnesses);f.seal_runtime()
+            with self.subTest(key=key),self.assertRaisesRegex(ValueError,'selected_observation_original_join'):
+                f.run()
+            f.measured_witnesses=original
+
+    def test_recovery_installed_mixed_metadata_hold_and_current_context(self):
+        f=self.f;current=f.installed();held,fresh=list(f.records)
+        observation=f.measured_witnesses[held]['observation'];observation['purpose']='metadata-recovery'
+        observation['readers']={k:dict(outcome='held',reason='synthetic-source-qualified-hold')
+                                for k in ('selection','context','unit')}
+        f.sample['selection_measurements']=copy.deepcopy(f.measured_witnesses)
+        # Expectations are independently frozen before execution of the seam.
+        for consumer in f.declared['semantic_consumers']:
+            for axis in ('current','required'):
+                if consumer['id']==C.IDS[5]:
+                    consumer[axis]['recovery']['selected_readback']={n:copy.deepcopy(v['observation'])for n,v in f.measured_witnesses.items()}
+                elif consumer['id']==C.IDS[3]:consumer[axis]['recovery']['selected_readback']=copy.deepcopy(observation)
+        f.seal_runtime();before=(f.root/'current-owner.json').read_bytes()
+        original_gate=current.gate_binding
+        def gate(issue,**kw):
+            self.assertNotEqual(issue.identifier,held,'held metadata cannot be presented as successful current gate')
+            return original_gate(issue,**kw)
+        sources={u['identifier']:S.load(u['sourceRef'])for u in f.units}
+        def source(cfg,name,project):
+            self.assertEqual(name,fresh,'original metadata must not use target current-role source reader')
+            return sources[name]
+        with patch.object(S,'consumer_actor'),patch.object(S,'sealed'),patch.object(S,'load_v1_graph',return_value=f.graph),\
+             patch.object(S,'settings_value',return_value=f.declared),patch.object(S,'measure_runtime',return_value=(copy.deepcopy(f.sample),current)),\
+             patch.object(S,'publisher_observation',return_value=({}, {}, f.publisher)),\
+             patch.object(f.prepare,'owner_intake_policy',return_value=f.policy),\
+             patch.object(f.prepare,'owner_policy_task_source',side_effect=source),\
+             patch.object(current,'gate_binding',side_effect=gate),\
+             patch.object(current,'postcoding_template',side_effect=AssertionError('held template contract cannot claim success')):
+            proof=C.validate(f.op_ref,f.settings_ref,f.graph['phase_ref'])
+        actual=proof['consumers'][5]['current']['recovery']['selected_readback']
+        self.assertEqual(actual[held],observation)
+        self.assertEqual({v['outcome']for v in actual[fresh]['readers'].values()},{'returned'})
+        self.assertEqual((f.root/'current-owner.json').read_bytes(),before)
+        self.assertEqual(f.records,f.sample['selected_records'])
+
+    def test_recovery_independent_expected_outcome_is_not_echoed(self):
+        f=self.f;name=next(iter(f.records))
+        f.declared['semantic_consumers'][5]['required']['recovery']['selected_readback'][name]['readers']['selection']['outcome']='held'
+        f.settings_ref=f.ref(f.declared);f.graph['phase']['proofs']['consumer_settings']=f.settings_ref
+        with self.assertRaisesRegex(ValueError,'actual_semantic_drift'):f.run()
+
+    def test_prior_original_stays_bound_to_initial_F_not_a_later_cut(self):
+        f=self.f;f.baseline_original();prior=f.prior_original()
+        # This tests historical proof attribution only. A full current-phase
+        # cut is independently qualified by settings, never by this helper.
+        f.graph['phase']['proofs']['kernel_before']=f.ref({'later-cut':'opaque-to-prior-original'})
+        with patch.object(S,'sealed'):
+            unit,identity,record=C._intake_unit(f.graph)
+            reference,observed,_=C._prior_original(f.graph,unit,identity,record)
+        self.assertEqual(observed,prior)
+        before=S.load(prior['current_work'])
+        self.assertEqual(before['full_state'],f.graph['header']['current_state'])
+        before['full_state']=f.ref({'synthetic':'different-poststop-state'})
+        relabelled=dict(prior,current_work=f.ref(before))
+        f.graph['phase']['proofs']['original_intake']=f.ref(relabelled)
+        with patch.object(S,'sealed'),self.assertRaisesRegex(ValueError,'original_observer_source_binding'):
+            C._prior_original(f.graph,unit,identity,record)
+        self.assertNotEqual(reference,f.graph['phase']['proofs']['original_intake'])
+
     def test_baseline_calls_original_record_reader_not_absent_origin_api(self):
         f=self.f;f.baseline_original()
         with patch.object(f.prepare,'owner_policy_qualification_record',wraps=f.prepare.owner_policy_qualification_record)as record_reader,\
              patch.object(f.prepare,'owner_policy_web_origin_ref',side_effect=AssertionError('absent baseline API must not be called')):
             f.run_intake(capture=True)
             record_reader.assert_called_once_with(f.current.config,f.original_record['reference'],state=f.current.state)
+
+
+class RecoveryStageMaterializerTests(unittest.TestCase):
+    """Actual shared materializer; no injected observation/authority reader."""
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
+        self.f=Fixture(self.temp.name)
+        self.declarations=copy.deepcopy(self.f.declared['semantic_consumers'])
+        base=copy.deepcopy(self.declarations[5]['current']['recovery']['selected_readback'])
+        prepared=copy.deepcopy(base);installed=copy.deepcopy(base)
+        for values in (base,installed):
+            for observation in values.values():
+                for reader in observation['readers'].values():reader['outcome']='returned'
+        held=next(iter(installed));installed[held]['purpose']='metadata-recovery'
+        installed[held]['readers']['selection']=dict(outcome='held',reason='native_harness_pending_unit_context')
+        self.declarations[5]['current']['recovery']['selected_readback']=base
+        self.declarations[5]['required']['recovery']['selected_readback']=dict(prepared=prepared,installed=installed)
+        for index,name in zip((3,4),base):
+            self.declarations[index]['current']['recovery']['selected_readback']=copy.deepcopy(base[name])
+            self.declarations[index]['required']['recovery']['selected_readback']=dict(
+                prepared=copy.deepcopy(prepared[name]),installed=copy.deepcopy(installed[name]))
+
+    def test_actual_shared_materializer_selects_truthful_stages_without_mutating_declarations(self):
+        original=copy.deepcopy(self.declarations)
+        for stage in ('baseline','prepared','installed'):
+            with self.subTest(stage=stage):
+                result=S.selection_stage_declarations(self.declarations,stage)
+                selected='prepared' if stage=='prepared' else 'installed'
+                self.assertEqual(result[5]['required']['recovery']['selected_readback'],
+                    original[5]['required']['recovery']['selected_readback'][selected])
+                self.assertEqual(result[5]['current'],original[5]['current'])
+                for index in range(7):
+                    for axis in C.AXES:
+                        if axis!='recovery':self.assertEqual(result[index]['required'][axis],original[index]['required'][axis])
+                self.assertEqual(self.declarations,original)
+        prepared=S.selection_stage_declarations(self.declarations,'prepared')
+        self.assertTrue(all(r['outcome']=='not-executed' and r['reason'] is None
+            for o in prepared[5]['required']['recovery']['selected_readback'].values()for r in o['readers'].values()))
+
+    def test_actual_shared_materializer_rejects_conflicting_boundary_and_stage_scope(self):
+        for axis in ('boundary','scope','stage'):
+            bad=copy.deepcopy(self.declarations)
+            if axis=='boundary':bad[3]['required']['recovery']['selected_readback']['installed']['purpose']='current-context-validation'
+            elif axis=='scope':bad[5]['required']['recovery']['selected_readback']['prepared'].pop(next(iter(self.f.records)))
+            else:bad[5]['required']['recovery']['selected_readback']['unknown']={}
+            with self.subTest(axis=axis),self.assertRaises(ValueError):S.selection_stage_declarations(bad,'prepared')
 
 
 if __name__=='__main__':unittest.main()

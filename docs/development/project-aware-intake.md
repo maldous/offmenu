@@ -769,3 +769,26 @@ the original terminal result ref only after real Pool/intent/result correlation,
 not a new Pool-row file. `current_admission` remains readback-only, false and
 no-new-claim. These forward references add no settings/phase slot or self/future
 hash dependency.
+
+## Retained metadata and selected reader outcomes
+
+Retained native selections can be observed for metadata and recovery while
+their actual current readers remain held. The shared settings module validates
+the complete original identity, source, raw references and authority before
+classifying a reader outcome. Its closed observation uses purposes
+`metadata-recovery` or `current-context-validation` and reader outcomes
+`returned`, `held` or `not-executed`. A returned read-only call grants no effect
+admission. Only an independently declared, exact source-qualified refusal can
+be witnessed as held; malformed inputs and unknown errors remain failures.
+
+The existing state-header recovery axis carries `selected_readback` for every
+selected identifier. Baseline `current` records the actual original-source
+expectation; `required` contains explicit prepared and installed expectations.
+The shared stage materializer selects the applicable expectation in consumer
+settings, with baseline retaining installed requirements as future requirements.
+Boundary recovery uses the same observation for its actual bound identifier.
+Prepared remains static-only with all selected readers `not-executed`; installed
+and baseline run the fixed actual selection, context and unit readers. Full
+state, selections, original UUIDs, history and raw fingerprints remain intact.
+The raw witness stays in `selection_measurements`, reached through the existing
+runtime/readback evidence chain. No new proof slot or runtime mode is added.
