@@ -159,6 +159,40 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(self.local(p.STATE + '/' + p.RECEIPT).exists())
         self.assertFalse(self.local(p.TARGET).exists())
 
+    def test_role_native_admission_rejects_unbound_role_or_unknown_terminal(self):
+        from test_native_publisher_invocation import web_role_fixture,module as invocation
+        c=web_role_fixture();p._native_source_admission(c)
+        for change in (
+            lambda c:c['integration_admission']['native_origin']['web_intake'].update(role_sha256='0'*64),
+            lambda c:c['integration_admission']['native_origin']['web_intake'].update(admission=None),
+            lambda c:c['snapshot']['validation'].update(status='unknown'),
+            lambda c:c['snapshot']['validation'].update(child_tree_gone=False),
+        ):
+            candidate=copy.deepcopy(c);change(candidate)
+            with self.subTest(change=change),self.assertRaises((p.InstallError,invocation.InvocationHold)):
+                p._native_source_admission(candidate)
+
+    def test_semantic_role_requires_admission_bound_publication_alignment(self):
+        from test_native_publisher_invocation import semantic_role_fixture,module as invocation
+        c=semantic_role_fixture()
+        # A valid Root descriptor/role/profile and terminal validation alone do
+        # not replace original admission-bound semantic compatibility material.
+        with self.assertRaisesRegex(invocation.InvocationHold,'native_web_contract_alignment_required'):
+            p._native_source_admission(c)
+
+    def test_javascript_native_admission_rechecks_sealed_profile_and_terminal_state(self):
+        from test_native_publisher_invocation import javascript_fixture,module as invocation
+        c=javascript_fixture();p._native_source_admission(c)
+        for change in (
+            lambda c:c['integration_admission']['native_origin'].pop('javascript_profile'),
+            lambda c:c['integration_admission']['native_origin']['javascript_profile'].update(tap_tests=2),
+            lambda c:c['snapshot']['validation'].update(status='unknown'),
+            lambda c:c['snapshot']['validation'].update(child_tree_gone=False),
+            lambda c:c['snapshot']['review'].update(independent=False),
+        ):
+            value=copy.deepcopy(c);change(value)
+            with self.subTest(change=change),self.assertRaises((p.InstallError,invocation.InvocationHold)):p._native_source_admission(value)
+
     def test_install_exact_captured_bytes_modes_empty_claim_and_no_replay(self):
         before = {path: self.local(p.VENV+'/'+path).read_bytes() for path in self.dependency_pins}
         manifest = self.prepared()
@@ -218,6 +252,37 @@ class InstallTests(unittest.TestCase):
         self.config['workspace'] = '/different/canonical/workspace'
         with self.assertRaises(p.InstallError):
             self.install(manifest)
+        self.no_intent()
+
+    def test_release_closure_requires_pinned_shared_schema_and_aggregator(self):
+        # Only association is checked by this offline producer; no copied code
+        # executes. Real candidate/aggregation validation is the runtime gate.
+        c = self.config
+        candidate = {'source': {'head':'a'*40}}
+        qualification = {'summary': {'status':'qualified'}}
+        b = dict(version=3,kind='release-promotion-v1',repository='maldous/offmenu',
+                 owner=c['logicalOwner'],issue_id='8daac134-01ab-4a02-a4d2-c0c417d0bd32',
+                 project_id='ce60c1ab-a732-4a71-8471-14c9dc393886',candidate=candidate,
+                 policy={},qualification=qualification,pr_number=248,main_base='9'*40,tag='release/2026.11.01')
+        b['authority'] = dict(version=1,kind='release-promotion-authority-v1',owner=b['owner'],
+            issue_id=b['issue_id'],project_id=b['project_id'],candidate_sha256=p._hash(p._wire(candidate)),
+            qualification_sha256=p._hash(p._wire(qualification)),pr_number=248,main_base=b['main_base'],tag=b['tag'])
+        c.update(version=2,binding=b,plan={'kind':'release-promotion-v1'},snapshot=dict(
+            publisher_owner=b['owner'],qualification_sha256=p._hash(p._wire(qualification)),
+            publication_triggers_actions=False,unresolved_findings=[],review=dict(head='a'*40,base='9'*40,
+            independent=True,verdict='accept',evidence_id='release-review',findings=[])))
+        with self.assertRaises(p.InstallError):
+            self.prepared()
+        self.no_intent()
+        for name in set(p.RELEASE_SOURCE_FILES)-set(p.SOURCE_FILES):
+            raw = b'synthetic shared dependency never executed\n'
+            self.put(p.SOURCE+'/'+name,raw);self.source_pins[name] = p._hash(raw)
+        c['codePins'] = {name:self.source_pins[name] for name in p.RELEASE_REQUIRED}
+        manifest = json.loads(self.prepared())
+        self.assertTrue(set(p.RELEASE_REQUIRED) <= manifest['files'].keys())
+        b['authority']['tag'] = 'release/other'
+        with self.assertRaises(p.InstallError):
+            self.prepared()
         self.no_intent()
 
     def test_config_identity_shape_pins_paths_and_association_fail_closed(self):

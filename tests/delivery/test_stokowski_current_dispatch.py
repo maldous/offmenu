@@ -217,6 +217,17 @@ class CurrentDispatchTests(unittest.TestCase):
             with self.assertRaises(AdmissionError):
                 transport.control_custody(current,1000,[source])
 
+    def test_review_transport_interpreter_selected_only_by_fixed_imported_source(self):
+        entry=Path(__file__).resolve().parents[2]/'tools/delivery/stokowski_unit_review.py'
+        fixed=Path('/opt/offmenu-stokowski-current/source')
+        for source in (fixed, self.source, Path(str(fixed)+'-other')):
+            with self.subTest(source=source),patch.object(adapter,'SOURCE',source):
+                spec=importlib.util.spec_from_file_location('review_interpreter_fixture',entry)
+                module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+                expected=(Path('/opt/offmenu-stokowski-current/venv/bin/python') if source==fixed
+                    else Path('/home/user/src/offmenu/.delivery/stokowski/venv/bin/python'))
+                self.assertEqual(module.PYTHON,expected)
+
     UIF_ROUTE = dict(project_id='ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0',
                      project_slug='21558318e036')
     UIF119 = dict(identifier='UIF-119', uuid='3e6839ad-2f22-4ab1-8f6f-973c882daabd',
@@ -683,6 +694,25 @@ class CurrentDispatchTests(unittest.TestCase):
         copied = shutil.copy2(source, destination)
         path = Path(copied)
         path.chmod(path.stat().st_mode | 0o200)
+        if path.name == 'integration-gateway.mjs':
+            # Pin the selected fixture interpreter before committing synthetic
+            # source; the service host's fixed interpreter is absent in jails.
+            code = path.read_text()
+            original = "const reviewPython = '/home/user/src/offmenu/.delivery/stokowski/venv/bin/python';"
+            assert code.count(original) == 1
+            path.write_text(code.replace(original, f'const reviewPython = {json.dumps(sys.executable)};'))
+        elif path.name == 'stokowski_unit_review.py':
+            code = path.read_text()
+            original = "Path('/home/user/src/offmenu/.delivery/stokowski/venv/bin/python')"
+            assert code.count(original) == 1
+            path.write_text(code.replace(original, f'Path({sys.executable!r})'))
+        elif path.name == 'stokowski_adapter.py':
+            # Child processes need the same installed-owner isolation as setUp.
+            code = path.read_text()
+            original = "PROTECTED_OWNER = Path('/etc/offmenu-stokowski-current')"
+            assert code.count(original) == 1
+            path.write_text(code.replace(original,
+                "PROTECTED_OWNER = SOURCE/'.delivery/no-installed-owner'"))
         return copied
 
     def write(self, path, value):
@@ -744,6 +774,88 @@ class CurrentDispatchTests(unittest.TestCase):
         self.assertIn('intake_reference_missing', held['reason'])
         self.assertEqual(held['required_actor'], self.current.config['owner'])
 
+    def test_owner_qualified_intake_refreshes_source_only_before_any_publication(self):
+        import copy
+        issue,client,authority,_=self.intake_fixture(decision='owner-qualified')
+        authority['qualification']=None
+        oldhead='b'*40;newhead=self.current.config['source_head']
+        ref=lambda p:dict(path=str(p),sha256=adapter.file_sha(p))
+        def inputs(head,name):
+            q=self.root/name;runtime=self.root/(name+'-task')
+            task=dict(issue_id=issue.id,owner=authority['owner'],purpose='Synthetic bounded source correction',
+                allowed_paths=authority['accepted_scope'],acceptance=authority['acceptance'],
+                resources=self.policy['symphony']['default_resources'],attempt_limit=1)
+            self.write(q/'manifest.json',dict(version=1,branch='feature/test-current',base_revision=head,
+                project_id=authority['project_id'],label='synthetic-source-refresh',tasks={issue.identifier:task}))
+            self.write(q/'request.json',dict(prompt='Use reviewed source '+head,timeout_seconds=60))
+            self.write(q/'provider.json',dict(requested_model='gpt-6.1-sol',requested_effort='medium',route='codex-chatgpt'))
+            self.write(q/'caller.json',{'expected':'same owner, authentication still required'})
+            binding=dict(issue_id=issue.id,owner=authority['owner'],repository='maldous/offmenu')
+            self.write(q/'binding.json',binding)
+            self.write(q/'claim.json',dict(owner=authority['owner'],directory=str(q),binding_sha256=adapter.digest(binding)))
+            selected=dict(runtime_root=str(self.root),task_runtime=str(runtime),coordinator_runtime=str(self.runtime),
+                          catalog_path=str(self.catalog))
+            config=dict(schema='offmenu-source-owner-publication-config/1',owner=authority['owner'],repository='maldous/offmenu',
+                selected_current=selected,publication_authority={'automatic_start':False},
+                caller_association=dict(service='github-ssh',principal_id='synthetic',login='synthetic',
+                    native_route={'synthetic':'unchanged fixed route'},authenticated_observation=ref(q/'caller.json')),
+                repository_claim=dict(**ref(q/'claim.json'),binding_path=str(q/'binding.json'),
+                    binding_sha256=adapter.file_sha(q/'binding.json'),binding_identity_sha256=adapter.digest(binding)),
+                native_publication=dict(source_base='d'*40,source_head=head,source_branch='feature/test-current',
+                    python_sha256='e'*64,source_sha256={'tools/delivery/stokowski_adapter.py':
+                        self.current.config['source_sha256']['tools/delivery/stokowski_adapter.py']}))
+            self.write(q/'config.json',config)
+            packet=dict(schema='offmenu-owner-bound-preexecution-task/1',origin='qualified-successor-v1',
+                owner=authority['owner'],unit_id='synthetic-source-refresh',scope=task['allowed_paths'],acceptance=task['acceptance'],
+                resources=task['resources'],source=dict(repository='maldous/offmenu',source_checkout=str(self.source),
+                    base=head,branch='feature/test-current'),selected_current=selected,
+                execution_outcome=dict(identifier=issue.identifier,uuid=issue.id,project_id=authority['project_id']),
+                manifest=ref(q/'manifest.json'),request=ref(q/'request.json'),owner_config=ref(q/'config.json'),
+                provider_requirements=ref(q/'provider.json'),inputs={str(self.catalog):adapter.file_sha(self.catalog)},
+                trigger={'synthetic':'unchanged original unit'},expires_at=time.time()+300)
+            self.write(q/'packet.json',packet)
+            self.write(q/'handoff.json',dict(directory=str(q),source_base=head,task_packet=ref(q/'packet.json'),
+                owner_config=packet['owner_config'],manifest=packet['manifest'],request=packet['request']))
+            return q,runtime,ref(q/'handoff.json')
+        oldq,oldruntime,oldref=inputs(oldhead,'old-unpublished')
+        newq,newruntime,newref=inputs(newhead,'new-unpublished')
+        previous=dict(authority,source_head=oldhead,handoff=oldref)
+        renewed=dict(authority,handoff=newref)
+        # Expiry is permitted to renew; neither packet changes task authority.
+        oldpacket=adapter.read_record(oldq/'packet.json');newpacket=adapter.read_record(newq/'packet.json')
+        oldpacket['expires_at']=newpacket['expires_at'];self.write(oldq/'packet.json',oldpacket)
+        oldhandoff=adapter.read_record(oldq/'handoff.json');oldhandoff['task_packet']=ref(oldq/'packet.json')
+        self.write(oldq/'handoff.json',oldhandoff);oldref=ref(oldq/'handoff.json');previous['handoff']=oldref
+        self.write(self.root/'intake-authority.json',renewed)
+        policy=adapter.read_record(self.root/'intake-policy.json')
+        policy['references']['owner/finite-341']=ref(self.root/'intake-authority.json');self.write(self.root/'intake-policy.json',policy)
+        self.current.config['normal_intake']=ref(self.root/'intake-policy.json')
+        self.write(self.runtime/'current.json',self.current.config);self.current.config_sha=adapter.file_sha(self.runtime/'current.json')
+        self.current.state['config_sha256']=self.current.config_sha
+        original=dict(issue_id=issue.id,status='qualified',reference='owner/finite-341',authority=previous,handoff=oldref)
+        oldbytes={p:p.read_bytes() for p in oldq.iterdir()}
+        def waiting():self.current.state['successor_hold']='AdmissionError: native_harness_refill_readback_required'
+        with patch.object(self.current,'_successor_boundary',side_effect=waiting) as boundary:
+            for hold in ('runtime','qualification_intent','scope'):
+                record=copy.deepcopy(original);self.current.state['intake']={issue.identifier:record}
+                if hold=='runtime':oldruntime.mkdir()
+                elif hold=='qualification_intent':record['qualification_intent']={'synthetic':'pending'}
+                else:record['authority']['accepted_scope']=['tests/different-rights.py']
+                asyncio.run(self.current._intake(client,issue))
+                self.assertEqual(record['status'],'held',record)
+                self.assertNotIn('qualification_history',record);boundary.assert_not_called()
+                if hold=='runtime':oldruntime.rmdir()
+            self.current.state['intake']={issue.identifier:copy.deepcopy(original)}
+            asyncio.run(self.current._intake(client,issue));boundary.assert_called_once()
+        record=self.current.state['intake'][issue.identifier]
+        self.assertEqual(record['status'],'qualified',record);self.assertEqual(record['authority'],renewed)
+        self.assertEqual(record['qualification_history'],[dict(authority=previous,reference='owner/finite-341',
+            handoff=oldref,disposition='source-requalified-before-publication')])
+        self.assertEqual(self.current.state['intake_handoff'],newref)
+        self.assertFalse(oldruntime.exists());self.assertFalse(newruntime.exists())
+        self.assertNotIn(issue.identifier,self.current.state.get('references',{}))
+        for p,raw in oldbytes.items():self.assertEqual(p.read_bytes(),raw)
+
     def test_intake_authority_and_fresh_dependency_drift_never_launch(self):
         issue, client, authority, _ = self.intake_fixture()
         remote = client._graphql.return_value['issue']
@@ -771,8 +883,17 @@ class CurrentDispatchTests(unittest.TestCase):
 
     def controlled_qualification(self, uncertain=False):
         issue, client, authority, spec = self.intake_fixture()
+        # These retained fixtures model already-private service directories.
+        self.root.chmod(0o700);Path(spec['workspace']).chmod(0o700)
         import stokowski_worker as worker
-        with patch.object(adapter.subprocess, 'Popen') as launch:
+        import symphony_launch
+        host = dict(cpu_millis=64000, available_memory_bytes=128*1024**3, available_disk_bytes=1024**4)
+        parent_pid=os.getpid()
+        with patch('symphony_capacity.host_snapshot',return_value=host), \
+             patch.object(symphony_launch,'__file__',str(self.source/'tools/delivery/symphony_launch.py')), \
+             patch.object(symphony_launch,'provider_proof',return_value=dict(route='codex-chatgpt',available=True,
+                 requested_model=adapter.MODEL,checked_at=time.time(),session_ceiling=8)), \
+             patch.object(adapter.subprocess, 'Popen') as launch:
             launch.return_value.pid = 12345
             self.assertEqual(self.select(issue, client), [])
             self.assertEqual(self.select(issue, client), [])
@@ -780,7 +901,7 @@ class CurrentDispatchTests(unittest.TestCase):
         commands = []
         def supervised(command, prompt, workspace, environment, directory, timeout, resources, ceiling):
             commands.append(command)
-            self.write(workspace/'qualification-output.json', dict(
+            self.write(directory/'attempts'/'qualification'/'final-message.txt', dict(
                 schema='offmenu-qualification-proposal/1', proposal='Owner must supply plan', missing_inputs=['plan']))
             (directory/'stdout.jsonl').write_text(json.dumps(dict(type='thread.started',thread_id='fake-session'))+'\n')
             return dict(status='uncertain' if uncertain else 'succeeded', child_tree_gone=not uncertain)
@@ -790,6 +911,8 @@ class CurrentDispatchTests(unittest.TestCase):
             yield environment
         host = dict(cpu_millis=64000, available_memory_bytes=128*1024**3, available_disk_bytes=1024**4)
         with patch.object(worker,'supervise',side_effect=supervised), \
+             patch.object(worker.os,'getpid',return_value=12345), \
+             patch.object(worker.os,'getppid',return_value=parent_pid), \
              patch.object(worker,'git',side_effect=lambda root,*args:'a'*40 if args[0]=='rev-parse' else spec['branch']), \
              patch.object(worker,'changed_paths',return_value=[]), \
              patch('symphony_codex.isolated_codex_environment',isolated), \
@@ -805,8 +928,8 @@ class CurrentDispatchTests(unittest.TestCase):
             self.assertEqual(next(r['status'] for r in rows if r['id']==result['lease']),
                              'running' if uncertain else 'finished')
             self.assertEqual(commands[0][commands[0].index('--sandbox')+1], 'read-only')
-            with self.assertRaises(AdmissionError):adapter.qualification_child(self.runtime, 'owner/finite-341')
-            provider.assert_called_once()
+            with self.assertRaises((AdmissionError,FileExistsError)):adapter.qualification_child(self.runtime, 'owner/finite-341')
+            provider.assert_not_called()  # Original parent reservation owns provider admission.
         self.assertNotIn('successor_request', self.current.state)
         reopened = adapter.CurrentWork(self.runtime)
         self.assertEqual(asyncio.run(reopened.candidates(client,[issue])), [])
@@ -827,6 +950,98 @@ class CurrentDispatchTests(unittest.TestCase):
         with self.assertRaisesRegex(AdmissionError, 'prior_unit_unreconciled'):
             self.current._rearm_successor(pending)
         self.assertEqual(self.current.state['successor_request'], pending)
+
+    def test_reconciled_unit_rearms_only_freshly_qualified_closed_failed_native_history(self):
+        # This case uses the existing real-Git native fixture, not this class's
+        # default synthetic Git transport. Close only our disposable setup.
+        self.stack.close()
+        import copy
+        from test_completed_native_transition import CompletedNativeTransitionTests
+        from offmenu.delivery.integration import Controller
+        import stokowski_operations as operations
+        f=CompletedNativeTransitionTests(methodName='runTest');f.setUp()
+        self.addCleanup(f.doCleanups)
+        f.test_completed_control_review_and_same_runtime_v1_contribution()
+        c=f.current;issue=SimpleNamespace(identifier='UIF-102',id=f.entry['issue_id'])
+        guard=patch.object(c,'guard');guard.start();self.addCleanup(guard.stop)
+        bindings=adapter.read_record(f.runtime/'validation-bindings.json');selected=bindings['issues']['UIF-102']
+        journal=operations.Journal(f.runtime/'operations');spec,current=journal.read(selected['operation_key'])
+        oldspec=dict(spec,executor_sha256='e'*64);oldkey=journal.prepare(oldspec);_,old=journal.read(oldkey)
+        failed=dict(status='failed',exit_code=1,mode='read',child_tree_gone=True,reconcile_required=False,
+            job_id=old['logical_job_id'],runner_sha256=oldspec['runner_sha256'],
+            capacity_policy_sha256=oldspec['policy_sha256'],command_sha256='a'*64,request_sha256='b'*64)
+        old.update(status='failed',receipt_sha256=adapter.digest(failed),accepted_output_sha256={},
+            acceptance_sha256=oldspec['acceptance_sha256'],observation_intent=True,
+            diagnosis={'exception_class':'ToolResultIncompleteError'})
+        journal.save(oldkey,old,'SYNTHETIC closed failed predecessor')
+        failed_path=f.runtime/('validation-receipt-'+oldkey+'.json');f.write(failed_path,failed)
+        bindings['history']=[dict(issue='UIF-102',**dict(selected,operation_key=oldkey))]
+        f.write(f.runtime/'validation-bindings.json',bindings)
+        receipt=dict(status='succeeded',exit_code=0,child_tree_gone=True,reconcile_required=False,
+            job_id=current['logical_job_id'],runner_sha256=spec['runner_sha256'],
+            capacity_policy_sha256=spec['policy_sha256'],command_sha256=hashlib.sha256(
+                operations.bridge_arguments(spec)['command'].encode()).hexdigest())
+        current.update(status='succeeded',receipt_sha256=adapter.digest(receipt),accepted_output_sha256=spec['outputs'],
+                       acceptance_sha256=spec['acceptance_sha256'])
+        journal.save(selected['operation_key'],current,'SYNTHETIC original successful validation')
+        unit=c.gate_binding(issue,observation=True)
+        b=dict(version=1,repository='maldous/offmenu',pr_number=145,issue_id=issue.id,owner=c.config['owner'],
+            head=spec['head'],base=spec['base'],tree=f.git(f.candidate,'rev-parse','HEAD^{tree}'),
+            head_branch=spec['branch'],outputs=spec['outputs'],validation_operation_key=selected['operation_key'],
+            policy_sha256='c'*64,capacity_policy_sha256=spec['policy_sha256'])
+        review=dict(head=b['head'],base=b['base'],outputs=b['outputs'],reviewer='synthetic-independent-reviewer',
+            author=b['owner'],model='unknown',provider='unknown',independent=True,verdict='accept',findings=[],
+            evidence_id='synthetic-original-native-review')
+        review['evidence_sha256']=adapter.digest(review)
+        snapshot=dict(observed_at=time.time(),publisher_owner=b['owner'],source_tree=b['tree'],source_clean=True,
+            policy_sha256=b['policy_sha256'],capacity_policy_sha256=b['capacity_policy_sha256'],review=review,
+            validation=dict(operation_key=selected['operation_key'],status='succeeded',head=b['head'],base=b['base'],
+                outputs=b['outputs'],capacity_policy_sha256=b['capacity_policy_sha256'],child_tree_gone=True,reconcile_required=False),
+            unresolved_findings=[],publication_triggers_actions=False,automatic_integration_enabled=True,
+            github=dict(repository=b['repository'],number=145,state='open',merged=False,draft=False,
+                head=b['head'],base=b['base'],head_branch=b['head_branch'],base_branch='develop',mergeable=True))
+        decision=Controller(f.root/'integration/unit',b).run(snapshot)  # Real private graph, no HTTP.
+        packet=dict(issue='UIF-102',unit_binding=unit,integration_binding=b,snapshot=snapshot,
+                    decision=decision,validation_receipt=receipt)
+        f.write(c.runtime/'unit-review-UIF-102.json',packet)
+        c.state['tasks']['UIF-102']['unit_gate']=dict(binding=unit,disposition='approved',handled=True,
+            unit_review='approved',review_sha256=adapter.digest(packet),accepted_delivery=False)
+        c.read_only=False;c.state_path=c.runtime/'current-owner.json'
+        f.write(c.runtime/'prior-packet.json',dict(execution_outcome={'identifier':'UIF-102'}))
+        f.write(c.runtime/'prior-handoff.json',dict(task_packet=dict(path=str(c.runtime/'prior-packet.json'),
+            sha256=adapter.file_sha(c.runtime/'prior-packet.json'))))
+        pending=dict(status='published',handoff=dict(path=str(c.runtime/'prior-handoff.json'),
+            sha256=adapter.file_sha(c.runtime/'prior-handoff.json')))
+        c.state['successor_request']=copy.deepcopy(pending)
+        originals={p:p.read_bytes() for p in (failed_path,f.runtime/'validation-bindings.json',
+            f.directory/'receipt.json',c.runtime/'unit-review-UIF-102.json')}
+        with patch.object(c,'guard'):
+            self.assertTrue(c._reconciled_unit('UIF-102'))
+            # A previous successful qualification/cache cannot mask live drift.
+            for changes in ({'status':'unknown'},{'cancel_requested':True},{'reconcile_required':True}):
+                journal.save(oldkey,dict(old,**changes),'SYNTHETIC unresolved predecessor')
+                with self.subTest(changes=changes):
+                    self.assertFalse(c._reconciled_unit('UIF-102'))
+                    with self.assertRaisesRegex(AdmissionError,'successor_prior_unit_unreconciled'):
+                        c._rearm_successor(pending)
+                    self.assertEqual(c.state['successor_request'],pending)
+                journal.save(oldkey,old,'SYNTHETIC restore original predecessor')
+            f.write(f.runtime/'validation-bindings.json',dict(bindings,history=[]))
+            self.assertFalse(c._reconciled_unit('UIF-102'))  # No blanket failed-row exemption.
+            f.write(f.runtime/'validation-bindings.json',bindings)
+            f.write(failed_path,dict(failed,child_tree_gone=False))
+            self.assertFalse(c._reconciled_unit('UIF-102'))
+            failed_path.write_bytes(originals[failed_path])
+            journal.save(selected['operation_key'],dict(current,observation_intent=True),'SYNTHETIC current observation')
+            self.assertFalse(c._reconciled_unit('UIF-102'))
+            journal.save(selected['operation_key'],current,'SYNTHETIC restore selected success')
+            c._rearm_successor(pending)
+        self.assertNotIn('successor_request',c.state)
+        self.assertEqual(c.state['successor_history'][0]['terminal_unit'],unit)
+        self.assertEqual(journal.read(oldkey),(oldspec,old))
+        self.assertEqual(journal.read(selected['operation_key']),(spec,current))
+        self.assertTrue(journal.read(oldkey)[1]['observation_intent'])
+        for p,raw in originals.items():self.assertEqual(p.read_bytes(),raw)
 
     def git_read(self, args, **kwargs):
         if args[3] == 'merge-base':
@@ -888,7 +1103,7 @@ class CurrentDispatchTests(unittest.TestCase):
         self.write(self.catalog, {'version':1,'entries':self.entries})
         self.current.refresh()
 
-    def adapted(self, current=True, manifest=None):
+    def adapted(self, current=True, manifest=None, native_harness_adapter_factory=None):
         import stokowski.config as config
         import stokowski.linear as linear
         import stokowski.orchestrator as native
@@ -903,8 +1118,425 @@ class CurrentDispatchTests(unittest.TestCase):
         for obj,name in targets:
             self.stack.enter_context(patch.object(obj,name,getattr(obj,name)))
         fetch = self.stack.enter_context(patch.object(linear.LinearClient,'fetch_candidate_issues',new_callable=AsyncMock))
-        native = adapter.install_adapters(self.runtime, manifest or {'project_id':adapter.PROJECT, 'tasks':{}}, 'in-memory-only', self.current if current else None)
+        native = adapter.install_adapters(self.runtime, manifest or {'project_id':adapter.PROJECT, 'tasks':{}}, 'in-memory-only', self.current if current else None,
+            native_harness_adapter_factory=native_harness_adapter_factory)
         return native, linear, fetch
+
+    def native_harness_fixture(self):
+        """Actual consumer, original native gates, synthetic sealed OS boundary."""
+        import native_harness_contract as contract
+        source = Path(os.environ.get('OFFMENU_TEST_NATIVE_HARNESS_RUNTIME',
+                                     str(Path(__file__).resolve().parents[2]/'tools/delivery/native_harness_runtime.py')))
+        self.assertTrue(source.is_file(),
+                        'Required native runtime missing: compose it or supply its exact explicit test source')
+        issue, runtime, _, _ = self.bound_gate(388)
+        for name in ('tools/delivery/native_harness_runtime.py',
+                     'tools/delivery/native_harness_contract.py', 'tools/delivery/linear_delivery.py',
+                     'tools/delivery/release_qualification.py', 'src/offmenu/delivery/engine.py',
+                     'src/offmenu/delivery/status.py'):
+            target = self.source/name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source if name.endswith('/native_harness_runtime.py')
+                            else Path(__file__).resolve().parents[2]/name, target)
+        installed = self.source/'tools/delivery/native_harness_runtime.py'
+        spec = importlib.util.spec_from_file_location('native_harness_runtime', installed)
+        module = importlib.util.module_from_spec(spec)
+        self.stack.enter_context(patch.dict(sys.modules, native_harness_runtime=module))
+        spec.loader.exec_module(module)
+        policy = contract.load_release_policy(Path(__file__).resolve().parents[2]/'config/delivery-release-policy.json')
+        ref = dict(path='.delivery/original.json', sha256='a'*64)
+        handoff = dict(version=1,kind='delivery-handoff-v1',issue_id=issue.id,
+            project_id=self.current.route['project_id'], owner=self.current.config['owner'],
+            origin=dict(kind='reviewed-source-v1',evidence=ref),
+            source=dict(repository='maldous/offmenu',branch='feature/test-current',base='b'*40,
+                head='c'*40,tree='f'*40,target='develop',policy_sha256=contract.fingerprint(policy)),
+            outputs=[],evidence=[ref])
+        linear = dict(version=1,projects=[dict(id=handoff['project_id'],name='OffMenu',
+            team_id='53f584e7-70a1-4b1e-b982-b815210e47d4')],
+            outcomes=[dict(id=issue.id,identifier=issue.identifier,project_id=handoff['project_id'],
+                team_id='53f584e7-70a1-4b1e-b982-b815210e47d4',state_type='started',
+                blocked_by=[],pr_urls=[],milestone_ids=[])],
+            changes=[dict(handoff=handoff,pull_request=dict(url='https://github.com/maldous/offmenu/pull/388',
+                head='c'*40,tree='f'*40,base='develop',merged=False,canonical_verified=False))],
+            dependencies=[],effects=[])
+        packet = dict(policy=policy,handoff=handoff,candidate=None,linear=linear,release=None)
+        action = module.plan_delivery(linear,policy)['actions'][0]
+        binding = dict(issue_id=issue.id,project_id=handoff['project_id'],owner=handoff['owner'],
+            packet_sha256=contract.fingerprint(packet),operation_id=action['action_id'],phase='linear',
+            unit_sha256=contract.fingerprint(self.current.gate_binding(issue,observation=True)))
+        packet_path, selected = self.root/'harness-packet.json', self.root/'harness-selection.json'
+        self.write(packet_path,packet)
+        engine_root = runtime/'workspaces'/issue.identifier
+        engine_root.mkdir(parents=True,exist_ok=True)
+        task_path, review_path = self.root/'unqualified-engine-task.json',self.root/'unqualified-unit-review.json'
+        for path in (task_path,review_path):
+            self.write(path,{'fixture':'unqualified context; not source or runtime acceptance'})
+        context = dict(engine_root=str(engine_root),
+            engine_task=dict(path=str(task_path),sha256=adapter.file_sha(task_path)),
+            unit_review=dict(path=str(review_path),sha256=adapter.file_sha(review_path)))
+        self.write(selected,dict(binding=binding,packet=dict(path=str(packet_path),sha256=adapter.file_sha(packet_path)),
+                                 context=context))
+        config = json.loads(json.dumps(self.current.config))
+        config['native_harness_boundaries'] = {issue.identifier:dict(path=str(selected),sha256=adapter.file_sha(selected))}
+        for path in (self.source/'tools/delivery').glob('*.py'):
+            name = str(path.relative_to(self.source))
+            if path.name in ('native_harness_runtime.py','native_harness_contract.py','linear_delivery.py','release_qualification.py'):
+                config['source_sha256'][name] = adapter.file_sha(path)
+        for name in ('engine.py','status.py'):
+            path = self.source/'src/offmenu/delivery'/name
+            config['source_sha256'][str(path.relative_to(self.source))] = adapter.file_sha(path)
+        sealed = self.root/'sealed-current.json'
+        self.write(sealed,config)
+        state = json.loads(self.current.state_path.read_text())
+        state['config_sha256'] = adapter.file_sha(sealed)
+        self.write(self.current.state_path,state)
+        # Only the kernel/sealed-file qualification is synthetic; all config,
+        # source, native receipt, catalog and consumer checks remain real.
+        self.stack.enter_context(patch.object(adapter,'PROTECTED_OWNER',self.root))
+        self.stack.enter_context(patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()))
+        self.stack.enter_context(patch.object(adapter,'current_config',side_effect=lambda r:
+            (adapter.read_record(sealed),sealed,{'synthetic':'sealed owner'})))
+        def fixture_git(args,**kwargs):
+            # The sealed source reader adds command-local trust for this SOURCE.
+            # Normalize only that prefix for the existing synthetic Git objects.
+            if args[:5]==['git','-c','safe.directory='+str(self.source),'-C',str(self.source)]:
+                args=['git',*args[3:]]
+            return self.git_read(args,**kwargs)
+        self.git.side_effect=fixture_git
+        self.current = adapter.CurrentWork(self.runtime)
+        effect = dict(operation_id=binding['operation_id'],status='ready',child_tree_gone=True)
+        authorize = unittest.mock.Mock(return_value=True)
+        def step(binding, context):
+            effect['status'] = 'verified'
+            return dict(effect)
+        step = unittest.mock.Mock(side_effect=step)
+        adapters = module.OwnerAdapters(authorize,lambda b:json.loads(json.dumps(packet)),
+            lambda b:None,lambda *args:None,lambda b:dict(effect),step)
+        factory = unittest.mock.Mock(return_value=adapters)
+        return SimpleNamespace(issue=issue,runtime=runtime,module=module,packet=packet,
+            binding=binding,selected=selected,sealed=sealed,effect=effect,authorize=authorize,
+            step=step,factory=factory,packet_path=packet_path)
+
+    def test_native_harness_absent_binding_neither_imports_nor_writes(self):
+        before = self.current.state_path.read_bytes()
+        with patch.object(adapter.importlib,'import_module') as load:
+            asyncio.run(self.current.continue_native_harness())
+        load.assert_not_called()
+        self.assertEqual(before,self.current.state_path.read_bytes())
+
+    def reseal_native_harness_selection(self, fixture, selection):
+        self.write(fixture.selected,selection)
+        config = json.loads(fixture.sealed.read_text())
+        config['native_harness_boundaries'][fixture.issue.identifier]['sha256'] = adapter.file_sha(fixture.selected)
+        self.write(fixture.sealed,config)
+        state = json.loads(self.current.state_path.read_text())
+        state['config_sha256'] = adapter.file_sha(fixture.sealed)
+        self.write(self.current.state_path,state)
+
+    def test_linear_empty_context_keeps_original_native_gate_without_unused_artifacts(self):
+        f = self.native_harness_fixture()
+        selection = json.loads(f.selected.read_text())
+        # Remove only disposable unqualified test artifacts; they are neither
+        # needed nor fabricated as evidence for a metadata-only transaction.
+        for name in ('engine_task','unit_review'):
+            Path(selection['context'][name]['path']).unlink()
+        selection['context'] = {}
+        self.reseal_native_harness_selection(f,selection)
+        self.current = adapter.CurrentWork(self.runtime)
+        self.assertEqual(self.current._native_harness_selection(f.issue.identifier)['context'],{})
+        asyncio.run(self.current.continue_native_harness(f.factory))
+        self.assertEqual(f.step.call_count,1)
+        self.assertEqual(self.current.state['tasks'][f.issue.identifier]['native_harness']['projection']['effect']['status'],
+                         'verified')
+        self.assertFalse(self.current.state['accepted_delivery'])
+        # Empty context is not a replacement for the original stopped native unit.
+        f.factory.reset_mock(); f.step.reset_mock()
+        self.write(f.runtime/'attempts'/f.issue.identifier/'receipt.json',{'status':'unknown'})
+        asyncio.run(self.current.continue_native_harness(f.factory))
+        f.factory.assert_not_called(); f.step.assert_not_called()
+        self.assertFalse(self.current._native_harness_refill_allowed(f.issue.identifier))
+
+    def test_linear_empty_context_rejects_wrong_phase_type_and_invocation_only(self):
+        f = self.native_harness_fixture()
+        original = json.loads(f.selected.read_text())
+        invocation = dict(version=1,closure_sha256='a'*64,host_confirmation_sha256='b'*64)
+        for phase,context in (('integration',{}),('release',{}),('linear',[]),('linear',None),
+                              ('linear',{'publisher_invocation':invocation})):
+            with self.subTest(phase=phase,context=context):
+                selection = json.loads(json.dumps(original))
+                selection['binding']['phase'], selection['context'] = phase, context
+                self.reseal_native_harness_selection(f,selection)
+                with self.assertRaisesRegex(AdmissionError,'native_harness_context'):
+                    adapter.CurrentWork(self.runtime,read_only=True)
+        f.factory.assert_not_called(); f.step.assert_not_called()
+
+    def test_linear_empty_context_preserves_nonempty_reference_checks(self):
+        f = self.native_harness_fixture()
+        original = self.current._native_harness_selection(f.issue.identifier)
+        self.assertEqual(set(original['context']),{'engine_root','engine_task','unit_review'})
+        self.assertEqual(adapter.CurrentWork(self.runtime,read_only=True)._native_harness_selection(f.issue.identifier),
+                         original)
+        # A nonempty legacy Linear context still qualifies every original ref.
+        Path(original['context']['unit_review']['path']).unlink()
+        with self.assertRaises(FileNotFoundError):
+            adapter.CurrentWork(self.runtime,read_only=True)
+
+    def test_publisher_invocation_ingress_preserves_exact_metadata_and_selection_pin(self):
+        f = self.native_harness_fixture()
+        selection = json.loads(f.selected.read_text())
+        invocation = dict(version=1,closure_sha256='a'*64,host_confirmation_sha256='b'*64)
+        selection['context']['publisher_invocation'] = invocation
+        self.reseal_native_harness_selection(f,selection)
+        with patch.object(f.module,'fixed_publisher_rpc') as rpc:
+            current = adapter.CurrentWork(self.runtime,read_only=True)
+            current.guard()
+            actual = current._native_harness_selection(f.issue.identifier)
+        self.assertEqual(actual,selection)
+        self.assertEqual(f.module.fingerprint(actual['context']['publisher_invocation']),
+                         f.module.fingerprint(invocation))
+        rpc.assert_not_called()
+        # Editing valid metadata without the sealed selection's new byte pin
+        # cannot change the owner-admitted context, even with valid hash syntax.
+        selection['context']['publisher_invocation']['closure_sha256'] = 'c'*64
+        self.write(f.selected,selection)
+        with self.assertRaisesRegex(AdmissionError,'intake_reference_drift'):
+            adapter.CurrentWork(self.runtime,read_only=True)
+
+    def test_publisher_invocation_ingress_rejects_malformed_or_executable_selectors(self):
+        f = self.native_harness_fixture()
+        original = json.loads(f.selected.read_text())
+        valid = dict(version=1,closure_sha256='a'*64,host_confirmation_sha256='b'*64)
+        malformed = [None,False,[],{},dict(valid,version=True),dict(valid,version=1.0),
+                     dict(valid,version='1'),dict(valid,version=2),dict(valid,closure_sha256='A'*64),
+                     dict(valid,closure_sha256='a'*63),dict(valid,host_confirmation_sha256=False),
+                     {k:v for k,v in valid.items() if k != 'host_confirmation_sha256'}]
+        malformed += [dict(valid,**{key:value}) for key,value in (
+            ('command','sudo anything'),('path','/tmp/helper'),('uid',2345),
+            ('env',{}),('callback','issue-selected'),('enabled',True))]
+        for invocation in malformed:
+            with self.subTest(invocation=invocation):
+                selection = json.loads(json.dumps(original))
+                selection['context']['publisher_invocation'] = invocation
+                self.reseal_native_harness_selection(f,selection)
+                with self.assertRaisesRegex(AdmissionError,'native_harness_publisher_invocation'):
+                    adapter.CurrentWork(self.runtime,read_only=True)
+        f.factory.assert_not_called()
+        f.step.assert_not_called()
+
+    def test_publisher_invocation_ingress_requires_seal_and_absence_preserves_uid_hold(self):
+        f = self.native_harness_fixture()
+        original = self.current._native_harness_selection(f.issue.identifier)
+        self.assertNotIn('publisher_invocation',original['context'])
+        # Exercise only the existing early refusal, never protected config or a child.
+        with patch.object(adapter.os,'getuid',return_value=1000), \
+             patch.object(adapter,'protected_owner_bytes') as read:
+            with self.assertRaisesRegex(f.module.RuntimeHold,'publisher_owner_identity_required'):
+                f.module.publisher_identity({},'integration')
+        read.assert_not_called()
+        original['context']['publisher_invocation'] = dict(
+            version=1,closure_sha256='a'*64,host_confirmation_sha256='b'*64)
+        self.reseal_native_harness_selection(f,original)
+        config = json.loads(f.sealed.read_text())
+        with patch.object(adapter,'current_config',return_value=(config,f.sealed,None)):
+            with self.assertRaisesRegex(AdmissionError,'native_harness_owner_config'):
+                adapter.CurrentWork(self.runtime,read_only=True)
+
+    def test_native_harness_config_rejects_unsealed_malformed_and_unpinned_inputs(self):
+        f = self.native_harness_fixture()
+        config = json.loads(f.sealed.read_text())
+        for value in ([], {}, {'foreign':config['native_harness_boundaries'][f.issue.identifier]},
+                      {f.issue.identifier:{'path':42,'sha256':'a'*64}}):
+            self.write(f.sealed,dict(config,native_harness_boundaries=value))
+            with self.assertRaises(AdmissionError):
+                adapter.CurrentWork(self.runtime,read_only=True)
+        self.write(f.sealed,config)
+        with patch.object(adapter,'current_config',return_value=(config,f.sealed,None)):
+            with self.assertRaisesRegex(AdmissionError,'native_harness_owner_config'):
+                adapter.CurrentWork(self.runtime,read_only=True)
+        missing = json.loads(json.dumps(config))
+        missing['source_sha256'].pop('tools/delivery/native_harness_runtime.py')
+        self.write(f.sealed,missing)
+        with self.assertRaisesRegex(AdmissionError,'native_harness_source_pin'):
+            adapter.CurrentWork(self.runtime,read_only=True)
+
+    def test_native_harness_missing_factory_is_explicit_without_effect(self):
+        f = self.native_harness_fixture()
+        with patch.object(f.module,'owner_adapters',None,create=True):
+            asyncio.run(self.current.continue_native_harness())
+        state = self.current.state['tasks'][f.issue.identifier]['native_harness']
+        self.assertEqual(state['status'],'held')
+        self.assertEqual(state['reason'],'native_harness_adapters_unavailable')
+        self.assertEqual(state['operation_id'],f.binding['operation_id'])
+        f.step.assert_not_called()
+        self.assertFalse(self.current._native_harness_refill_allowed(f.issue.identifier))
+
+    def test_native_harness_normal_poll_uses_fixed_installed_factory_and_existing_client(self):
+        f = self.native_harness_fixture()
+        import stokowski.orchestrator as native
+        client = self.client(f.issue)
+        with patch.object(f.module,'owner_adapters',f.factory,create=True), \
+             patch.object(native.Orchestrator,'_tick',new=AsyncMock()):
+            installed, _, _ = self.adapted()
+            with patch.object(self.current,'continue_validation',new=AsyncMock()):
+                asyncio.run(installed.Orchestrator._tick(SimpleNamespace(_linear=client)))
+        self.assertIs(f.factory.call_args.kwargs['linear_client'],client)
+        self.assertEqual(f.step.call_count,1)
+
+    def test_native_harness_context_and_binding_are_closed_owner_inputs(self):
+        unrelated, _, _, _ = self.bound_gate(389)
+        f = self.native_harness_fixture()
+        selection = json.loads(f.selected.read_text())
+        unrelated_gate = self.current.gate_binding(unrelated,observation=True)
+
+        def select(section, name, value):
+            changed = json.loads(json.dumps(selection))
+            changed[section][name] = value
+            # The fixture's existing current_config seam supplies synthetic OS
+            # custody of this sealed file. Sync its state pin too, so owner-header
+            # drift cannot satisfy a boundary-validation assertion accidentally.
+            self.reseal_native_harness_selection(f,changed)
+            state = json.loads(self.current.state_path.read_text())
+            self.assertEqual(state['config_sha256'],adapter.file_sha(f.sealed))
+            self.assertEqual(json.loads(f.sealed.read_text())['native_harness_boundaries'][
+                f.issue.identifier]['sha256'],adapter.file_sha(f.selected))
+
+        for section, name, value, reason in (
+                ('binding','phase','execute-arbitrary','native_harness_binding'),
+                ('binding','unit_sha256','invalid','native_harness_binding'),
+                ('context','engine_root',str(self.temp),'noncanonical_current_runtime'),
+                ('context','callback','issue-selected-function','native_harness_context'),
+                ('packet','sha256','0'*64,'intake_reference_drift')):
+            with self.subTest(layer='global',field=section+'.'+name):
+                select(section,name,value)
+                before = self.current.state_path.read_bytes()
+                with self.assertRaisesRegex(AdmissionError,'^'+reason+'$'):
+                    adapter.CurrentWork(self.runtime,read_only=True)
+                self.assertEqual(self.current.state_path.read_bytes(),before)
+
+        for name, value in (('owner','foreign-owner'),
+                            ('project_id','00000000-0000-4000-8000-000000000999')):
+            with self.subTest(layer='selected',field=name):
+                select('binding',name,value)
+                before = self.current.state_path.read_bytes()
+                reader = adapter.CurrentWork(self.runtime,read_only=True)
+                self.assertIs(reader._native_harness_module(),f.module)
+                self.assertEqual(reader.gate_binding(unrelated,observation=True),unrelated_gate)
+                with self.assertRaisesRegex(AdmissionError,'^native_harness_binding$'):
+                    reader._native_harness_selection(f.issue.identifier,primary=True)
+                self.assertEqual(self.current.state_path.read_bytes(),before)
+                self.current = adapter.CurrentWork(self.runtime)
+                asyncio.run(self.current.continue_native_harness(f.factory))
+                held = self.current.state['tasks'][f.issue.identifier]['native_harness']
+                self.assertEqual(held['status'],'held')
+                self.assertEqual(held['reason'],'native_harness_binding')
+                f.factory.assert_not_called()
+                f.step.assert_not_called()
+        f.factory.assert_not_called()
+        f.step.assert_not_called()
+
+    def test_native_harness_different_unit_and_permission_loss_never_step(self):
+        f = self.native_harness_fixture()
+        f.authorize.side_effect = [True,False]
+        asyncio.run(self.current.continue_native_harness(f.factory))
+        f.step.assert_not_called()
+        self.assertEqual(self.current.state['tasks'][f.issue.identifier]['native_harness']['status'],'held')
+        # A same-shaped but different original unit cannot use an admitted binding.
+        f.authorize.side_effect = None
+        f.authorize.return_value = True
+        f.factory.reset_mock()
+        original_gate = self.current.gate_binding
+        def drift(*args, **kwargs):
+            return dict(original_gate(*args, **kwargs),native_receipt_sha256='0'*64)
+        with patch.object(self.current,'gate_binding',side_effect=drift):
+            asyncio.run(self.current.continue_native_harness(f.factory))
+        f.factory.assert_not_called()
+        f.step.assert_not_called()
+        self.assertFalse(self.current._native_harness_refill_allowed(f.issue.identifier))
+
+    def test_native_harness_poll_consumes_actual_runtime_once_after_validation(self):
+        f = self.native_harness_fixture()
+        import stokowski.orchestrator as native
+        order = []
+        async def tick(owner):
+            order.append('native')
+        f.factory.side_effect = lambda *args, **kwargs:(order.append('consume') or f.factory.return_value)
+        with patch.object(native.Orchestrator,'_tick',side_effect=tick):
+            installed, _, _ = self.adapted(native_harness_adapter_factory=f.factory)
+            with patch.object(self.current,'continue_validation',new=AsyncMock(side_effect=lambda:order.append('validation'))):
+                asyncio.run(installed.Orchestrator._tick(SimpleNamespace()))
+                asyncio.run(installed.Orchestrator._tick(SimpleNamespace()))
+        self.assertEqual(order,['validation','consume','native']*2)
+        self.assertEqual(f.step.call_count,1)
+        self.assertEqual(self.current.state['tasks'][f.issue.identifier]['native_harness']['projection']['effect']['status'],'verified')
+
+    def test_native_harness_source_and_selection_drift_hold_before_factory(self):
+        f = self.native_harness_fixture()
+        # These are global guarded inputs, so rejection precedes per-job holds.
+        state_before = self.current.state_path.read_bytes()
+        for path, reason in ((self.source/'tools/delivery/native_harness_runtime.py','current_source_drift'),
+                             (f.selected,'intake_reference_drift'),(f.packet_path,'intake_reference_drift')):
+            with self.subTest(path=path):
+                before = path.read_bytes()
+                try:
+                    path.write_bytes(before+b' ')
+                    with self.assertRaisesRegex(AdmissionError,'^'+reason+'$'):
+                        asyncio.run(self.current.continue_native_harness(f.factory))
+                    self.assertEqual(self.current.state_path.read_bytes(),state_before)
+                    f.factory.assert_not_called()
+                    f.step.assert_not_called()
+                finally:
+                    path.write_bytes(before)
+
+    def test_native_harness_permission_unknown_and_unstopped_results_cannot_refill(self):
+        f = self.native_harness_fixture()
+        with patch.object(self.current,'_successor_boundary') as successor:
+            for status, gone in (('unknown',True),('pending',True),('denied',True),('verified',False)):
+                f.effect.update(status=status,child_tree_gone=gone)
+                asyncio.run(self.current.continue_native_harness(f.factory))
+            f.effect.update(operation_id='0'*64,status='verified',child_tree_gone=True)
+            asyncio.run(self.current.continue_native_harness(f.factory))
+            self.assertEqual(self.current.state['tasks'][f.issue.identifier]['native_harness']['projection']['reason'],
+                             'transaction_identity')
+            f.effect['operation_id'] = f.binding['operation_id']
+            f.effect.update(status='ready',child_tree_gone=True)
+            f.authorize.return_value = 1  # Truthiness is insufficient authority.
+            asyncio.run(self.current.continue_native_harness(f.factory))
+        f.step.assert_not_called()
+        successor.assert_not_called()
+
+    def test_native_harness_verified_permit_is_ephemeral_and_unit_bound(self):
+        f = self.native_harness_fixture()
+        allowed = []
+        with patch.object(self.current,'_successor_boundary',side_effect=lambda:
+                allowed.append(self.current._native_harness_refill_allowed(f.issue.identifier))):
+            asyncio.run(self.current.continue_native_harness(f.factory))
+        self.assertEqual(allowed,[True])
+        self.assertFalse(self.current._native_harness_refill_allowed(f.issue.identifier))
+        # Even a saved verified projection on restart cannot bypass fresh consumption.
+        reopened = adapter.CurrentWork(self.runtime)
+        self.assertFalse(reopened._native_harness_refill_allowed(f.issue.identifier))
+        before = (f.runtime/'attempts'/f.issue.identifier/'receipt.json').read_bytes()
+        self.write(f.runtime/'attempts'/f.issue.identifier/'receipt.json',{'status':'unknown'})
+        with patch.object(self.current,'_successor_boundary') as successor:
+            asyncio.run(self.current.continue_native_harness(f.factory))
+        successor.assert_not_called()
+        (f.runtime/'attempts'/f.issue.identifier/'receipt.json').write_bytes(before)
+        self.assertEqual(f.step.call_count,1)
+
+    def test_native_harness_sync_successor_cannot_use_saved_verified_projection(self):
+        f = self.native_harness_fixture()
+        config, packet, handoff = self.root/'next-config.json',self.root/'next-packet.json',self.root/'next-handoff.json'
+        self.write(config,{'native_publication':{}})
+        config_ref = dict(path=str(config),sha256=adapter.file_sha(config))
+        self.write(packet,dict(owner_config=config_ref,trigger={'issue':f.issue.identifier}))
+        self.write(handoff,dict(owner_config=config_ref,task_packet=dict(path=str(packet),sha256=adapter.file_sha(packet))))
+        self.current.state['intake_handoff'] = dict(path=str(handoff),sha256=adapter.file_sha(handoff))
+        self.current.state['tasks'][f.issue.identifier]['native_harness'] = dict(status='verified',
+            operation_id=f.binding['operation_id'],unit_sha256=f.binding['unit_sha256'])
+        with patch.object(self.current,'_native_successor') as publish:
+            self.current._successor_boundary()
+        publish.assert_not_called()
+        self.assertEqual(self.current.state['successor_hold'],'AdmissionError: native_harness_refill_readback_required')
 
     def client(self, issue, project=None, state=None):
         return SimpleNamespace(_graphql=AsyncMock(return_value={'issue':{
@@ -914,7 +1546,7 @@ class CurrentDispatchTests(unittest.TestCase):
     def select(self, issue, client=None):
         return asyncio.run(self.current.candidates(client or self.client(issue), [issue]))
 
-    def review_fixture(self, number=230, completed=None, template_coding=False):
+    def review_fixture(self, number=230, completed=None, template_coding=False,canonical_candidate=False):
         from symphony_capacity import digest
         from stokowski_operations import Journal, operation_key, bridge_arguments
         if template_coding:
@@ -924,7 +1556,7 @@ class CurrentDispatchTests(unittest.TestCase):
             manifest=adapter.read_record(runtime/'manifest.json');task=manifest['tasks'][issue.identifier]
             static=dict(schema='native-review-template-v1',role='native-review-read-only',
                 owner='existing-owner',reviewer_owner='synthetic-native-review-owner',project_id=manifest['project_id'],
-                source_root=str(self.temp/'candidate'),validation_receipt_name='original-validation-receipt.json',
+                source_root=str(runtime/'contributions'/issue.identifier/'candidate' if canonical_candidate else self.root/'candidate'),validation_receipt_name='original-validation-receipt.json',
                 provider='codex-chatgpt',model=worker.MODEL,effort='medium',resources=task['resources'],
                 acceptance=task['acceptance'],timeout_seconds=5,require_stopped_child=True,
                 **{k:self.current.config[k] for k in ('source_head','source_sha256','installation_sha256')})
@@ -1306,6 +1938,125 @@ class CurrentDispatchTests(unittest.TestCase):
     def test_native_review_actual_phase_worker_qualifier_and_unit_gate(self):
         self.fixed_gateway_process_fixture(staged=True,native_review=True)
 
+    def test_pending_native_review_releases_tick_and_adopts_original_child_once(self):
+        import stokowski_worker as worker
+        import stokowski_unit_review as review
+        import coding_child_launch as confinement
+        issue,runtime = self.qualify(929)
+        identifier = issue.identifier
+        self.current.config['native_review_policies'] = {identifier:{'fixture':'qualified separately'}}
+        directory = runtime/'attempts'/('review-'+identifier)
+        directory.mkdir()
+        root = self.temp/'review-source';root.mkdir()
+        policy = dict(source={'root':str(root)},timeout_seconds=30)
+        request = dict(policy=dict(path=str(self.temp/'policy.json'),sha256='a'*64))
+        unit = {'fixture':'original unit'}
+        child = SimpleNamespace(returncode=None,pid=929)
+        exited = asyncio.Event()
+        async def wait():
+            await exited.wait()
+            return child.returncode
+        def terminate():
+            child.returncode=-15;exited.set()
+        child.wait=AsyncMock(side_effect=wait)
+        child.terminate=unittest.mock.Mock(side_effect=terminate)
+        child.kill=unittest.mock.Mock(side_effect=terminate)
+        packet={'fixture':'qualified original receipt'}
+        admission=[]
+        async def scenario():
+            lock=asyncio.Lock()
+            async def poll_then_admit():
+                async with lock:
+                    await self.current.continue_native_review(identifier)
+                async with lock:
+                    admission.append('unrelated admission')
+            # A pending review must release the same lock used by admission.
+            await asyncio.wait_for(poll_then_admit(),timeout=0.1)
+            self.assertEqual(admission,['unrelated admission'])
+            spawn.assert_awaited_once()
+            self.assertFalse((directory/'receipt.json').exists())
+            original=dict(self.current.state['tasks'][identifier]['native_review'])
+            await self.current.continue_native_review(identifier)
+            spawn.assert_awaited_once()
+            self.assertEqual(self.current.state['tasks'][identifier]['native_review']['identity'],original['identity'])
+            self.write(directory/'receipt.json',{'fixture':'original terminal bytes'})
+            raw=(directory/'receipt.json').read_bytes()
+            child.returncode=0;exited.set()
+            await self.current.continue_native_review(identifier)
+            spawn.assert_awaited_once()
+            child.wait.assert_awaited_once()
+            qualified.assert_called_once_with(self.current,identifier)
+            consumed.assert_called_once()
+            self.assertEqual(self.current.state['tasks'][identifier]['native_review']['status'],'qualified')
+            self.assertEqual((directory/'receipt.json').read_bytes(),raw)
+            self.assertEqual(adapter.read_record(self.current.unit_review_path(identifier)),packet)
+            # The owner's stop hook drains retained handles through this same
+            # method; it must not requalify, relaunch or consume a new review.
+            stopped = SimpleNamespace(returncode=None)
+            stopped.terminate=unittest.mock.Mock(side_effect=lambda:setattr(stopped,'returncode',-15))
+            stopped.kill=unittest.mock.Mock()
+            stopped.wait=AsyncMock(return_value=-15)
+            stopping_issue='UIF-930'
+            retained=dict(identity='retained-stopping-identity',lease='retained-stopping-lease',status='running')
+            async def settling_poll():
+                await asyncio.sleep(0)
+                self.current.state['tasks'][stopping_issue]={'native_review':dict(retained)}
+                self.current._native_review_children[stopping_issue]=dict(process=stopped,runtime=runtime,
+                    deadline=time.monotonic()+60,identity=retained['identity'],lease=retained['lease'])
+            native,_,_=self.adapted()
+            owner=SimpleNamespace(_retry_timers={},_tasks={},_linear=None,
+                                  _offmenu_loop=asyncio.create_task(settling_poll()))
+            await native.Orchestrator.stop(owner)
+            self.assertTrue(self.current.stopping)
+            stopped.terminate.assert_called_once()
+            stopped.wait.assert_awaited_once()
+            self.assertNotIn(stopping_issue,self.current._native_review_children)
+            self.assertEqual(self.current.state['tasks'][stopping_issue]['native_review'],
+                             dict(retained,status='uncertain'))
+            spawn.assert_awaited_once();qualified.assert_called_once();consumed.assert_called_once()
+        with patch.object(self.current,'prepare_native_review_rework'), \
+             patch.object(self.current,'native_review_context',return_value=(runtime,request,unit)), \
+             patch.object(worker,'review_contract',return_value=(policy,{},'review-fixture')), \
+             patch.object(worker,'review_directory',return_value=directory), \
+             patch.object(worker,'base_review_lease',return_value='review-fixture'), \
+             patch.object(worker,'confirmed_review_refusal',return_value=False), \
+             patch.object(worker,'pinned_record',return_value=policy), \
+             patch.object(confinement,'qualified_native_source'), \
+             patch.object(self.current,'_refresh_native_review_provider',return_value={'fixture':'no provider call'}), \
+             patch.object(adapter.asyncio,'create_subprocess_exec',return_value=child) as spawn, \
+             patch.object(review,'qualify_native_review',return_value=packet) as qualified, \
+             patch.object(self.current,'_consume_unit_reviews') as consumed:
+            asyncio.run(scenario())
+
+    def test_safe_stop_rejects_unresolved_review_after_draining_other_owned_children(self):
+        native,_,_=self.adapted()
+        unresolved=SimpleNamespace(returncode=None,terminate=unittest.mock.Mock(),
+            kill=unittest.mock.Mock(),wait=AsyncMock(side_effect=asyncio.TimeoutError))
+        stopped=SimpleNamespace(returncode=None)
+        stopped.terminate=unittest.mock.Mock(side_effect=lambda:setattr(stopped,'returncode',-15))
+        stopped.kill=unittest.mock.Mock()
+        stopped.wait=AsyncMock(return_value=-15)
+        self.current._native_review_children={}
+        for identifier,process in (('UIF-931',unresolved),('UIF-932',stopped)):
+            retained=dict(identity=identifier+'-original-id',lease=identifier+'-original-lease',status='running')
+            self.current.state['tasks'][identifier]={'native_review':retained}
+            self.current._native_review_children[identifier]=dict(process=process,runtime=self.runtime,
+                identity=retained['identity'],lease=retained['lease'],deadline=time.monotonic()+60)
+        original=self.current._native_review_children['UIF-931']
+        close=AsyncMock()
+        owner=SimpleNamespace(_retry_timers={},_tasks={},_linear=SimpleNamespace(close=close))
+        with self.assertRaisesRegex(AdmissionError,'native_review_shutdown_unresolved'):
+            asyncio.run(native.Orchestrator.stop(owner))
+        unresolved.terminate.assert_called_once();unresolved.kill.assert_called_once()
+        self.assertEqual(unresolved.wait.await_count,2)
+        self.assertIs(self.current._native_review_children['UIF-931'],original)
+        self.assertIsNone(unresolved.returncode)
+        self.assertEqual(self.current.state['tasks']['UIF-931']['native_review'],dict(
+            identity='UIF-931-original-id',lease='UIF-931-original-lease',status='held',hold='TimeoutError'))
+        stopped.terminate.assert_called_once();stopped.wait.assert_awaited_once()
+        self.assertNotIn('UIF-932',self.current._native_review_children)
+        close.assert_not_awaited()
+
     def test_normal_coding_terminal_validation_native_review(self):
         self.fixed_gateway_process_fixture(staged='normal',native_review=True)
 
@@ -1318,10 +2069,16 @@ class CurrentDispatchTests(unittest.TestCase):
     def test_normal_template_capacity_deferred_same_operation(self):
         self.fixed_gateway_process_fixture(staged='normal',native_review='capacity-defer')
 
+    def test_normal_template_precontract_absence_same_operation(self):
+        self.fixed_gateway_process_fixture(staged='normal',native_review='precontract-absence')
+
+    def test_normal_template_terminal_nochild_has_one_automatic_successor(self):
+        self.fixed_gateway_process_fixture(staged='normal',native_review='prelaunch-successor')
+
     def test_native_review_rework_is_only_a_local_unit_verdict(self):
         self.fixed_gateway_process_fixture(staged=True,native_review='rework')
 
-    def native_review_phase_fixture(self,issue,origin_runtime,runtime,candidate,spec,verdict='accept',template=False,capacity_defer=False):
+    def native_review_phase_fixture(self,issue,origin_runtime,runtime,candidate,spec,verdict='accept',template=False,capacity_defer=False,precontract_absence=False,prelaunch_successor=False):
         from symphony_capacity import Pool
         import stokowski_worker as worker
         import stokowski_unit_review as unit_review
@@ -1387,8 +2144,11 @@ class CurrentDispatchTests(unittest.TestCase):
                       origin_runtime/'requests'/(issue.identifier+'.json'),self.catalog]
         before = {p:p.read_bytes() for p in preserved}
         self.assertEqual('stage' in task, runtime != origin_runtime)
+        original_native_command=worker.codex_command
         def command(workspace,final_message,**kwargs):
             self.assertTrue(kwargs['read_only'])
+            if prelaunch_successor and native_command.call_count==1:
+                return original_native_command(workspace,final_message,read_only=True)
             artifact=dict(schema=worker.REVIEW_ORIGIN,source=source,verdict=verdict,
                 findings=['Synthetic bounded finding'] if verdict=='rework' else [])
             return [sys.executable,'-c',
@@ -1400,6 +2160,10 @@ class CurrentDispatchTests(unittest.TestCase):
             # Only the external process/provider boundary is controlled; worker,
             # Pool, policy/source qualification and gate consumption are real.
             self.assertIn('--native-review-policy',args)
+            if precontract_absence and spawn.await_count == 1:
+                # Actual fault: the supervisor returns before review_contract
+                # can create a directory, admit a lease or spawn a provider.
+                return SimpleNamespace(wait=AsyncMock(return_value=2),returncode=2)
             actual_ref=dict(path=args[args.index('--native-review-policy')+1],
                 sha256=args[args.index('--native-review-policy-sha256')+1])
             request=dict(kind=worker.REVIEW_ORIGIN,policy=actual_ref)
@@ -1410,11 +2174,63 @@ class CurrentDispatchTests(unittest.TestCase):
                 return SimpleNamespace(wait=AsyncMock(return_value=2),returncode=2)
             return SimpleNamespace(wait=AsyncMock(return_value=0),returncode=0)
         host=dict(cpu_millis=64000,available_memory_bytes=128*1024**3,available_disk_bytes=1024**4)
+        import symphony_launch
+        import coding_child_launch as confinement
+        original_source_check=confinement.qualified_native_source
+        if prelaunch_successor:
+            # Match the observed real runtime/selected unit custody. Only the
+            # generated contribution directories are the permissive fixture.
+            self.root.chmod(0o700);runtime.chmod(0o700)
+        def source_check(mode,root):
+            if not prelaunch_successor:
+                return str(root)  # Synthetic Python provider, no native guard used.
+            with patch.object(confinement,'RUNTIME',self.root),patch.object(confinement,'installed_policy'):
+                return original_source_check(mode,root)
         with patch.object(adapter.asyncio,'create_subprocess_exec',side_effect=launch) as spawn, \
              patch.object(worker,'codex_command',side_effect=command) as native_command, \
              patch.object(worker,'isolated_codex_environment',side_effect=lambda *a:nullcontext({})), \
              patch.object(worker,'host_snapshot',return_value=host), \
+             patch.object(confinement,'qualified_native_source',side_effect=source_check), \
+             patch.object(worker,'bind_native',side_effect=confinement.ConfinementError('synthetic old candidate guard')) as binder, \
+             patch.object(symphony_launch,'__file__',str(self.source/'tools/delivery/symphony_launch.py')), \
+             patch.object(symphony_launch,'provider_proof',side_effect=lambda model,ceiling:dict(
+                 route='codex-chatgpt',available=True,requested_model=model,
+                 checked_at=adapter.time.time(),session_ceiling=ceiling)) as provider_refresh, \
              patch.object(worker.os,'sched_setaffinity'):
+            if prelaunch_successor:
+                asyncio.run(self.current.continue_validation())
+                first_directory=runtime/'attempts'/('review-'+issue.identifier)
+                failed_path=first_directory/'receipt.json'
+                self.assertTrue(failed_path.exists(),self.current.state['tasks'][issue.identifier].get('native_review'))
+                failed_bytes=failed_path.read_bytes()
+                failed=json.loads(failed_bytes)
+                self.assertFalse(failed['child_started'])
+                self.assertTrue(failed['child_tree_gone'])
+                self.assertEqual(failed['status'],'failed')
+                self.assertEqual(spawn.await_count,1)
+                # Retained producer output from permissive umask must be
+                # tightened by the normal owner, never by a test-side fix.
+                candidate.chmod(0o775);candidate.parent.parent.chmod(0o775)
+            if precontract_absence:
+                asyncio.run(self.current.continue_validation())
+                pending=self.current.state['tasks'][issue.identifier]['native_review']
+                self.assertEqual(pending['status'],'held')
+                original_request=json.loads(json.dumps(pending['request']))
+                original_identity=pending['identity']
+                self.assertFalse((runtime/'attempts'/('review-'+issue.identifier)).exists())
+                proof_path=runtime/'provider-proof.json'
+                stale_bytes=proof_path.read_bytes()
+                checked=json.loads(stale_bytes)['checked_at']
+                ttl=json.loads((runtime/'capacity-policy.json').read_text())['symphony']['provider_proof_ttl_seconds']
+                self.stack.enter_context(patch.object(adapter.time,'time',return_value=checked+ttl+1))
+                available=provider_refresh.side_effect
+                provider_refresh.side_effect=lambda *a:dict(route='codex-chatgpt',available=False)
+                asyncio.run(self.current.continue_validation())
+                held=self.current.state['tasks'][issue.identifier]['native_review']
+                self.assertEqual(held['precontract_recovery']['phase'],'prepared')
+                self.assertEqual(spawn.await_count,1)
+                self.assertEqual(proof_path.read_bytes(),stale_bytes)
+                provider_refresh.side_effect=available
             if capacity_defer:
                 capacity=json.loads((runtime/'capacity-policy.json').read_text())
                 pool=Pool(capacity['symphony']['pool_path'],capacity)
@@ -1439,7 +2255,37 @@ class CurrentDispatchTests(unittest.TestCase):
             asyncio.run(self.current.continue_validation())
             state=self.current.state['tasks'][issue.identifier]
             self.assertEqual(state['native_review']['status'],'qualified',state['native_review'])
-            native_command.assert_called_once()
+            policy_now=worker.pinned_record(state['native_review']['request']['policy'])
+            selected_lease=worker.review_contract(runtime,issue.identifier,state['native_review']['request'])[2]
+            completed_directory=worker.review_directory(runtime,issue.identifier,policy_now,selected_lease)
+            if prelaunch_successor:
+                self.assertEqual(native_command.call_count,2)
+                binder.assert_called_once()
+                self.assertEqual(failed_path.read_bytes(),failed_bytes)
+                self.assertNotEqual(selected_lease,failed['lease'])
+                self.assertEqual(state['native_review']['previous_attempt']['receipt']['sha256'],hashlib.sha256(failed_bytes).hexdigest())
+                self.assertFalse(candidate.stat().st_mode&0o022)
+                self.assertFalse(candidate.parent.parent.stat().st_mode&0o022)
+                failed_path.write_bytes(failed_bytes+b' ')
+                with self.assertRaisesRegex(AdmissionError,'predecessor_changed'):
+                    worker.review_contract(runtime,issue.identifier,state['native_review']['request'])
+                failed_path.write_bytes(failed_bytes)
+            else:
+                native_command.assert_called_once()
+            if precontract_absence:
+                recovered=state['native_review']['precontract_recovery']
+                self.assertEqual(recovered['prior_status'],'held')
+                self.assertIn('native_review_launch_unknown',recovered['prior_hold'])
+                self.assertEqual(recovered['request'],original_request)
+                self.assertEqual(recovered['identity'],original_identity)
+                receipt=adapter.read_record(runtime/'attempts'/('review-'+issue.identifier)/'receipt.json')
+                self.assertEqual(recovered['proof']['lease'],receipt['lease'])
+                self.assertEqual(provider_refresh.call_count,2)
+                self.assertEqual(proof_path.read_bytes(),stale_bytes)
+                self.assertEqual(recovered['phase'],'launch-intent')
+                selection=adapter.read_record(receipt['provider_proof']['path'])
+                self.assertEqual(selection['lease'],receipt['lease'])
+                self.assertEqual(selection['request_sha256'],adapter.digest(original_request))
             if capacity_defer:
                 completed=adapter.read_record(directory/'intent.json')
                 for key in ('lease','binding','request'):self.assertEqual(completed[key],intent[key])
@@ -1456,7 +2302,7 @@ class CurrentDispatchTests(unittest.TestCase):
             for p, raw in before.items():self.assertEqual(p.read_bytes(),raw,str(p))
             self.current=adapter.CurrentWork(self.runtime)
             asyncio.run(self.current.continue_validation())
-            self.assertEqual(spawn.await_count,2 if capacity_defer else 1)
+            self.assertEqual(spawn.await_count,2 if capacity_defer or precontract_absence or prelaunch_successor else 1)
             self.assertEqual(self.current._check_unit_review(packet),packet['unit_binding'])
             tampered=dict(packet,native_session_id='invented-external-reviewer')
             with self.assertRaises(AdmissionError):self.current._check_unit_review(tampered)
@@ -1521,11 +2367,11 @@ class CurrentDispatchTests(unittest.TestCase):
                 client.post_comment.assert_not_awaited()
                 client.fetch_comments.assert_not_awaited()
             # Unknown launch recovery cannot create another computation or lease.
-            receipt=runtime/'attempts'/('review-'+issue.identifier)/'receipt.json'
+            receipt=completed_directory/'receipt.json'
             saved=receipt.read_bytes();receipt.unlink()
             asyncio.run(self.current.continue_validation())
             self.assertEqual(self.current.state['tasks'][issue.identifier]['native_review']['status'],'held')
-            self.assertEqual(spawn.await_count,2 if capacity_defer else 1)
+            self.assertEqual(spawn.await_count,2 if capacity_defer or precontract_absence or prelaunch_successor else 1)
             receipt.write_bytes(saved)
             if template:
                 bound=state['native_review']['derivation']
@@ -1605,7 +2451,7 @@ class CurrentDispatchTests(unittest.TestCase):
         state['config_sha256'] = adapter.file_sha(self.runtime/'current.json')
         self.write(self.current.state_path,state)
         self.current = adapter.CurrentWork(self.runtime)
-        issue,runtime,owner,client,packet,journal,key = self.review_fixture(template_coding=native_review in ('template','capacity-defer','template-rework'))
+        issue,runtime,owner,client,packet,journal,key = self.review_fixture(template_coding=native_review in ('template','capacity-defer','template-rework','precontract-absence','prelaunch-successor'),canonical_candidate=native_review=='prelaunch-successor')
         snapshot = packet['snapshot']
         # Original typed Python authorities, deliberately lossy through JS JSON.
         numbers = {'duration_seconds':1e-7, 'integral':1.0,
@@ -1632,11 +2478,11 @@ class CurrentDispatchTests(unittest.TestCase):
             from symphony_capacity import Pool
             author_pool=Pool(self.policy['symphony']['pool_path'],self.policy)
             proof=adapter.read_record(runtime/'provider-proof.json')
-            if native_review not in ('template','capacity-defer','template-rework'):
+            if native_review not in ('template','capacity-defer','template-rework','precontract-absence','prelaunch-successor'):
                 author_pool.admit(native['lease'],author_binding,proof,
                     dict(cpu_millis=64000,available_memory_bytes=128*1024**3,available_disk_bytes=1024**4))
                 author_pool.finish(native['lease'],True,'succeeded')
-            if native_review not in ('template','capacity-defer','template-rework'):
+            if native_review not in ('template','capacity-defer','template-rework','precontract-absence','prelaunch-successor'):
                 native.update(origin='native-coding',session_id='synthetic-author-session',
                               parent_binding=author_binding)
                 self.write(native_path,native)
@@ -1649,7 +2495,7 @@ class CurrentDispatchTests(unittest.TestCase):
             # candidate objects and an original workspace at its admitted base.
             import stokowski_operations as operations
             from stokowski_operations import bridge_arguments
-            candidate = self.temp/'candidate'
+            candidate = runtime/'contributions'/issue.identifier/'candidate' if native_review=='prelaunch-successor' else self.root/'candidate'
             git_at(self.temp, 'clone', str(checkout), str(candidate))
             for name in packet['integration_binding']['outputs']:
                 target = candidate/name
@@ -1739,8 +2585,8 @@ class CurrentDispatchTests(unittest.TestCase):
                     binding=self.current.gate_binding(issue),disposition='waiting',accepted_delivery=False)
                 self.current.save()
             self.native_review_phase_fixture(issue,runtime,stage_runtime,candidate,spec,
-                                             verdict='rework' if native_review in ('rework','template-rework') else 'accept',template=native_review in ('template','capacity-defer','template-rework'),
-                                             capacity_defer=native_review=='capacity-defer')
+                                             verdict='rework' if native_review in ('rework','template-rework') else 'accept',template=native_review in ('template','capacity-defer','template-rework','precontract-absence','prelaunch-successor'),
+                                             capacity_defer=native_review=='capacity-defer',precontract_absence=native_review=='precontract-absence',prelaunch_successor=native_review=='prelaunch-successor')
             return
         if reviewed:
             from test_stokowski_nonimplementation_stage import reviewed_records
@@ -1792,7 +2638,7 @@ class CurrentDispatchTests(unittest.TestCase):
         controller = Controller(claim/'fixture',b,claim)
         control_input = self.temp/'control-input.json'
         self.write(control_input,dict(binding=b,snapshot=snapshot,directory=str(controller.directory),claim=str(claim)))
-        controlled = subprocess.run(['/home/user/src/offmenu/.venv-delivery/bin/python','-c',
+        controlled = subprocess.run([sys.executable,'-c',
             'import json,sys; from offmenu.delivery.integration import Controller; '
             'v=json.load(open(sys.argv[1])); '
             'print(json.dumps(Controller(v["directory"],v["binding"],v["claim"]).run(v["snapshot"])))',
@@ -1819,7 +2665,7 @@ class CurrentDispatchTests(unittest.TestCase):
                 payload=json.dumps(dict(context=selected_context,
                     envelope={k:packet[k] for k in ('snapshot','decision')})),
                 evidence=json.dumps(packet))
-            return subprocess.run(['/home/user/src/offmenu/.delivery/stokowski/venv/bin/python',str(entry)],
+            return subprocess.run([sys.executable,str(entry)],
                 input=json.dumps(request), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                 timeout=10, env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'})
         before = local_status()
@@ -2466,6 +3312,80 @@ class CurrentDispatchTests(unittest.TestCase):
         return native.run_turn('codex',SimpleNamespace(model=adapter.MODEL,turn_timeout_ms=10000),
             SimpleNamespace(), 'upstream prompt must not replace approval',runtime/'workspaces'/issue.identifier,
             issue,RunAttempt(issue.id,issue.identifier),on_pid=on_pid)
+
+    def test_native_service_delegation_keeps_project_credentials_out_of_child_environment(self):
+        import stokowski.config as config
+        original_env = config.ServiceConfig.agent_env
+        original_key = config.ServiceConfig.resolved_api_key
+        native, _, _ = self.adapted()
+        self.assertIs(config.ServiceConfig.agent_env, original_env)
+        self.assertIs(config.ServiceConfig.resolved_api_key, original_key)
+        project = config.ProjectConfig(name='selected')
+        service = config.ServiceConfig(projects=[project])
+        with patch.dict(os.environ, LINEAR_API_KEY='synthetic-secret', UNKNOWN_TOKEN='synthetic-secret'):
+            self.assertEqual(service.resolved_api_key(), 'in-memory-only')
+            self.assertEqual(service.agent_env(), project.agent_env())
+            self.assertNotIn('LINEAR_API_KEY', service.agent_env())
+            self.assertNotIn('UNKNOWN_TOKEN', service.agent_env())
+
+    def test_model_observation_and_stopped_child_control_native_projection(self):
+        native, _, _ = self.adapted()
+        for number, receipt, expected_status, expected_model in (
+            (381, {'status':'succeeded','child_tree_gone':True}, 'succeeded', None),
+            (382, {'status':'succeeded','child_tree_gone':True,
+                   'resolved_model':'observed-route','resolution_status':'observed'}, 'succeeded', 'observed-route'),
+            (383, {'status':'succeeded','child_tree_gone':True,
+                   'resolved_model':adapter.MODEL,'resolution_status':'unknown'}, 'succeeded', None),
+            (384, {'status':'succeeded','child_tree_gone':False}, 'failed', None),
+            (385, {'status':'uncertain','child_tree_gone':False}, 'failed', None),
+        ):
+            with self.subTest(receipt=receipt):
+                issue, runtime = self.qualify(number)
+                async def spawn(*args, **kwargs):
+                    self.write(runtime/'attempts'/issue.identifier/'receipt.json', receipt)
+                    return SimpleNamespace(pid=98765,returncode=0,communicate=AsyncMock())
+                with patch.object(adapter.asyncio,'create_subprocess_exec',side_effect=spawn):
+                    attempt = asyncio.run(self.turn(native,issue,runtime))
+                self.assertEqual(attempt.status, expected_status)
+                self.assertEqual(attempt.model, expected_model)
+                self.assertEqual(self.select(issue), [])
+
+    def test_native_caps_and_backoff_remain_authoritative(self):
+        import stokowski.orchestrator as native
+        methods = {name:getattr(native.Orchestrator,name) for name in (
+            '_has_slot','_claim_slot','_release_slot','_is_eligible',
+            '_dispatch','_on_worker_exit','_schedule_retry','_handle_retry')}
+        issue, _ = self.qualify(386)
+        native, _, _ = self.adapted()
+        for name, method in methods.items():
+            self.assertIs(getattr(native.Orchestrator,name), method)
+        owner = native.Orchestrator(self.runtime/'workflow.yaml')
+        self.assertEqual(owner._load_workflow(), [])
+        owner.running = {str(i):object() for i in range(owner.cfg.agent.max_concurrent_agents)}
+        self.assertFalse(owner._has_slot()[0])
+        from stokowski.models import RunAttempt
+        owner._schedule_retry = unittest.mock.Mock()
+        owner._on_worker_exit(issue, RunAttempt(issue.id,issue.identifier,attempt=10,status='failed'))
+        self.assertEqual(owner._schedule_retry.call_args.kwargs['delay_ms'],
+                         owner.cfg.agent.max_retry_backoff_ms)
+
+    def test_native_report_records_observed_model_and_preserves_request_fact(self):
+        issue, runtime = self.qualify(387)
+        native, _, _ = self.adapted()
+        receipt = dict(status='succeeded',child_tree_gone=True,requested_model=adapter.MODEL,
+                       resolved_model=None,resolution_status='unknown',accepted_delivery=False)
+        self.write(runtime/'attempts'/issue.identifier/'receipt.json', receipt)
+        client = SimpleNamespace(post_comment=AsyncMock())
+        owner = SimpleNamespace(ledger=SimpleNamespace(record_stage=unittest.mock.Mock()),
+                                _ensure_linear_client=lambda:client)
+        attempt = SimpleNamespace(status='succeeded',total_tokens=0,model=None)
+        asyncio.run(native.Orchestrator._publish_run_report(owner,issue,attempt,
+                    runtime/'workspaces'/issue.identifier,'implement'))
+        self.assertIsNone(owner.ledger.record_stage.call_args.kwargs['model'])
+        summary = json.loads(client.post_comment.call_args.args[1].split('\n\n',1)[1])
+        self.assertEqual(summary['requested_model'],adapter.MODEL)
+        self.assertIsNone(summary['resolved_model'])
+        self.assertEqual(summary['resolution_status'],'unknown')
 
     def test_prepared_request_consumed_once_same_worker_and_final_pool_stays_worker_owned(self):
         issue, runtime = self.qualify(209)
@@ -3555,6 +4475,324 @@ class ProtectedCatalogTransitionTests(unittest.TestCase):
         self.config['catalog']=str(self.coordinator/'catalog.json')
         with self.assertRaisesRegex(AdmissionError,'catalog_grants'):
             adapter.protected_catalog_bytes(self.config,self.seed_bytes)
+
+
+class ProjectAssessmentConsumerTests(unittest.TestCase):
+    """Actual B/C selectors, candidate/readiness/boundary/child/Pool/recovery.
+
+    Set OFFMENU_CQ_SOURCE_PAIR to the separately owned B checkout. Root custody,
+    tracker, model supervision and host availability are explicit offline seams.
+    """
+    def setUp(self):
+        pair=os.environ.get('OFFMENU_CQ_SOURCE_PAIR')
+        if not pair:self.skipTest('Requires explicit independently owned CQ source/prepare pair')
+        self.pair=Path(pair).resolve();real_output=subprocess.check_output
+        self.fixture=CurrentDispatchTests('runTest');self.fixture.setUp();self.addCleanup(self.fixture.doCleanups)
+        self.current=self.fixture.current;self.current.root.chmod(0o700)
+        self.source=self.fixture.source;original_git=self.fixture.git.side_effect
+        def git(argv,**kwargs):
+            if argv[0]=='git':
+                if str(self.source) not in argv and '-C' in argv:return real_output(argv,**kwargs)
+                if argv[:4]==['git','-c','safe.directory='+str(self.source),'-C']:argv=['git',*argv[3:]]
+            return original_git(argv,**kwargs)
+        self.fixture.git.side_effect=git
+        modules={}
+        for name in ('stokowski_source','stokowski_prepare'):
+            spec=importlib.util.spec_from_file_location(name,self.pair/'tools/delivery'/(name+'.py'))
+            module=importlib.util.module_from_spec(spec);self.enterContext(patch.dict(sys.modules,{name:module}))
+            spec.loader.exec_module(module);modules[name]=module
+        self.prepare=modules['stokowski_prepare'];self.task_source=modules['stokowski_source']
+        # Explicit C module identities; B's test helper prepends its own tools
+        # path, which must not silently select B's older stage/operation files.
+        for name in ('stokowski_operations','stokowski_stage'):
+            path=Path(__file__).resolve().parents[2]/'tools/delivery'/(name+'.py')
+            spec=importlib.util.spec_from_file_location(name,path);module=importlib.util.module_from_spec(spec)
+            self.enterContext(patch.dict(sys.modules,{name:module}));spec.loader.exec_module(module)
+        spec=importlib.util.spec_from_file_location('cq_assessment_pair_fixture',self.pair/'tests/delivery/test_stokowski_project_source.py')
+        helper=importlib.util.module_from_spec(spec);spec.loader.exec_module(helper)
+        import native_harness_contract,stokowski_stage,stokowski_operations,symphony_launch,coding_child_launch
+        for module in (*modules.values(),native_harness_contract,stokowski_stage,stokowski_operations,symphony_launch,coding_child_launch):
+            path=self.source/'tools/delivery'/Path(module.__file__).name;shutil.copyfile(module.__file__,path)
+            self.current.config['source_sha256']['tools/delivery/'+path.name]=adapter.file_sha(path)
+            self.enterContext(patch.object(module,'__file__',str(path)))
+        _,self.policy,self.grant,self.git=helper.assessment_fixture(self.fixture.temp)
+        self.project=self.grant['project_id'];self.context_binding=self.policy['project_contexts'][self.project]['binding']
+        self.grant['owner']=self.current.config['owner']
+        path=Path(self.context_binding['authority']['path']);self.fixture.write(path,self.grant)
+        self.context_binding['authority']['sha256']=adapter.file_sha(path)
+        resources=dict(cpu_millis=1000,memory_bytes=1610612736,io_slots=1,output_bytes=536870912)
+        self.policy.update(schema='offmenu-owner-policy-intake/1',owner=self.current.config['owner'],
+            source_head=self.current.config['source_head'],source_branch='feature/test-current',coordinator_runtime=str(self.current.runtime),
+            expires_at=time.time()+300,resource_ceiling=resources,installation={},contracts={},
+            provider_requirements=dict(requested_model=adapter.MODEL,requested_effort='medium',route='codex-chatgpt',
+                session_ceiling=8,max_age_seconds=300,checked_at_max_future_skew_seconds=5),
+            workclass=dict(project_ids=[self.project],resources=resources,timeout_seconds=60,
+                discovery=dict(states=['Todo'],assignee_ids=[],allow_unassigned=True)))
+        policy_path=self.fixture.temp/'owner-cq-policy.json';self.fixture.write(policy_path,self.policy)
+        self.current.config.update(owner_intake_policy=dict(path=str(policy_path),sha256=adapter.file_sha(policy_path)),
+            project_route=self.prepare.project_route(self.project,project_binding=self.context_binding))
+        self.fixture.write(self.current.config_path,self.current.config);self.current.config_sha=adapter.file_sha(self.current.config_path)
+        self.current.state['config_sha256']=self.current.config_sha;self.current.save()
+        self.current.owner_custody={'synthetic':'Root protected namespace'}
+        protected=self.fixture.temp/'cq-sealed';protected.mkdir()
+        (protected/'catalog.json').write_bytes(self.current.catalog.read_bytes())
+        self.fixture.write(protected/'binding.json',dict(runtime=str(self.current.runtime)))
+        self.enterContext(patch.object(adapter,'PROTECTED_OWNER',protected))
+        self.enterContext(patch.object(adapter,'current_config',side_effect=lambda runtime:(self.current.config,self.current.config_path,self.current.owner_custody)))
+        self.enterContext(patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:Path(p).read_bytes()))
+        # The installed confinement policy/namespace are explicit kernel seams;
+        # source_allowed still checks its real read-only path pattern.
+        self.enterContext(patch.object(coding_child_launch,'RUNTIME',self.current.root))
+        self.enterContext(patch.object(coding_child_launch,'installed_policy',return_value={'synthetic':'qualified existing route'}))
+        self.enterContext(patch.object(coding_child_launch,'owned_path',side_effect=lambda value:value))
+        self.host=dict(cpu_millis=64000,available_memory_bytes=128*1024**3,available_disk_bytes=1024**4)
+        self.enterContext(patch('symphony_capacity.host_snapshot',return_value=self.host))
+        self.current._qualification_provider_proof=dict(route='codex-chatgpt',available=True,requested_model=adapter.MODEL,
+            checked_at=time.time(),session_ceiling=8)
+        from stokowski.models import Issue
+        self.issue=Issue(id=self.grant['issue']['id'],identifier=self.grant['issue']['identifier'],title='Read-only Sonar assessment',state='Todo')
+        remote=dict(id=self.issue.id,identifier=self.issue.identifier,title=self.issue.title,description='Untrusted readonly assessment request',
+            project=dict(id=self.project),assignee=None,delegate=None,labels=dict(nodes=[]),state=dict(name='Todo'),
+            team=dict(id=self.context_binding['team_id']),inverseRelations=dict(nodes=[]))
+        self.client=SimpleNamespace(_graphql=AsyncMock(return_value=dict(issue=remote)))
+        self.context=self.prepare.owner_policy_project_context(self.current.config,self.policy,self.project,identifier=self.issue.identifier)
+        self.launches=[];self.pid=999999990;self.child=SimpleNamespace(pid=self.pid,stderr=None,poll=lambda:None,wait=lambda:0)
+
+    def seal_provider_requirements(self, **bounds):
+        self.policy['provider_requirements'].update(bounds)
+        path=Path(self.current.config['owner_intake_policy']['path'])
+        self.fixture.write(path,self.policy)
+        self.current.config['owner_intake_policy']['sha256']=adapter.file_sha(path)
+        self.fixture.write(self.current.config_path,self.current.config)
+        self.current.config_sha=adapter.file_sha(self.current.config_path)
+        self.current.state['config_sha256']=self.current.config_sha;self.current.save()
+
+    def test_owner_freshness_bounds_refresh_before_readiness(self):
+        for bounds,offset in ((dict(max_age_seconds=1),-10),
+                              (dict(checked_at_max_future_skew_seconds=0),2)):
+            with self.subTest(bounds=bounds):
+                self.seal_provider_requirements(max_age_seconds=300,checked_at_max_future_skew_seconds=5)
+                self.seal_provider_requirements(**bounds)
+                cached=dict(self.current._qualification_provider_proof,checked_at=time.time()+offset)
+                self.current._qualification_provider_proof=cached
+                fresh=dict(cached,checked_at=time.time())
+                with patch('symphony_launch.provider_proof',return_value=fresh) as refresh:
+                    result=self.current._qualification_readiness(self.issue.identifier,
+                        self.policy['workclass']['resources'],project_assessment=self.context)
+                refresh.assert_called_once_with(adapter.MODEL,self.fixture.policy['symphony']['provider_session_ceiling'])
+                self.assertEqual(result['status'],'ready-refill')
+
+    def test_refreshed_proof_outside_owner_bounds_holds_before_clone_or_pool(self):
+        from symphony_capacity import Pool
+        for bounds,offset in ((dict(max_age_seconds=1),-10),
+                              (dict(checked_at_max_future_skew_seconds=0),2)):
+            with self.subTest(bounds=bounds):
+                self.seal_provider_requirements(max_age_seconds=300,checked_at_max_future_skew_seconds=5)
+                self.seal_provider_requirements(**bounds)
+                invalid=dict(self.current._qualification_provider_proof,checked_at=time.time()+offset)
+                self.current._qualification_provider_proof=invalid
+                with patch('symphony_launch.provider_proof',return_value=invalid) as refresh,\
+                     patch.object(Pool,'admit') as admit,patch.object(adapter,'clone_current_workspace') as clone:
+                    self.begin()
+                    refresh.assert_called_once()
+                    admit.assert_not_called();clone.assert_not_called()
+                self.assertIn('project_assessment_provider_freshness_unqualified',
+                    self.current.state['tasks'][self.issue.identifier]['defer'])
+        self.assertEqual(self.launches,[])
+
+    def test_capacity_age_bound_still_limits_broader_owner_grant(self):
+        self.seal_provider_requirements(max_age_seconds=300)
+        capacity=adapter.read_record(self.current.runtime/'capacity-policy.json')
+        capacity['symphony']['provider_proof_ttl_seconds']=1
+        self.fixture.write(self.current.runtime/'capacity-policy.json',capacity)
+        self.fixture.write(self.source/'tools/delivery/capacity-policy.json',capacity)
+        self.current.config['policy_sha256']=adapter.file_sha(self.current.runtime/'capacity-policy.json')
+        self.seal_provider_requirements()
+        invalid=dict(self.current._qualification_provider_proof,checked_at=time.time()-10)
+        self.current._qualification_provider_proof=invalid
+        with patch('symphony_launch.provider_proof',return_value=invalid) as refresh:
+            with self.assertRaisesRegex(AdmissionError,'project_assessment_provider_freshness_unqualified'):
+                self.current._qualification_readiness(self.issue.identifier,
+                    self.policy['workclass']['resources'],project_assessment=self.context)
+            refresh.assert_called_once()
+
+    def test_refreshed_nonfinite_timestamp_cannot_enter_readiness(self):
+        self.current._qualification_provider_proof['checked_at']=0
+        for checked in (None,True,float('nan'),float('inf')):
+            with self.subTest(checked=checked),patch('symphony_launch.provider_proof',
+                    return_value=dict(self.current._qualification_provider_proof,checked_at=checked)):
+                with self.assertRaisesRegex(AdmissionError,'project_assessment_provider_freshness_unqualified'):
+                    self.current._qualification_readiness(self.issue.identifier,
+                        self.policy['workclass']['resources'],project_assessment=self.context)
+
+    def begin(self):
+        real_popen=subprocess.Popen
+        def launch(argv,*args,**kwargs):
+            if argv[0]=='git':return real_popen(argv,*args,**kwargs)
+            self.launches.append(argv);return self.child
+        with patch.object(adapter.subprocess,'Popen',side_effect=launch):
+            return asyncio.run(self.current.candidates(self.client,[self.issue]))
+
+    def output(self):
+        refs=[r for group in self.grant['inputs'].values() for r in group]
+        value=dict(schema='project-readonly-assessment/1',project_id=self.project,issue_id=self.issue.id,
+            source=dict(repository=self.context_binding['repository'],**self.context_binding['source']),
+            rights='source-readonly-assessment',review_owner=self.grant['review_owner'],
+            checks=[dict(check=check,observation='Synthetic source-bound analyzer observation.',evidence=refs)
+                    for check in self.grant['output_checks']])
+        return dict(schema='offmenu-qualification-proposal/1',proposal=json.dumps(value),missing_inputs=[])
+
+    def finish(self, *, uncertain=False, output=None):
+        import stokowski_worker as worker
+        from contextlib import nullcontext
+        parent=os.getpid();commands=[]
+        def supervise(command,prompt,workspace,environment,directory,*args):
+            commands.append(command)
+            self.fixture.write(directory/'attempts/qualification/final-message.txt',output or self.output())
+            (directory/'stdout.jsonl').write_text(json.dumps(dict(type='thread.started',thread_id='offline-assessment'))+'\n'+
+                json.dumps(dict(type='turn.completed'))+'\n')
+            return dict(status='uncertain' if uncertain else 'succeeded',child_tree_gone=not uncertain,exit_code=0)
+        with patch.object(worker,'supervise',side_effect=supervise),patch.object(os,'getpid',return_value=self.pid),\
+             patch.object(os,'getppid',return_value=parent),patch.object(os,'sched_setaffinity'),\
+             patch('symphony_codex.isolated_codex_environment',side_effect=lambda *args:nullcontext({})):
+            result=adapter.qualification_child(self.current.runtime,self.current.state['intake'][self.issue.identifier]['reference'])
+        self.assertEqual(commands[0][commands[0].index('--sandbox')+1],'read-only')
+        return result
+
+    def test_actual_candidate_executor_output_and_original_owner_recovery(self):
+        self.assertEqual(self.begin(),[]);self.assertEqual(len(self.launches),1)
+        record=self.current.state['intake'][self.issue.identifier]
+        compiled=self.current._private_pin(record['authority']['qualification'])
+        self.assertIn('project-readonly-assessment/1',compiled['prompt'])
+        self.assertIn('checks[].check',compiled['prompt'])
+        self.assertEqual(compiled['branch'],adapter.project_assessment_work_branch(self.issue.identifier))
+        result=self.finish();self.assertEqual(result['status'],'succeeded',result)
+        self.assertFalse(result['accepted_delivery']);self.assertTrue(result['assessment_return']['assessment_complete'])
+        from symphony_capacity import Pool
+        lease=next(r for r in Pool(self.fixture.policy['symphony']['pool_path'],self.fixture.policy).status() if r['id']==result['lease'])
+        self.assertEqual(lease['binding']['write_roots'],[])
+        self.assertEqual(lease['binding']['mode'],'native-review-read-only')
+        self.child.poll=lambda:0
+        disposition=self.current.recover_qualification(self.issue.identifier)
+        self.assertEqual(disposition['kind'],'valid-project-assessment')
+        self.assertEqual(disposition['next_actor'],self.grant['review_owner'])
+        self.assertEqual(self.begin(),[]);self.assertEqual(len(self.launches),1)
+        self.assertEqual(self.current.entries,{})
+        self.assertNotIn('native_new_work',self.current.state['tasks'][self.issue.identifier])
+        self.assertNotIn('native_harness_linear',self.current.state)
+
+    def test_context_crossing_and_missing_executor_have_no_launch_or_pool_effect(self):
+        import copy
+        from symphony_capacity import Pool
+        changed=copy.deepcopy(self.context);changed['binding']['repository']='maldous/offmenu'
+        with patch.object(Pool,'admit') as admit,patch.object(adapter.subprocess,'Popen') as launch:
+            with self.assertRaisesRegex(AdmissionError,'project_assessment_context_drift'):
+                self.current._qualification_readiness(self.issue.identifier,self.policy['workclass']['resources'],project_assessment=changed)
+            admit.assert_not_called();launch.assert_not_called()
+        with patch.object(self.current,'_qualification_boundary',lambda *args:None),\
+             patch.object(adapter,'clone_current_workspace') as clone:
+            self.assertEqual(self.begin(),[]);clone.assert_not_called()
+            self.assertIn('executor_missing',self.current.state['tasks'][self.issue.identifier]['defer'])
+        self.assertEqual(self.launches,[])
+        import coding_child_launch
+        with patch.object(coding_child_launch,'installed_policy',side_effect=ValueError('unqualified installed route')),\
+             patch.object(Pool,'admit') as admit,patch.object(adapter,'clone_current_workspace') as clone:
+            self.assertEqual(self.begin(),[]);admit.assert_not_called();clone.assert_not_called()
+            self.assertIn('project_assessment_isolation_unqualified',self.current.state['tasks'][self.issue.identifier]['defer'])
+        self.current._qualification_provider_proof['requested_model']='different-unqualified-model'
+        with patch.object(Pool,'admit') as admit,patch.object(adapter,'clone_current_workspace') as clone:
+            self.assertEqual(self.begin(),[]);admit.assert_not_called();clone.assert_not_called()
+            self.assertIn('project_assessment_provider_model_unqualified',self.current.state['tasks'][self.issue.identifier]['defer'])
+
+    def test_unknown_retains_original_lease_and_never_replays(self):
+        self.begin();result=self.finish(uncertain=True)
+        self.assertEqual(result['status'],'uncertain');self.assertEqual(self.begin(),[])
+        self.assertEqual(len(self.launches),1)
+        from symphony_capacity import Pool
+        lease=next(r for r in Pool(self.fixture.policy['symphony']['pool_path'],self.fixture.policy).status() if r['id']==result['lease'])
+        self.assertEqual(lease['status'],'running');self.assertEqual(self.current.entries,{})
+
+    def test_wrong_output_is_stopped_failure_returned_to_owner_without_promotion(self):
+        self.begin();output=self.output();value=json.loads(output['proposal']);value['rights']='product-write'
+        output['proposal']=json.dumps(value);result=self.finish(output=output)
+        self.assertEqual(result['status'],'failed');self.assertNotIn('assessment_return',result)
+        self.child.poll=lambda:0
+        disposition=self.current.recover_qualification(self.issue.identifier)
+        self.assertEqual(disposition['kind'],'project-assessment-failed')
+        self.assertEqual(disposition['next_actor'],self.grant['review_owner'])
+        self.assertEqual(self.begin(),[]);self.assertEqual(len(self.launches),1)
+        self.assertEqual(self.current.entries,{})
+
+    def test_next_owner_sealed_unit_uses_new_source_and_preserves_original_assessment(self):
+        import copy
+        self.begin();self.finish();self.child.poll=lambda:0
+        first=self.issue.identifier;record=self.current.state['intake'][first]
+        spec=self.current._private_pin(record['authority']['qualification'])
+        original_result=adapter.qualification_directory(Path(spec['workspace']))/'result.json'
+        original_bytes=original_result.read_bytes()
+        self.assertEqual(self.current.recover_qualification(first)['kind'],'valid-project-assessment')
+        policy=copy.deepcopy(self.policy);grant=copy.deepcopy(self.grant)
+        repository=Path(self.context['source_repository']);path=repository/'docs/runtime-matrix.md'
+        path.write_text(path.read_text()+'\nSynthetic next accepted source observation.\n')
+        self.git('add','.');self.git('commit','-qm','Synthetic next owner-selected source')
+        grant['source'].update(head=self.git('rev-parse','HEAD'),tree=self.git('rev-parse','HEAD^{tree}'))
+        grant['issue']=dict(identifier='UIF-1000',id='00000000-0000-4000-8000-000000001000',assignee_id=None)
+        for ref in grant['inputs']['source']:
+            if ref['path']=='docs/runtime-matrix.md':ref['sha256']=adapter.file_sha(path)
+        authority=self.fixture.temp/'next-assessment-authority.json';self.fixture.write(authority,grant)
+        binding=policy['project_contexts'][self.project]['binding'];binding['source']=copy.deepcopy(grant['source'])
+        binding['authority']=dict(path=str(authority),sha256=adapter.file_sha(authority))
+        sealed=self.fixture.temp/'next-owner-policy.json';self.fixture.write(sealed,policy)
+        # This is an explicit synthetic NEW protected-owner seal, not an
+        # inferred autonomous authority update inside a reusable project role.
+        self.current.config['owner_intake_policy']=dict(path=str(sealed),sha256=adapter.file_sha(sealed))
+        self.fixture.write(self.current.config_path,self.current.config);self.current.config_sha=adapter.file_sha(self.current.config_path)
+        self.current.state['config_sha256']=self.current.config_sha;self.current.save()
+        self.grant,self.policy,self.context_binding=grant,policy,binding
+        from stokowski.models import Issue
+        self.issue=Issue(id=grant['issue']['id'],identifier=grant['issue']['identifier'],title='Next readonly assessment',state='Todo')
+        remote=self.client._graphql.return_value['issue'];remote.update(id=self.issue.id,identifier=self.issue.identifier)
+        self.child=SimpleNamespace(pid=self.pid,stderr=None,poll=lambda:None,wait=lambda:0)
+        self.begin();result=self.finish();self.assertEqual(result['status'],'succeeded',result)
+        self.child.poll=lambda:0
+        self.assertEqual(self.current.recover_qualification(self.issue.identifier)['kind'],'valid-project-assessment')
+        self.assertEqual(self.current.recover_qualification(first)['kind'],'valid-project-assessment')
+        self.assertEqual(original_result.read_bytes(),original_bytes)
+        self.assertEqual(len(self.launches),2);self.assertEqual(self.current.entries,{})
+
+    def test_private_assessment_clone_keeps_main_source_owner_refs_unchanged(self):
+        import copy
+        self.git('branch','-m','main')
+        context=copy.deepcopy(self.context)
+        context['binding']['source']['branch']='main';context['authority']['source']['branch']='main'
+        before=self.git('show-ref'),self.git('status','--porcelain')
+        destination=self.current.root/'synthetic-main-source'/'candidate'
+        branch=adapter.project_assessment_work_branch(self.issue.identifier)
+        adapter.clone_current_workspace(Path(context['source_repository']),destination,
+            context['binding']['source']['head'],branch,project_assessment=context)
+        real=subprocess.check_output
+        actual=real(['git','-C',str(destination),'branch','--show-current'],text=True).strip()
+        self.assertEqual(actual,branch)
+        self.assertEqual((self.git('show-ref'),self.git('status','--porcelain')),before)
+        self.assertEqual(self.git('branch','--show-current'),'main')
+
+    def test_main_owner_source_runs_actual_b_c_executor_with_private_job_branch(self):
+        self.git('branch','-m','main')
+        self.context_binding['source']['branch']='main';self.grant['source']['branch']='main'
+        authority=Path(self.context_binding['authority']['path']);self.fixture.write(authority,self.grant)
+        self.context_binding['authority']['sha256']=adapter.file_sha(authority)
+        policy_path=Path(self.current.config['owner_intake_policy']['path']);self.fixture.write(policy_path,self.policy)
+        self.current.config['owner_intake_policy']['sha256']=adapter.file_sha(policy_path)
+        self.fixture.write(self.current.config_path,self.current.config);self.current.config_sha=adapter.file_sha(self.current.config_path)
+        self.current.state['config_sha256']=self.current.config_sha;self.current.save()
+        self.context=self.prepare.owner_policy_project_context(self.current.config,self.policy,self.project,identifier=self.issue.identifier)
+        before=self.git('show-ref'),self.git('status','--porcelain')
+        self.begin();result=self.finish();self.assertEqual(result['status'],'succeeded',result)
+        record=self.current.state['intake'][self.issue.identifier]
+        spec=self.current._private_pin(record['authority']['qualification'])
+        self.assertEqual(spec['branch'],adapter.project_assessment_work_branch(self.issue.identifier))
+        self.assertEqual(json.loads(result['proposal']['proposal'])['source']['branch'],'main')
+        self.assertEqual((self.git('show-ref'),self.git('status','--porcelain')),before)
 
 
 if __name__ == '__main__':

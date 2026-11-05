@@ -3,6 +3,13 @@
 Start with [setup, checks, local run and configuration](maintainer.md), then
 [operations and integration](operations.md). Use the accepted source/release
 receipt for the work; dated reports do not establish current activation.
+Agents start with [AGENTS.md](../AGENTS.md) and the
+[fast orientation checklist](maintainer.md#fast-agent-orientation). The
+[product North Star](../README.md) explains intent; the
+[delivery architecture](development/delivery-architecture.md) explains state and
+ownership. Current delivery intent and acceptance remain in
+[UIF-120](https://linear.app/maldous/issue/UIF-120/deliver-the-native-platform-harness-with-developmain-release-delivery)
+and [UIF-130](https://linear.app/maldous/issue/UIF-130/verify-coherent-migration-recovery-and-operational-handover).
 
 ## Code and workflow map
 

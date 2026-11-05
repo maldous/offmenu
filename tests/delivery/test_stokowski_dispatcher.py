@@ -32,6 +32,55 @@ class DispatcherBoundaryTests(unittest.TestCase):
     job_id = '00000000-0000-5000-8000-000000000001'
     request = {'action':'status','job_id':'offmenu-'+'a'*48}
 
+    def test_javascript_fixed_transport_and_complete_association_denials(self):
+        from test_native_publisher_invocation import javascript_fixture
+        c=javascript_fixture();js=c['native_policy']['javascript_validation']['contracts']['UIF-142']
+        spec=dict(version=1,issue='UIF-142',issue_id=js['issue_id'],stage='validate',owner='fixture-owner',
+            head='c'*40,base=js['source']['head'],policy_sha256='d'*64,acceptance_sha256='e'*64,
+            outputs={js['output_paths'][0]:'f'*64},profile='delivery-javascript-focused',runner_sha256='1'*64,
+            executor_sha256='2'*64,branch='bugfix/native-uif-142-'+'3'*16,validation_targets=js['test_paths'],
+            validation_scope=sorted(js['scope']+js['input_paths']),tree='4'*40,native_receipt_sha256='3'*64,javascript_profile=js)
+        def portable_fixture(spec):
+            # Frozen predecessor transport plus the literal reviewed JS consumer.
+            # In the composed source, use the actual producer instead.
+            code=operations.unit_validation_code(spec)
+            start=code.index("  for target in spec['validation_targets']:");end=code.index('\n verify()\n try:',start)
+            checks="""  assert git(root,'rev-parse',spec['base']+'^{tree}').decode().strip()==spec['javascript_profile']['source']['tree'], 'JavaScript base tree'
+  for name in spec['validation_targets']:
+   path=root/name
+   assert path==path.resolve() and path.is_file() and path.stat().st_size<=1048576, 'JavaScript test source'
+   assert git(root,'ls-tree',spec['head'],'--',name).split()[:2] in ([b'100644',b'blob'],[b'100755',b'blob']), 'JavaScript test mode'
+"""
+            code=code[:start]+checks.rstrip('\n')+code[end:]
+            start=code.index("  env['PYTHONPATH']=");end=code.index('\n finally:',start)
+            argv=('/bin/node','--test','--test-isolation=none','--test-concurrency=1','--test-reporter=tap',*spec['javascript_profile']['test_paths'])
+            run="""  result=subprocess.run(NODE_COMMAND,cwd=root,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=150)
+  matches=re.findall(r'^# (tests|suites|pass|fail|cancelled|skipped|todo) ([0-9]+)\\s*$',result.stdout,re.M)
+  expected=spec['javascript_profile']['tap_tests']
+  assert len(matches)==7 and {name:int(value) for name,value in matches}=={'tests':expected,'suites':0,'pass':expected,'fail':0,'cancelled':0,'skipped':0,'todo':0}, 'JavaScript TAP acceptance'
+""".replace('NODE_COMMAND',repr(argv),1)
+            return code[:start]+run.rstrip('\n')+code[end:]
+        producer=getattr(operations,'javascript_validation_code',portable_fixture)
+        body=producer(spec)
+        key=hashlib.sha256(json.dumps({k:v for k,v in spec.items() if k!='owner'},sort_keys=True,separators=(',',':')).encode()).hexdigest()
+        command=lambda body:'/offmenu/.venv-delivery/bin/python -c '+shlex.quote(body)
+        self.assertEqual(dispatcher._reviewed_command(command(body),'offmenu-'+key[:48]),key)
+        for before,after in (
+            ('--test-isolation=none','--test-isolation=process'),
+            ('--test-concurrency=1','--test-concurrency=2'),
+            ('timeout=150','timeout=151'),
+            ("'skipped':0","'skipped':1"),
+            ("result.returncode==0","result.returncode==0 or True"),
+        ):
+            with self.subTest(before=before),self.assertRaises(ValueError):
+                dispatcher._reviewed_command(command(body.replace(before,after,1)),'offmenu-'+key[:48])
+        for field,value in [('base','0'*40),('validation_targets',[]),('outputs',{'apps/web/src/foreign.js':'f'*64})]:
+            changed=copy.deepcopy(spec);changed[field]=value
+            with self.subTest(field=field),self.assertRaises((ValueError,operations.OperationError)):
+                dispatcher._reviewed_command(command(producer(changed)),'offmenu-'+key[:48])
+        changed=copy.deepcopy(spec);changed['javascript_profile']['tap_tests']=2
+        with self.assertRaises(ValueError):dispatcher._reviewed_command(command(producer(changed)),'offmenu-'+key[:48])
+
     def test_sdk_submission_selects_exact_existing_bridge_and_uuid(self):
         calls = []
         def post(*args,**kwargs):
@@ -431,6 +480,23 @@ class CompactObservationTests(unittest.TestCase):
         self.assertEqual(compact['args_sha256'],digest(remote['args']))
         self.assertTrue(observation_matches(compact,remote['id'],remote['args']))
         self.assertEqual(remote,original)
+
+    def test_status_job_completion_keeps_backend_cleanup_uncertainty(self):
+        remote = self.remote()
+        remote['args'] = {'action':'status', 'job_id':remote['args']['job_id']}
+        receipt = remote['result']['receipt']
+        receipt.update(status='running', child_tree_gone=False, reconcile_required=True)
+        remote['result']['job_succeeded'] = False
+        calls = []
+        def get(*args, **kwargs):
+            calls.append(args[0])
+            return Response(value=remote)
+        # A completed successful API wrapper is only a status observation.
+        result = dispatcher.dispatch(SimpleNamespace(get=get), 'inspect', remote['id'])
+        self.assertTrue(result['job']['success'])
+        self.assertEqual(result['job']['result']['receipt'], receipt)
+        self.assertFalse(result['job']['result']['job_succeeded'])
+        self.assertEqual(calls, ['/w/offmenu/jobs_u/get/' + remote['id']])
 
     def test_contradictory_or_malformed_job_states_are_rejected(self):
         for fields in ({'running':True}, {'running':None}, {'success':None},

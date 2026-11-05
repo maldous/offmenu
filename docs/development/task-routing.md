@@ -138,9 +138,119 @@ request, operation, artifact, review, effect, closure and refill references link
 as applicable. Reuse the [subject homes](#documentation-homes-and-update-responsibility)
 above. The conversation owner handles communication, bounded answers and genuine
 decisions, not a private parallel delivery queue; do not create an issue per
-utterance or tool call. Current conversation-to-issue creation/update invocation
-remains with the coordinating owner and sole Linear owner; automatic conversation
-ingest is not implemented.
+utterance or tool call. Arbitrary conversation ingest is not implemented. A
+qualified agent, code/test, Windmill or service producer can supply one warranted
+new-work proposal through the existing owner packet and native Linear action
+boundary described below. The coordinating owner handles unsupported origins and
+genuine authority decisions; it is not a second permanent delivery transport.
+
+### Warranted work through the existing native Linear boundary
+
+`native_harness_linear.plan_native_linear(current,binding,packet)` preserves the
+existing metadata planner and adds at most one `linear-ensure-issue` action. The
+ordinary graph consumer and its `owner_adapters.linear` selection must both use
+this planner. The packet keeps its existing top-level shape; the optional
+`linear.new_work` field is one `{path,sha256}` reference to a private JSON
+`offmenu-new-work-proposal/1` artifact already included in `handoff.evidence`.
+This is a producer interface, not an inbox, queue, poller or apply CLI. Deployment
+must include that runtime wiring and the optional policy field in the coherent
+owner closure before claiming normal engine reachability.
+
+The proposal has exactly `schema`, `parent_id`, `project_id`, `team_id`, `title`,
+`behavior`, `scope`, `rights`, `acceptance`, `source`, `producer`, `signal` and
+`warrant`. `parent_id` is the actual admitted parent issue; `source` equals its
+bound handoff source. `signal` is the pinned original `handoff.origin.evidence`
+reference, also in `handoff.evidence`. Both artifact hashes are read again before
+provider use. `producer` is `{kind,source_path,source_sha256}` with kind `agent`,
+`code-test`, `windmill` or `service`; its code pin must match the current qualified
+owner source map. `warrant` explains the distinct, evidenced outcome rather than
+a tool call, retry or desire to fill capacity. This component does not infer a
+defect from an old failed count or decide that arbitrary agent text is authority.
+
+Creation requires the optional protected owner-policy `new_work` delegation:
+`{version:1,grants:[...]}`. Each v1 exact-parent grant has exactly `parent_id`,
+`project_id`, `team_id`, `producer`, `scope`, `rights` and `acceptance`.
+`validate_new_work_policy` validates this field without I/O. The producer cannot
+provide this policy: the existing Root-sealed owner-policy loader supplies it.
+The target must be an already admitted native project. The proposal's exact
+producer/parent/project/team must match one grant, its sorted relative file
+scope must be contained in the grant, and its acceptance must include every
+sealed criterion. Rights are presently restricted to `source-only-synthetic`.
+There are at most 32 grants, 16 scope paths and eight acceptance criteria per
+proposal. Missing delegation, changed source, held evidence or expanded rights
+remain specific owner blockers. Grant compilation and installation stay with
+the existing policy and activation owners.
+
+For subsequent admitted native coding parents, an explicit
+`{version:2,grants:[...]}` policy replaces each grant's `parent_id` with
+`parent_role:"native-coding-v1"`. Its other fields and limits remain the same.
+This role has one supported value; a parent wildcard, claimed ancestry or a
+tracker issue's existence supplies no authority. V1 remains the exact-parent
+default, with unchanged proposal, action and retained-effect interpretation.
+
+Before a v2 action can be used, the actual current owner must resolve the
+parent's original admission through `CurrentWork.context` and its native unit
+through `gate_binding`. The task must be native coding, the owner/project/issue
+and bound unit digest must match, and the handoff base and original receipt
+path/hash must match that admitted task. The exact selected packet/binding is
+then rechecked by the adapter, and authoritative native parent/team/project
+readback remains mandatory before creation. The proposal still carries its
+actual parent UUID. The target project equals the admitted parent's project;
+every parent must pass these checks even though the sealed role grant is reused.
+No per-generation parent UUID is added to that grant. Producer code/source pins,
+finite source paths, synthetic-only rights and mandatory acceptance still apply.
+This version covers native-coding parents; independent service-origin delivery
+routes retain their own implementation and admission requirements.
+
+`plan_native_linear(current,binding,packet)` owns all grant matching. Producers
+derive the team from the unique bound project row and submit the existing typed
+proposal/evidence fields; they do not pre-match parent IDs or duplicate role
+logic. `validate_new_work_policy(value)` handles both explicit policy versions.
+
+`NativeLinearAdapter.observe/step` use the existing `LinearClient._graphql` and
+`CurrentWork.save` under the existing owner/graph lock. They first scan the target
+project/team's native issues, including archived records, with bounded complete
+pagination. The stable `offmenu-new-work:<semantic digest>` marker covers the
+parent, project, team, title, behavior, scope, rights and acceptance. Acceptance
+criteria are sorted for semantic identity, matching the grant's set membership
+rules; changing their order cannot bypass an earlier unknown action. Original
+proposal and action bytes remain in custody. Exact semantic/native identity
+readback reuses an existing issue without mutation;
+marker conflicts, duplicate matches or an unmarked identical title require
+owner reconciliation. Source/signal provenance is retained separately so a new
+observation of the same outcome cannot bypass an earlier uncertain creation.
+This is exact structured deduplication, not a claim to infer semantic equivalence
+between arbitrary differently worded issues.
+
+Only after complete absence readback does the adapter persist the exact action
+and pending intent, then make one native `issueCreate` call. Native UUID and
+content readback establish verification; transport success alone does not.
+Assembled native descriptions use `native_text_digest`, bounded to 262144
+characters. It hashes the same canonical ASCII-escaped JSON string encoding as
+existing short-body hashes, including non-ASCII and escaped text; it does not
+change the handoff contract's per-field string bound or the 4096-character
+warrant limit. The expected body digest is validated before saving creation
+intent and calling the provider. Readback and retained expected/fallback body
+comparisons use that same native-text digest.
+If the first receipt save fails after a validated returned UUID, failure
+handling retains that UUID and expected content hash in the unknown record
+before readback. A second storage failure propagates instead of verifying.
+Lost replies, cancellation and process loss retain the original pending/unknown
+effect. Reentry reads native state and never repeats creation, even when the
+producer supplies a changed signal for the same semantic outcome. A later
+removed/archived record, denial or failed mutation does not authorize recreation.
+There is no assumption of provider idempotency or a caller-selected issue UUID.
+The provider operation and fields are from the
+[official Linear GraphQL API](https://linear.app/developers/graphql) and its
+[published schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql).
+
+The verified new UUID is retained in the existing native action evidence.
+Creation changes no issue state, assignee or label and starts no coding, model,
+validation, publication or deployment. A later ordinary native candidate poll
+observes the real issue and applies its own project, state, dependency, owner,
+scope/rights and resource admission. Creation neither closes the parent nor
+supplies coding authority. Existing link/comment/dependency/source-outcome
+records and their readers retain their original interpretation.
 
 Record the origin channel and message reference/link, hash and privacy
 classification as provenance in the canonical issue/private handoff. Keep secrets

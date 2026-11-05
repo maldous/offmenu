@@ -20,13 +20,15 @@ nor hard quotas. Raw legacy zero peaks without a recorded sample stay unknown
 in this projection. Retry/rework/reuse and attempt ordinal are unavailable here.
 
 Contract bounds: identifiers <=128 ASCII characters, 32 output paths <=240 ASCII
-characters with SHA256 values, 256 affinity entries, integers <=2**63-1, elapsed
+characters with SHA256 values, 256 affinity entries, integers <=2**63-1 (declared
+I/O weight may additionally use positive exact eighths), elapsed
 <=86400 seconds. Canonical serialization is sorted compact JSON (<=16384 bytes).
 Rollback this additive field/helper if projection leaks data, changes cleanup or
 lease release, loses terminal receipts, or breaks existing receipt consumers;
 retain original receipts and immutable blockers, never replay effects to migrate.
 """
 import json
+import math
 import re
 
 
@@ -53,6 +55,13 @@ def _hex(value, width=64):
 
 def _integer(value):
     return value if type(value) is int and 0 <= value <= 2**63-1 else None
+
+
+def _io_weight(value):
+    if type(value) is int:
+        return _integer(value)
+    return value if (type(value) is float and math.isfinite(value)
+        and .125 <= value <= (2**63-1)/8 and (value*8).is_integer()) else None
 
 
 def _boolean(value):
@@ -122,7 +131,8 @@ def project_observation(receipt, context=None):
             'model': _identifier(receipt.get('resolved_model')) if completed else None,
             'provider': None, 'effort': None,
         },
-        'declared_resources': {key: _integer(declared.get(key)) for key in (
+        'declared_resources': {key: (_io_weight(declared.get(key)) if key=='io_slots'
+            else _integer(declared.get(key))) for key in (
             'cpu_millis', 'memory_bytes', 'io_slots', 'output_bytes')},
         'sampled_resources': {
             'peak_processes': _integer(observed.get('peak_processes')) if sampled else None,

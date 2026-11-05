@@ -9,6 +9,7 @@
 #include <linux/audit.h>
 #include <linux/capability.h>
 #include <linux/filter.h>
+#include <linux/netlink.h>
 #include <linux/seccomp.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -117,7 +118,8 @@ static void owned(const char *path, int missing) {
     }
 }
 #define DENY(n) BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,(n),0,1), BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ERRNO|EPERM)
-/* No pointer inspection. No UNIX socket can be created, inherited or imported.
+/* No pointer inspection. External UNIX sockets cannot be created or imported.
+ * Anonymous connected stream pairs support the native runtime's signal pipe.
  * TCP connect stays available; actual provider/DNS compatibility is unobserved.
  */
 static struct sock_filter filter[]={
@@ -130,16 +132,46 @@ static struct sock_filter filter[]={
     /* Reject obsolete untagged x32 syscall numbers and unreviewed ABI growth. */
     BPF_JUMP(BPF_JMP|BPF_JGE|BPF_K,512,0,1),
     BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_KILL_PROCESS),
-    DENY(SYS_socketpair), DENY(SYS_io_uring_setup), DENY(SYS_io_uring_enter), DENY(SYS_io_uring_register),
+    DENY(SYS_io_uring_setup), DENY(SYS_io_uring_enter), DENY(SYS_io_uring_register),
     DENY(SYS_ptrace), DENY(SYS_process_vm_readv), DENY(SYS_process_vm_writev), DENY(SYS_pidfd_getfd),
-    /* /proc/PID/fd open cannot duplicate sockets; pidfd_getfd is denied above. */
-    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,SYS_socket,0,4),
+    /* These syscall arguments are C ints: inspect their low 32 bits. */
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,SYS_socketpair,0,9),
     BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(struct seccomp_data,args[0])),
-    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AF_INET,2,0),
-    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AF_INET6,1,0),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AF_UNIX,0,6),
+    BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(struct seccomp_data,args[1])),
+    BPF_STMT(BPF_ALU|BPF_AND|BPF_K,(uint32_t)~(SOCK_CLOEXEC|SOCK_NONBLOCK)),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,SOCK_STREAM,0,3),
+    BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(struct seccomp_data,args[2])),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,0,0,1),
+    BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ALLOW),
+    BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ERRNO|EPERM),
+    /* /proc/PID/fd open cannot duplicate sockets; pidfd_getfd is denied above. */
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,SYS_socket,0,9),
+    BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(struct seccomp_data,args[0])),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AF_INET,7,0),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AF_INET6,6,0),
+    /* Bubblewrap's isolated-netns loopback setup needs this exact route
+     * socket. Host mutations still require CAP_NET_ADMIN, dropped above. */
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,AF_NETLINK,0,4),
+    BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(struct seccomp_data,args[1])),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,SOCK_RAW|SOCK_CLOEXEC,0,2),
+    BPF_STMT(BPF_LD|BPF_W|BPF_ABS,offsetof(struct seccomp_data,args[2])),
+    BPF_JUMP(BPF_JMP|BPF_JEQ|BPF_K,NETLINK_ROUTE,1,0),
     BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ERRNO|EPERM),
     BPF_STMT(BPF_RET|BPF_K,SECCOMP_RET_ALLOW)
 };
+static int source_allowed(const char *mode,const char *root) {
+    if(strcmp(mode,"read-only")&&strcmp(mode,"workspace-write")) return 0;
+    if(strstr(root,"/workspaces/")) return 1;
+    if(strcmp(mode,"read-only")||strncmp(root,RUNTIME,strlen(RUNTIME))) return 0;
+    const char *unit=root+strlen(RUNTIME),*slash=strchr(unit,'/');
+    const char *prefix="/contributions/UIF-";
+    if(!slash||slash==unit||strncmp(slash,prefix,strlen(prefix))) return 0;
+    const char *number=slash+strlen(prefix);
+    if(*number<'1'||*number>'9') return 0;
+    while(*number>='0'&&*number<='9') number++;
+    return !strcmp(number,"/candidate");
+}
 int main(int argc,char **argv) {
     context(); /* MUST precede every mutation, path inspection and native exec. */
     descriptors();
@@ -147,7 +179,7 @@ int main(int argc,char **argv) {
     if(argc!=6||(strcmp(argv[1],"workspace-write")&&strcmp(argv[1],"read-only"))) refuse();
     for(int i=1;i<argc;i++) if(strlen(argv[i])>4095) refuse();
     for(int i=2;i<argc;i++) owned(argv[i],i==3||i==5);
-    if(!strstr(argv[2],"/workspaces/")||!strstr(argv[3],"/attempts/")||
+    if(!source_allowed(argv[1],argv[2])||!strstr(argv[3],"/attempts/")||
        !strstr(argv[4],"/attempts/")||!strstr(argv[5],"/attempts/")) refuse();
     const char *output=strrchr(argv[3],'/'),*homebase=strrchr(argv[4],'/'),*statebase=strrchr(argv[5],'/');
     if(!output||!homebase||!statebase||strcmp(output,"/final-message.txt")||

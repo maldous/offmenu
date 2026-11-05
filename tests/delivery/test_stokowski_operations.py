@@ -780,5 +780,201 @@ class DetachedContributionTests(unittest.TestCase):
         self.run_check(spec,False)
 
 
+class JavaScriptProfileTests(unittest.TestCase):
+    def setUp(self):
+        OperationRecoveryTests.setUp(self)
+        self.journal = operations.Journal(self.root/'operations')
+        self.js = dict(issue_id=self.spec['issue_id'],project_id='ce60c1ab-a732-4a71-8471-14c9dc393886',
+            source=dict(repository='maldous/offmenu',head=self.spec['base'],tree='d'*40,branch='feature/javascript'),
+            scope=['src/example.mjs','tests/web/example.test.mjs'],input_paths=[],
+            test_paths=['tests/web/example.test.mjs'],output_paths=['src/example.mjs','tests/web/example.test.mjs'],tap_tests=1)
+        self.spec.update(profile=operations.JAVASCRIPT_PROFILE,javascript_profile=self.js,
+            branch='bugfix/native-uif-92-'+'e'*16,tree='f'*40,native_receipt_sha256='e'*64,
+            validation_targets=self.js['test_paths'],validation_scope=self.js['scope'],
+            outputs={p:'1'*64 for p in self.js['output_paths']})
+
+    def test_exact_association_rejects_scope_source_command_and_output_changes(self):
+        contract={k:self.js[k] for k in ('issue_id','project_id','scope','input_paths')}
+        contract['validation_targets']=[]
+        policy=dict(javascript_validation=dict(version=1,contracts={'UIF-92':self.js}))
+        self.assertEqual(operations.javascript_profile(policy,'UIF-92',contract,self.js['source']),self.js)
+        self.assertIsNone(operations.javascript_profile({},'UIF-92',contract,self.js['source']))
+        self.assertEqual(operations.javascript_command(self.js),('/bin/node','--test','--test-isolation=none','--test-concurrency=1','--test-reporter=tap','tests/web/example.test.mjs'))
+        for field,value in [('scope',['src/foreign.mjs']),('source',dict(self.js['source'],head='0'*40)),
+                            ('argv',['/bin/node','-e','unreviewed']),('test_paths',['tests/web/*.test.mjs']),
+                            ('output_paths',['src/foreign.mjs']),('tap_tests',True)]:
+            changed=copy.deepcopy(policy);changed['javascript_validation']['contracts']['UIF-92'][field]=value
+            with self.subTest(field=field),self.assertRaises((operations.OperationError,ValueError)):
+                operations.javascript_profile(changed,'UIF-92',contract,self.js['source'])
+        for change in [dict(outputs={'src/foreign.mjs':'1'*64}),dict(validation_targets=['tests/web/other.test.mjs']),
+                       dict(profile=operations.UNIT_PROFILE),dict(base='0'*40)]:
+            with self.subTest(change=change),self.assertRaises(operations.OperationError):
+                operations.validated(dict(self.spec,**change))
+
+    def run_node_candidate(self, *, skipped=False, drift=False):
+        repo=self.root/'repository';repo.mkdir()
+        def git(*args):
+            return subprocess.check_output(['git','-C',str(repo),'-c','user.name=Fixture',
+                '-c','user.email=fixture@example.invalid','-c','commit.gpgsign=false',*args],stderr=subprocess.PIPE).decode().strip()
+        git('init','-b','feature/javascript')
+        (repo/'src').mkdir();(repo/'tests/web').mkdir(parents=True)
+        (repo/'src/example.mjs').write_text('export const value = 0;\n')
+        (repo/'tests/web/example.test.mjs').write_text("import test from 'node:test'; test('baseline',()=>{});\n")
+        git('add','.');git('commit','-qm','synthetic baseline')
+        self.spec['base']=git('rev-parse','HEAD');self.js['source'].update(head=self.spec['base'],tree=git('rev-parse','HEAD^{tree}'))
+        git('checkout','-b',self.spec['branch'])
+        (repo/'src/example.mjs').write_text('export const value = 1;\n')
+        (repo/'tests/web/example.test.mjs').write_text("import test from 'node:test'; import assert from 'node:assert/strict'; import {value} from '../../src/example.mjs'; test"+('.skip' if skipped else '')+"('actual module behavior',()=>assert.equal(value,1));\n")
+        git('add','.');git('commit','-qm','synthetic contribution')
+        self.spec.update(head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'),
+            outputs={p:hashlib.sha256((repo/p).read_bytes()).hexdigest() for p in self.js['output_paths']})
+        if drift:self.spec['outputs']['src/example.mjs']='0'*64
+        code=operations.javascript_validation_code(self.spec).replace("source=pathlib.Path('/offmenu')",'source=pathlib.Path('+repr(str(repo))+')',1)
+        return subprocess.run([sys.executable,'-B','-c',code],capture_output=True,text=True,timeout=30)
+
+    def test_real_private_bundle_and_node_tap_execute_selected_module(self):
+        result=self.run_node_candidate()
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertIn('# pass 1',result.stdout)
+
+    def test_real_node_skipped_tests_and_output_drift_do_not_accept(self):
+        result=self.run_node_candidate(skipped=True)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn('JavaScript TAP acceptance',result.stderr)
+
+    def test_real_private_candidate_rejects_wrong_output_bytes(self):
+        result=self.run_node_candidate(drift=True)
+        self.assertNotEqual(result.returncode,0)
+
+    def test_unknown_bridge_reconciles_same_operation_and_keeps_complete_receipt(self):
+        key=self.journal.prepare(self.spec);bridge=FaultedWindmill();bridge.lose_ack=True
+        state=asyncio.run(self.journal.tick(key,bridge));self.assertEqual(state['status'],'unknown')
+        before=copy.deepcopy(bridge.submissions)
+        asyncio.run(self.journal.tick(key,bridge));self.assertEqual(bridge.submissions,before)
+        bridge.complete(state['windmill_job_id'],self.spec)
+        state=asyncio.run(self.journal.tick(key,bridge))
+        self.assertEqual(state['status'],'succeeded')
+        self.assertEqual(state['accepted_output_sha256'],self.spec['outputs'])
+        self.assertEqual(len(bridge.submissions),1)
+        retained=json.loads((self.root/'validation-receipt.json').read_bytes())
+        self.assertEqual(state['receipt_sha256'],operations.digest(retained))
+
+    def test_incomplete_terminal_never_becomes_accepted(self):
+        key=self.journal.prepare(self.spec);bridge=FaultedWindmill()
+        state=asyncio.run(self.journal.tick(key,bridge));bridge.complete(state['windmill_job_id'],self.spec)
+        bridge.jobs[state['windmill_job_id']]['result']['receipt']['child_tree_gone']=False
+        state=asyncio.run(self.journal.tick(key,bridge))
+        self.assertEqual(state['status'],'unknown');self.assertEqual(state['accepted_output_sha256'],{})
+
+    def test_actual_postcoding_stage_and_native_terminal_reader_share_js_identity(self):
+        from test_completed_native_transition import CompletedNativeTransitionTests
+        import stokowski_adapter as adapter
+        import stokowski_prepare as prepare
+        import stokowski_stage as stage
+        import native_harness_runtime as native
+        from types import SimpleNamespace
+        f=CompletedNativeTransitionTests();self.addCleanup(f.doCleanups)
+        original_git=f.git
+        def git(root,*args):
+            if args == ('commit','-qm','SYNTHETIC original control'):
+                (root/'repository-standard.json').write_text('{"runtime_hold_paths": []}\n')
+                original_git(root,'add','repository-standard.json')
+            return original_git(root,*args)
+        f.git=git;f.setUp()
+        body="import test from 'node:test'; import assert from 'node:assert/strict'; test('behavior',()=>assert.equal(2+2,4));\n"
+        (f.workspace/f.output).write_text(body)
+        f.receipt.update(origin='native-coding',parent_runtime=str(f.runtime),
+            output_sha256={f.output:adapter.file_sha(f.workspace/f.output)})
+        f.write(f.directory/'receipt.json',f.receipt)
+        dispatch=json.loads((f.directory/'dispatch-intent.json').read_bytes())
+        dispatch['provider_proof_sha256']=adapter.file_sha(f.runtime/'provider-proof.json')
+        f.write(f.directory/'dispatch-intent.json',dispatch)
+        task=f.manifest['tasks']['UIF-102']
+        source=dict(repository='maldous/offmenu',head=f.base,
+            tree=f.git(f.control,'rev-parse',f.base+'^{tree}'),branch=f.manifest['branch'],checkout=str(f.workspace))
+        js=dict(issue_id=task['issue_id'],project_id=f.manifest['project_id'],
+            source={k:source[k] for k in ('repository','head','tree','branch')},scope=[f.output],input_paths=[],
+            test_paths=[f.output],output_paths=[f.output],tap_tests=1)
+        contract=dict(issue_id=task['issue_id'],project_id=f.manifest['project_id'],scope=[f.output],input_paths=[],
+            validation_targets=[],acceptance=task['acceptance'],resources=task['resources'])
+        policy=dict(contracts={'UIF-102':contract},javascript_validation=dict(version=1,contracts={'UIF-102':js}))
+        template=dict(producer=dict(git_author=dict(name='Fixture',email='fixture@example.invalid'),source_repository=str(f.control)))
+        f.current.read_only=False
+        with patch.object(f.current,'guard'),patch.object(f.current,'_unit_policy_sha256',return_value=f.current.config['policy_sha256']),\
+             patch.object(f.current,'postcoding_template',return_value=template),\
+             patch.object(prepare,'owner_intake_policy',return_value=policy),\
+             patch.object(prepare,'owner_policy_contract',return_value=contract),\
+             patch.object(prepare,'owner_policy_coding_class',return_value=None),\
+             patch.object(prepare,'owner_policy_task_source',return_value=source),patch.object(stage,'SOURCE',f.control),\
+             patch.object(operations,'POLICY',f.runtime/'capacity-policy.json'):
+            prepared=f.current.prepare_native_validation('UIF-102')
+            journal=operations.Journal(f.runtime/'operations');spec,state=journal.read(prepared['operation_key'])
+            self.assertEqual(spec['profile'],operations.JAVASCRIPT_PROFILE)
+            self.assertEqual(spec['javascript_profile'],js)
+            bridge=FaultedWindmill();state=asyncio.run(journal.tick(prepared['operation_key'],bridge))
+            bridge.complete(state['windmill_job_id'],spec)
+            state=asyncio.run(journal.tick(prepared['operation_key'],bridge));self.assertEqual(state['status'],'succeeded')
+            f.current.validation_binding('UIF-102',f.entry)
+            receipt_path=f.runtime/'validation-receipt.json';receipt=json.loads(receipt_path.read_bytes())
+            handoff=dict(issue_id=task['issue_id'],project_id=f.manifest['project_id'],owner=task['owner'],
+                source={**{k:spec[k] for k in ('head','base','branch')},'target':'develop'},
+                outputs=[dict(path=p,sha256=h) for p,h in spec['outputs'].items()],operation=dict(
+                    id=prepared['operation_key'],job_id=receipt['job_id'],status='succeeded',
+                    receipt=dict(path=str(receipt_path),sha256=adapter.file_sha(receipt_path)),
+                    runner_sha256=spec['runner_sha256'],policy_sha256=spec['policy_sha256'],command_sha256=receipt['command_sha256']))
+            issue=SimpleNamespace(identifier='UIF-102',id=task['issue_id'])
+            accepted=native.native_journal_acceptance(f.current,issue,str(f.runtime),handoff)
+            self.assertEqual(accepted['operation_id'],prepared['operation_key'])
+            handoff['operation']['job_id']='foreign'
+            with self.assertRaises(native.RuntimeHold):native.native_journal_acceptance(f.current,issue,str(f.runtime),handoff)
+            js['output_paths']=['src/foreign.mjs']
+            with self.assertRaises(adapter.AdmissionError):f.current.validation_binding('UIF-102',f.entry)
+
+
+class ProjectAssessmentOutputTests(unittest.TestCase):
+    def setUp(self):
+        import copy
+        self.copy=copy.deepcopy
+        self.source=dict(head='c'*40,tree='d'*40,branch='feature/synthetic-assessment')
+        self.project='98c8070a-2fb0-438c-9358-634064bf3cca'
+        self.binding=dict(version=1,kind='project-source-binding-v1',project_id=self.project,project_slug='656f1967b41c',
+            team_id='53f584e7-70a1-4b1e-b982-b815210e47d4',repository='maldous/CircularQuay',issue_prefix='UIF',role='assessment',
+            source=self.source,authority=dict(path='/synthetic/protected-authority.json',sha256='a'*64))
+        inputs=dict(source=[dict(path='sdk/python/pyproject.toml',sha256='b'*64)],
+            retained=[dict(path='/synthetic/primary-analyzer-doc.txt',sha256='e'*64)])
+        self.context=dict(binding=self.binding,source_repository='/synthetic/CircularQuay',authority=dict(
+            rights='source-readonly-assessment',issue=dict(id='00000000-0000-4000-8000-000000000999'),
+            review_owner='existing-cq-owner',inputs=inputs,output_checks=['Analyzer version evidence','Preserve runtime matrix']))
+        refs=inputs['source']+inputs['retained']
+        self.assessment=dict(schema='project-readonly-assessment/1',project_id=self.project,
+            issue_id=self.context['authority']['issue']['id'],source=dict(repository='maldous/CircularQuay',**self.source),
+            rights='source-readonly-assessment',review_owner='existing-cq-owner',checks=[dict(check=check,
+                observation='Bounded synthetic source observation.',evidence=refs) for check in self.context['authority']['output_checks']])
+
+    def value(self,assessment=None,missing=None):
+        return dict(schema='offmenu-qualification-proposal/1',proposal=json.dumps(assessment or self.assessment),missing_inputs=missing or [])
+
+    def test_complete_readonly_assessment_has_empty_writables_and_no_future_effect_facts(self):
+        import stokowski_operations as operations
+        result=operations.project_assessment_output(self.value(),self.context)
+        self.assertTrue(result['assessment_complete']);self.assertEqual(result['writable_paths'],[])
+        self.assertEqual(result['review_owner'],'existing-cq-owner')
+        self.assertNotIn('operation_id',result);self.assertNotIn('review_verdict',result)
+        self.assertFalse(operations.project_assessment_output(self.value(missing=['Analyzer detail unavailable']),self.context)['assessment_complete'])
+
+    def test_crossbinding_extra_write_or_missing_fixed_check_is_rejected(self):
+        import stokowski_operations as operations
+        from symphony_capacity import AdmissionError
+        for key,value in (('project_id','ce60c1ab-a732-4a71-8471-14c9dc393886'),('rights','source-write'),
+                          ('review_owner','author-self'),('source',dict(self.assessment['source'],head='f'*40)),
+                          ('scope',['src/product.py'])):
+            bad=self.copy(self.assessment);bad[key]=value
+            with self.subTest(key=key),self.assertRaises((ValueError,AdmissionError)):operations.project_assessment_output(self.value(bad),self.context)
+        bad=self.copy(self.assessment);bad['checks'].pop()
+        with self.assertRaises((ValueError,AdmissionError)):operations.project_assessment_output(self.value(bad),self.context)
+        bad=self.copy(self.assessment);bad['checks'][0]['evidence']=[dict(path='/unapproved',sha256='f'*64)]
+        with self.assertRaises((ValueError,AdmissionError)):operations.project_assessment_output(self.value(bad),self.context)
+
+
 if __name__ == '__main__':
     unittest.main()

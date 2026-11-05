@@ -28,6 +28,46 @@ def positive(value, name, zero=False):
     return value
 
 
+def io_weight(value):
+    """Positive cooperative I/O weight, in exact eighths; not device bandwidth.
+
+    Legacy integer slots keep their original cost. Fractions are explicit new
+    workload declarations, never inferred by relabeling retained reservations.
+    """
+    if type(value) is int:
+        return positive(value,'io_slots')
+    if (type(value) is not float or not math.isfinite(value) or value < .125
+        or not math.isfinite(value*8) or not (value*8).is_integer()):
+        raise AdmissionError('invalid_io_slots')
+    return value
+
+
+def resource_values(resources):
+    if not isinstance(resources,dict) or set(resources)!={'cpu_millis','memory_bytes','io_slots','output_bytes'}:
+        raise AdmissionError('invalid_resources')
+    for key,value in resources.items():
+        if key=='io_slots':io_weight(value)
+        else:positive(value,key,key=='output_bytes')
+    return resources
+
+
+def observed_host_accounting(policy):
+    """Absent field retains original peak-reservation policy interpretation."""
+    mode = policy.get('resource_accounting', 'reserved-maxima-v1')
+    if mode not in ('reserved-maxima-v1', 'observed-host-v1'):
+        raise AdmissionError('invalid_resource_accounting')
+    return mode == 'observed-host-v1'
+
+
+def resources_within(resources, limits):
+    """Owner-policy per-job bounds retain strictly positive output reserves."""
+    try:
+        resource_values(resources);resource_values(limits)
+        return resources['output_bytes']>0 and all(resources[k]<=limits[k] for k in limits)
+    except AdmissionError:
+        return False
+
+
 def valid_branch(value):
     return (isinstance(value,str) and bool(re.fullmatch(r'(?:feature|bugfix)/[a-z0-9][a-z0-9/-]{0,159}',value))
             and not value.endswith('/') and '//' not in value)
@@ -55,10 +95,34 @@ def host_snapshot(path):
                 available_disk_bytes=fs.f_bavail*fs.f_frsize)
 
 
+def host_pressure(path, policy=None):
+    """Sample actual host floors inside an existing job supervisor.
+
+    No lease is released here. The supervisor retains its normal stopped-child
+    cleanup/result contract. This is sampled protection, not a cgroup guarantee.
+    """
+    policy = policy if policy is not None else json.loads(POLICY_PATH.read_bytes())
+    if not observed_host_accounting(policy):
+        return None
+    try:
+        host = host_snapshot(path)
+    except (OSError, ValueError):
+        return 'host_observation_incomplete'
+    if any(type(host.get(key)) is not int or host[key] < 0
+           for key in ('available_memory_bytes', 'available_disk_bytes')):
+        return 'host_observation_incomplete'
+    if host['available_memory_bytes'] < policy['host']['memory_reserve_bytes']:
+        return 'host_memory_pressure'
+    if host['available_disk_bytes'] < policy['host']['disk_reserve_bytes']:
+        return 'host_disk_pressure'
+    return None
+
+
 class Pool:
     def __init__(self,path,policy=None):
         self.path=Path(path)
         self.policy=policy or json.loads(POLICY_PATH.read_text())
+        observed_host_accounting(self.policy)
         for p in (self.path,*self.path.parents):
             if p.is_symlink():raise AdmissionError('symlink_pool')
         self.path.mkdir(parents=True,exist_ok=True,mode=0o700)
@@ -109,8 +173,7 @@ class Pool:
         if not isinstance(paths,list) or (not paths and not readonly) or len(paths)>64 or len(set(paths))!=len(paths):raise AdmissionError('invalid_write_scope')
         for p in paths:scope(p)
         resources=binding['resources']
-        if not isinstance(resources,dict) or set(resources)!={'cpu_millis','memory_bytes','io_slots','output_bytes'}:raise AdmissionError('invalid_resources')
-        for k,v in resources.items():positive(v,k,k=='output_bytes')
+        resource_values(resources)
         if not isinstance(binding['task_sha256'],str) or not re.fullmatch(r'[0-9a-f]{64}',binding['task_sha256']):raise AdmissionError('invalid_task_digest')
         fingerprint=digest(binding)
         now=time.time();ttl=self.policy['symphony']['provider_proof_ttl_seconds']
@@ -129,7 +192,11 @@ class Pool:
             if len(active)>=min(self.policy['symphony']['max_concurrent_agents'],self.policy['symphony']['provider_session_ceiling'],slots):raise AdmissionError('capacity_sessions')
             for r in active:
                 if any(overlap(a,b) for a in paths for b in r['binding']['write_roots']):raise AdmissionError('ownership_conflict')
-            demands=[r['binding']['resources'] for r in active]+[resources]
+            # Maxima are still validated and enforced per job. In observed
+            # mode MemAvailable/free disk already include resident work from
+            # BOTH native and Windmill; do not charge its future maxima again.
+            demands=([resources] if observed_host_accounting(self.policy) else
+                     [r['binding']['resources'] for r in active]+[resources])
             h=self.policy['host']
             ceilings={'cpu_millis':min(self.policy['symphony']['cpu_budget_millis'],max(0,positive(host.get('cpu_millis'),'host_cpu')-h['cpu_reserve']*1000)),
                       'memory_bytes':min(self.policy['symphony']['memory_budget_bytes'],positive(host.get('available_memory_bytes'),'host_memory')-h['memory_reserve_bytes']),

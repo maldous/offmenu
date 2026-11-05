@@ -24,7 +24,7 @@ class ReplacementTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name).resolve()/'stokowski'
+        self.root = Path(self.temporary.name).resolve()/'.delivery/stokowski'
         self.runtime = self.root/'old-unit'
         self.owner = 'existing-owner'
         self.issue = 'UIF-117'
@@ -187,6 +187,62 @@ class ReplacementTests(unittest.TestCase):
         current._catalog_observed_sha256 = self.write(current.catalog, catalog)
         current.catalog_record = Mock(side_effect=lambda: json.loads(current.catalog.read_text()))
         return current
+
+    def test_actual_constructor_reopens_sealed_replacement_after_capacity64(self):
+        import stokowski_adapter as adapter
+        import stokowski_prepare as prepare
+        # Build the historical eight-slot records before freezing them.
+        self.policy['symphony'].update(max_concurrent_agents=8,provider_session_ceiling=8)
+        self.policy_sha=self.write(self.runtime/'capacity-policy.json',self.policy)
+        old=adapter.read_record(self.runtime/'current-admission.json')
+        old['policy_sha256']=self.policy_sha
+        self.previous['admission_sha256']=self.write(self.runtime/'current-admission.json',old)
+        self.relation['entry_sha256']=digest(self.previous)
+        self.dispatch['entry_sha256']=digest(self.previous);self.write(self.dispatch_path,self.dispatch)
+        current=self.current_fixture()
+        self.write(Path(self.next['runtime'])/'capacity-policy.json',self.policy)
+        seed=prepare._publication_bytes(dict(version=1,entries=[self.previous]))
+        catalog=adapter.read_record(current.catalog)
+        cfg=dict(current.config,version=1,runtime_root=str(self.root),catalog=str(current.catalog),
+            source_head='c'*40,workflow_sha256='e'*64,installation_sha256='c'*64,
+            catalog_versions=[dict(sha256=digest_value, catalog=catalog)
+                for digest_value in [hashlib.sha256(prepare._publication_bytes(catalog)).hexdigest()]])
+        new_policy=copy.deepcopy(self.policy)
+        new_policy['symphony'].update(max_concurrent_agents=64,provider_session_ceiling=64)
+        cfg['policy_sha256']=self.write(adapter.SOURCE/'tools/delivery/capacity-policy.json',new_policy)
+        config_path=current.runtime/'current.json';self.write(config_path,cfg)
+        state=dict(current.state,owner=self.owner,config_sha256=adapter.file_sha(config_path))
+        self.write(current.state_path,state)
+        before={p:p.read_bytes() for runtime in (self.runtime,Path(self.next['runtime']))
+            for p in runtime.rglob('*') if p.is_file()}
+        before[self.database]=self.database.read_bytes()
+        before[current.state_path]=current.state_path.read_bytes()
+        original_policy=(self.runtime/'capacity-policy.json').read_bytes()
+        def original_git(argv,**kwargs):
+            # Only original immutable Git-object reads are simulated. The real
+            # constructor, sealed catalog grants, refusal and SQL proof run.
+            self.assertEqual(argv[:2],['git','-C'])
+            self.assertEqual(argv[3],'show')
+            self.assertEqual(argv[4],{str(self.root/'source'):'a'*40,
+                str(self.root/'new-source'):'b'*40}[argv[2]]+':tools/delivery/capacity-policy.json')
+            return original_policy
+        with patch.object(adapter,'current_config',return_value=(cfg,config_path,{'source_root':str(adapter.SOURCE)})), \
+             patch.object(adapter,'protected_owner_bytes',side_effect=lambda p:
+                 json.dumps(dict(runtime=str(current.runtime))).encode() if Path(p).name=='binding.json' else seed), \
+             patch.object(adapter.CurrentWork,'guard'), \
+             patch.object(adapter.subprocess,'check_output',side_effect=original_git):
+            actual=adapter.CurrentWork(current.runtime,read_only=True,qualification_only=True)
+            self.assertEqual(actual._active_catalog(actual.catalog_record())[self.issue],self.next)
+            manifest=adapter.read_record(Path(self.next['runtime'])/'manifest.json')
+            with self.assertRaisesRegex(AdmissionError,'replacement_admission'):
+                actual._replacement_witness(self.previous,self.next,manifest=manifest,request_sha256='f'*64)
+            with patch.object(actual,'catalog_record',return_value=dict(version=1,entries=[self.previous])):
+                with self.assertRaises(AdmissionError):
+                    actual._replacement_witness(self.previous,self.next)
+            with patch.object(adapter.subprocess,'check_output',return_value=b'forged original policy'):
+                with self.assertRaisesRegex(AdmissionError,'current_unit_policy_not_reviewed_revision'):
+                    actual._replacement_witness(self.previous,self.next)
+        for path,raw in before.items():self.assertEqual(path.read_bytes(),raw)
 
     def test_normal_metadata_boundary_preserves_old_generation_once(self):
         current = self.current_fixture()

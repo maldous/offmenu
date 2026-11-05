@@ -9,12 +9,13 @@ from pathlib import Path
 import sqlite3
 import time
 
-from symphony_capacity import AdmissionError, host_snapshot, overlap
+from symphony_capacity import AdmissionError, host_snapshot, overlap, resource_values, observed_host_accounting
 from symphony_tasks import load_manifest, runtime_lease_ids
 
 
 def ready_refill(manifest, provider, rows, host, policy, retained=(), cancelled=False, now=None):
     now = time.time() if now is None else now
+    observed = observed_host_accounting(policy)
     result = {'status':'no-ready-work','provisional':True,'authority':'Pool.admit',
               'issue':None,'dispatch':False}
     if cancelled:
@@ -36,12 +37,16 @@ def ready_refill(manifest, provider, rows, host, policy, retained=(), cancelled=
                 'memory_bytes':min(p['memory_budget_bytes'],host['available_memory_bytes']-h['memory_reserve_bytes']),
                 'io_slots':p['io_slots'],
                 'output_bytes':host['available_disk_bytes']-h['disk_reserve_bytes']}
+    for row in active:
+        resource_values(row['binding']['resources'])
+    usage = [] if observed else [r['binding']['resources'] for r in active]
     for issue,task in sorted(manifest['tasks'].items()):
         if issue in retained:
             continue
+        resource_values(task['resources'])
         if any(overlap(a,b) for a in task['allowed_paths'] for r in active for b in r['binding']['write_roots']):
             continue
-        if any(task['resources'][key]+sum(r['binding']['resources'][key] for r in active)>limit
+        if any(task['resources'][key]+sum(r[key] for r in usage)>limit
                for key,limit in ceilings.items()):
             continue
         return dict(result,status='ready-refill',issue=issue,write_roots=task['allowed_paths'],

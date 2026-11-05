@@ -1,10 +1,11 @@
 {
   "schema_version": 1,
+  "resource_accounting": "observed-host-v1",
   "symphony": {
-    "max_concurrent_agents": 8,
+    "max_concurrent_agents": 64,
     "max_turns": 1,
     "attempt_limit": 2,
-    "provider_session_ceiling": 8,
+    "provider_session_ceiling": 64,
     "provider_proof_ttl_seconds": 300,
     "default_resources": {
       "cpu_millis": 1000,
@@ -12,9 +13,17 @@
       "io_slots": 1,
       "output_bytes": 536870912
     },
-    "cpu_budget_millis": 8000,
-    "memory_budget_bytes": 12884901888,
-    "io_slots": 8,
+    "resource_profiles": {
+      "light": {
+        "cpu_millis": 125,
+        "memory_bytes": 536870912,
+        "io_slots": 0.125,
+        "output_bytes": 16777216
+      }
+    },
+    "cpu_budget_millis": 27000,
+    "memory_budget_bytes": 57982058496,
+    "io_slots": 40,
     "pool_path": "/home/user/src/offmenu-data/runtime/symphony-capacity"
   },
   "windmill": {
