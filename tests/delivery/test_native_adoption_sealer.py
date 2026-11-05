@@ -186,8 +186,16 @@ class SealerTests(unittest.TestCase):
         package=rec('native-adoption-source-package-v1',source=after,files=pins,static_manifest=static,
             import_closure=imports,git_evidence=git,git_index=gi,fixed_siblings=m.FIXED_SIBLINGS,locations=locations)
         tp=put(prefix+'package',package)
+        original_refs=[];source_witnesses=[]
+        for purpose in ('qualification','attempt'):
+            raw=(f'{{ "fixture-original" : "{purpose}", "epoch" : "{after["head"]}" }}\n').encode()
+            original=self.ref(prefix+'user-original-'+purpose,raw)
+            Path(original['path']).chmod(0o600)
+            witness=self.evidence/('sealed-'+purpose+'-'+after['head']+'.json')
+            witness.write_bytes(raw);witness.chmod(0o444)
+            original_refs.append(original);source_witnesses.append(dict(path=str(witness),sha256=m.sha(raw)))
         unit={'identifier':'UNIT-1','project_id':scope['projects'][0]['project_id'],'role':'native-coding-v1',
-            'version':1,'kind':'native-adoption-original-unit-v1','identityRef':put(prefix+'identity',rec('native-adoption-unit-identity-v1',category='native-unit',fingerprint='a'*64,evidence=ev,reader='CurrentWork.gate_binding')),'sourceRef':ev,'generation':None,'original_qualification':ev,'original_attempt':ev}
+            'version':1,'kind':'native-adoption-original-unit-v1','identityRef':put(prefix+'identity',rec('native-adoption-unit-identity-v1',category='native-unit',fingerprint='a'*64,evidence=ev,reader='CurrentWork.gate_binding')),'sourceRef':ev,'generation':None,'original_qualification':original_refs[0],'original_attempt':original_refs[1]}
         def selected(ep,pinmap):
             return {'binding':{'issue_id':'00000000-0000-4000-8000-000000000003','project_id':unit['project_id'],
                 'owner':'fixture','packet_sha256':'d'*64,'operation_id':'c'*64,'phase':'integration','unit_sha256':'a'*64},'packet':ev,
@@ -277,7 +285,7 @@ class SealerTests(unittest.TestCase):
             source=before,**factrefs,
             original_units=[unit],semantic_consumers=consumers,authority=ev,
             proof_freshness={'max_age_seconds':300,'max_future_skew_seconds':5,'authority':ev},
-            provenance={'requirements':[ev],'current_observations':list({v['path']:v for v in observed_refs.values()}.values()),'construction':'direct-authoritative-v1',
+            provenance={'requirements':[ev],'current_observations':list({v['path']:v for v in [*observed_refs.values(),*source_witnesses]}.values()),'construction':'direct-authoritative-v1',
                 'retained_fact_fingerprint':'d'*64,'intent_nonce':nonce})
         cf=put(prefix+'current-facts',facts)
         changes=[];masked=copy.deepcopy(state)
@@ -745,6 +753,72 @@ class SealerTests(unittest.TestCase):
             with patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)), \
                  patch.object(m,'load_root',side_effect=lambda r:declared if r==fact['authorised_payload'] else load(r)):
                 with self.assertRaises(m.Refused):m.typed_inputs(op,current,proposal)
+
+    def test_original_refs_are_preserved_and_only_sealed_byte_witnesses_are_opened(self):
+        ref,ph,op,current,proposal=self.v1_fixture(selection_purpose='metadata-recovery')
+        unit=current['original_units'][0];before=copy.deepcopy(unit)
+        originals=[unit['original_qualification'],unit['original_attempt']]
+        witnesses=[next(r for r in current['provenance']['current_observations'] if r['sha256']==original['sha256'])
+                   for original in originals]
+        read=m.read_ref;calls=[]
+        def bounded(r,**kw):
+            self.assertNotIn(r['path'],[v['path'] for v in originals])
+            calls.append((copy.deepcopy(r),dict(kw)))
+            # Other fixture approvals retain their explicit existing metadata
+            # seam. The new witness boundary uses real no-follow/0444/ACL/hash
+            # checks and only the narrowly modeled evidence UID namespace.
+            return read(r,**kw) if r in witnesses else read(r)
+        with patch.object(m,'read_ref',side_effect=bounded),patch.object(m.os,'open',wraps=m.os.open) as opened:
+            m.typed_inputs(op,current,proposal)
+            for original,witness in zip(originals,witnesses):
+                self.assertEqual(m.original_metadata_witness(current,original),Path(witness['path']).read_bytes())
+        self.assertEqual(unit,before)
+        for original,witness in zip(originals,witnesses):
+            self.assertEqual(stat.S_IMODE(Path(original['path']).stat().st_mode),0o600)
+            self.assertEqual(Path(original['path']).read_bytes(),Path(witness['path']).read_bytes())
+            self.assertIn((witness,{'sealed':True}),calls)
+            self.assertFalse(any(c.args[0] in (original['path'],Path(original['path']).name) for c in opened.call_args_list))
+        # Root sourceRef/identity.evidence still use strict direct reads; they
+        # cannot borrow the new original-qualification/attempt witness path.
+        for strict in (unit['sourceRef'],m.obj(read(unit['identityRef']))['evidence']):
+            def preserve_strict(r,**kw):
+                return read(r,**kw) if r==strict or r in witnesses else read(r)
+            with patch.object(m,'read_ref',side_effect=preserve_strict):
+                with self.assertRaisesRegex(m.Refused,'root_directory_custody'):
+                    m.typed_inputs(op,current,proposal)
+
+    def test_original_metadata_witness_missing_ambiguous_wrong_hash_and_private_ref_refuse(self):
+        _,_,_,current,_=self.v1_fixture()
+        original=current['original_units'][0]['original_qualification']
+        witness=next(r for r in current['provenance']['current_observations'] if r['sha256']==original['sha256'])
+        cases=[]
+        missing=copy.deepcopy(current);missing['provenance']['current_observations'].remove(witness)
+        cases.append((missing,original,'original_metadata_unique_witness'))
+        ambiguous=copy.deepcopy(current);ambiguous['provenance']['current_observations'].append(copy.deepcopy(witness))
+        cases.append((ambiguous,original,'original_metadata_unique_witness'))
+        cases.append((current,dict(original,sha256='0'*64),'original_metadata_unique_witness'))
+        cases.append((current,dict(original,path='/etc/private-original.json'),'private_metadata_forbidden'))
+        private=copy.deepcopy(current)
+        for r in private['provenance']['current_observations']:
+            if r==witness:r['path']='/opt/offmenu-publisher/private-witness.json'
+        cases.append((private,original,'private_metadata_forbidden'))
+        same=copy.deepcopy(current)
+        for r in same['provenance']['current_observations']:
+            if r==witness:r['path']=original['path']
+        cases.append((same,original,'original_metadata_separate_witness'))
+        for facts,ref,reason in cases:
+            with self.subTest(reason=reason),patch.object(m,'read_ref') as read:
+                with self.assertRaisesRegex(m.Refused,reason):m.original_metadata_witness(facts,ref)
+                read.assert_not_called()
+        path=Path(witness['path']);raw=path.read_bytes()
+        path.chmod(0o644);path.write_bytes(raw+b' ');path.chmod(0o444)
+        with self.assertRaisesRegex(m.Refused,'unstable_or_changed_input'):
+            m.original_metadata_witness(current,original)
+        path.chmod(0o644);path.write_bytes(raw);path.chmod(0o444)
+        # Physical Root witness custody is required even with the right SHA.
+        self.custody_overrides[str(path)]={'st_uid':1000}
+        with self.assertRaisesRegex(m.Refused,'root_approval_custody'):
+            m.original_metadata_witness(current,original)
 
     def test_create_only_v1_completed_reconcile_is_readonly_partial_unknown_no_replay(self):
         ref,ph,op,_,_=self.v1_fixture();_,_,target,outputs=self.prepare_v1(ref,ph)

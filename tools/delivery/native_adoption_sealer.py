@@ -281,6 +281,19 @@ def current_payloads(op,current,*,fresh=True):
     return payloads,observations
 
 
+def original_metadata_witness(current, original):
+    """Retain the getter Ref; read only its unique sealed byte witness."""
+    metadata_reference(original)
+    matches=[]
+    for ref in current['provenance']['current_observations']:
+        metadata_reference(ref)
+        if ref['sha256']==original['sha256']:matches.append(ref)
+    need(len(matches)==1,'original_metadata_unique_witness')
+    witness=matches[0]
+    need(witness['path']!=original['path'],'original_metadata_separate_witness')
+    return read_ref(witness,sealed=True)
+
+
 def selection_purposes(current, identifiers):
     """Join existing Root stage intent; this does not qualify SDK observations."""
     consumers=current['semantic_consumers']
@@ -429,8 +442,10 @@ def typed_inputs(op,current,proposal,*,fresh=True):
                  ('retained-intake','stokowski_prepare.owner_policy_web_intake')),'original_unit_identity')
         need((unit['generation'] is None if identity['category']=='native-unit' else
              type(unit['generation']) is str and re.fullmatch('[0-9a-f]{64}',unit['generation'])), 'original_generation_category')
-        for ref in (identity['evidence'],unit['sourceRef'],unit['original_qualification'],unit['original_attempt']):
+        for ref in (identity['evidence'],unit['sourceRef']):
             read_ref(metadata_reference(ref),sealed=True)
+        for ref in (unit['original_qualification'],unit['original_attempt']):
+            original_metadata_witness(current,ref)
         need(set(row)=={'identifier','before_fingerprint','after_fingerprint','invariant_identity','invariant_source','invariant_generation'}
              and row['before_fingerprint']==fingerprint(before) and row['after_fingerprint']==fingerprint(after)
              and row['invariant_identity']==identity['fingerprint'] and row['invariant_source']==unit['sourceRef']['sha256']
