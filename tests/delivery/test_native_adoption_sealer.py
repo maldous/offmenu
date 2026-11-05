@@ -154,6 +154,64 @@ class SealerTests(unittest.TestCase):
         p.unlink();p.symlink_to(self.repo/'tools/delivery/helper.py')
         with self.assertRaises(OSError):m.source_bytes(index,pins,*args)
 
+    def assert_closure(self, selected, epoch):
+        index=dict(**epoch,source_root=str(self.repo),files={
+            name:dict(path=str(self.repo/name),sha256=m.sha(self.files[name]),
+                      bytes=len(self.files[name]),uid=os.getuid()) for name in selected})
+        return m.source_bytes(index,{name:ref['sha256'] for name,ref in index['files'].items()},
+                              epoch['head'],epoch['tree'])
+
+    def test_python_relative_alias_complete_and_omitted_namespace_dependency(self):
+        self.files['tools/delivery/worker.py']=b'from . import helper\n'
+        epoch=self.commit()
+        self.assertEqual(len(self.assert_closure(self.files,epoch)),2)
+        with self.assertRaises(m.Refused):self.assert_closure(['tools/delivery/worker.py'],epoch)
+
+    def test_js_parent_relative_complete_and_omitted_dependency(self):
+        self.files.update({'tools/delivery/js/main.mjs':b"import '../dep.mjs';\n",
+                           'tools/delivery/dep.mjs':b'// dependency\n'})
+        epoch=self.commit();selected=['tools/delivery/js/main.mjs','tools/delivery/dep.mjs']
+        self.assertEqual(len(self.assert_closure(selected,epoch)),2)
+        with self.assertRaises(m.Refused):self.assert_closure(selected[:1],epoch)
+
+    def test_relative_python_packages_modules_attributes_and_parent_namespace(self):
+        self.files.update({'tools/delivery/__init__.py':b'VALUE = 1\n',
+                           'tools/delivery/helper.py':b'def answer(): return 42\n',
+                           'tools/delivery/worker.py':b'from . import helper, VALUE\nfrom .helper import answer\n'})
+        epoch=self.commit()
+        self.assertEqual(len(self.assert_closure(self.files,epoch)),3)
+        for omitted in ('tools/delivery/helper.py','tools/delivery/__init__.py'):
+            with self.subTest(omitted=omitted),self.assertRaises(m.Refused):
+                self.assert_closure([n for n in self.files if n!=omitted],epoch)
+        self.files.update({'src/offmenu/delivery/worker.py':b'from .. import helper\n',
+                           'src/offmenu/helper.py':b'# namespace dependency\n'})
+        epoch=self.commit();selected=['src/offmenu/delivery/worker.py','src/offmenu/helper.py']
+        self.assertEqual(len(self.assert_closure(selected,epoch)),2)
+        with self.assertRaises(m.Refused):self.assert_closure(selected[:1],epoch)
+
+    def test_relative_python_unresolved_and_escape_refuse(self):
+        for raw in (b'from . import missing\n',b'from .missing import value\n',
+                    b'from .... import helper\n'):
+            with self.subTest(raw=raw):
+                self.files['tools/delivery/worker.py']=raw;epoch=self.commit()
+                with self.assertRaises(m.Refused):self.assert_closure(self.files,epoch)
+        self.files['src/offmenu/delivery/worker.py']=b'from ... import outside\n'
+        self.files['src/outside.py']=b'# outside package root\n';epoch=self.commit()
+        with self.assertRaisesRegex(m.Refused,'relative_import_escape'):
+            self.assert_closure(['src/offmenu/delivery/worker.py','src/outside.py'],epoch)
+
+    def test_relative_js_multiple_parents_exports_dynamic_literal_unresolved_escape(self):
+        self.files.update({'tools/delivery/js/deep/main.mjs':b"export * from '../../dep.mjs';\nimport('../../dep.mjs');\n",
+                           'tools/delivery/dep.mjs':b'// dependency\n'})
+        epoch=self.commit();selected=['tools/delivery/js/deep/main.mjs','tools/delivery/dep.mjs']
+        self.assertEqual(len(self.assert_closure(selected,epoch)),2)
+        with self.assertRaises(m.Refused):self.assert_closure(selected[:1],epoch)
+        for raw in (b"import '../missing.mjs';\n",b"import '../../../../../escape.mjs';\n",
+                    b"import '../%2e%2e/dep.mjs';\n"):
+            with self.subTest(raw=raw):
+                self.files['tools/delivery/js/deep/main.mjs']=raw;epoch=self.commit()
+                with self.assertRaises(m.Refused):self.assert_closure(selected,epoch)
+
     def test_path_hash_alias_and_output_collisions(self):
         for p in ('../escape','a/../b','a//b','/absolute'):
             with self.assertRaises(m.Refused):m.path_parts(p,False)

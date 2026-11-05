@@ -608,7 +608,14 @@ files:{relativePath:completeRef}}`. Root approves its exact source checkout belo
 of the target controller pins, publisher source/code pins and import manifest.
 Every overlapping pin must agree. Actual Git top-level, HEAD, tree and every blob
 must match physical stable bytes. Python local static imports, package initializers
-and literal JS imports must be included. Dynamic/external runtime dependencies
+and literal JS imports must be included. Python relative from-imports resolve
+both modules and aliases against Git files/packages/namespaces, including existing
+package initializers. Missing local aliases must have a statically declared
+attribute in the referenced module; dynamic-only package exports remain held.
+Literal JS `./` and `../` imports (including exports and literal dynamic imports)
+normalize within the repository and require an exact Git file in the closure.
+Unresolved targets, repository/package-root escapes and encoded/unsupported local
+specifier forms refuse without executing source. Dynamic/external runtime dependencies
 still require the existing Root runtime and actual actor import qualification;
 this bootstrap does not claim that qualification. Closure size is bounded, never
 hardcoded to a revision's observed file count.

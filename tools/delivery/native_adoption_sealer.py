@@ -187,6 +187,64 @@ def source_bytes(index, expected, head, tree):
                     if init in inventory:need(init in raws,'missing_package_init')
                 return
         need(attribute or not module.startswith('offmenu.'),'unresolved_offmenu_import')
+    def relative_module(base):
+        # Git inventory distinguishes a local file/package from a namespace.
+        # Include both candidates on ambiguous layouts rather than guess loaders.
+        path_parts(base,False)
+        files=[v for v in (base+'.py',base+'/__init__.py') if v in inventory]
+        for local in files:need(local in raws,'missing_local_import')
+        namespace=any(v.startswith(base+'/') for v in inventory)
+        need(files or namespace,'unresolved_relative_import')
+        return files
+
+    def exported_names(files):
+        # Bounded static attribute support, without importing package initializers.
+        names=set()
+        for local in files:
+            for item in ast.parse(raws[local],filename=local).body:
+                if isinstance(item,(ast.FunctionDef,ast.AsyncFunctionDef,ast.ClassDef)):
+                    names.add(item.name)
+                elif isinstance(item,(ast.Assign,ast.AnnAssign)):
+                    targets=item.targets if isinstance(item,ast.Assign) else [item.target]
+                    names.update(n.id for target in targets for n in ast.walk(target)
+                                 if isinstance(n,ast.Name) and isinstance(n.ctx,ast.Store))
+                elif isinstance(item,(ast.Import,ast.ImportFrom)):
+                    names.update(n.asname or n.name.split('.')[0] for n in item.names)
+        return names
+
+    def require_relative(node, importer):
+        parts=list(PurePosixPath(importer).parent.parts)
+        # src is a source root, not an importable parent of offmenu packages.
+        minimum=1 if parts[0]=='src' else 0
+        keep=len(parts)-node.level+1
+        need(keep>minimum,'relative_import_escape')
+        base='/'.join(parts[:keep])
+        if node.module:base+='/'+node.module.replace('.','/')
+        files=relative_module(base)
+        exports=exported_names(files)
+        for alias in node.names:
+            if alias.name=='*':
+                need(files,'unresolved_relative_star_import')
+                continue
+            child=base+'/'+alias.name.replace('.','/')
+            if any(v in inventory for v in (child+'.py',child+'/__init__.py')) or any(v.startswith(child+'/') for v in inventory):
+                relative_module(child)
+            else:need(alias.name in exports,'unresolved_relative_import')
+
+    def require_js(dep, importer):
+        need('\\' not in dep and '%' not in dep and '?' not in dep and '#' not in dep
+             and not any(ord(c)<32 for c in dep),'unsupported_relative_js_import')
+        parts=list(PurePosixPath(importer).parent.parts)
+        for part in dep.split('/'):
+            if part=='.':continue
+            if part=='..':
+                need(parts,'relative_import_escape');parts.pop()
+            else:
+                need(part,'unresolved_relative_js_import');parts.append(part)
+        resolved='/'.join(parts);path_parts(resolved,False)
+        need(resolved in inventory,'unresolved_relative_js_import')
+        need(resolved in raws,'missing_js_import')
+
     for name,raw in raws.items():
         if name.endswith('.py'):
             for parent in PurePosixPath(name).parents:
@@ -197,10 +255,7 @@ def source_bytes(index, expected, head, tree):
                     for item in node.names:require_module(item.name,str(PurePosixPath(name).parent))
                 elif isinstance(node,ast.ImportFrom):
                     if node.level:
-                        parts=list(PurePosixPath(name).parent.parts)
-                        need(node.level<=len(parts),'relative_import_level')
-                        base='/'.join(parts[:len(parts)-node.level+1])
-                        require_module((node.module or '').replace('.','/'),base)
+                        require_relative(node,name)
                     elif node.module:
                         sibling=str(PurePosixPath(name).parent)
                         require_module(node.module,sibling)
@@ -209,9 +264,8 @@ def source_bytes(index, expected, head, tree):
                             # attribute or an actual local module; check the latter.
                             require_module(node.module+'.'+item.name,sibling,attribute=True)
         elif name.endswith(('.mjs','.js')):
-            for dep in re.findall(r"(?:from\s*|import\s*\(?\s*)['\"](\./[^'\"]+)['\"]",raw.decode()):
-                resolved=str(PurePosixPath(name).parent/dep[2:])
-                need(resolved in raws,'missing_js_import')
+            for dep in re.findall(r"(?:from\s*|import\s*\(?\s*)['\"](\.{1,2}/[^'\"]+)['\"]",raw.decode()):
+                require_js(dep,name)
     return {'candidate-source/'+name:raw for name,raw in raws.items()}
 
 
