@@ -604,11 +604,17 @@ class CanonicalGuardTests(unittest.TestCase):
         with adoption.sqlite3.connect(database) as db:
             db.execute('CREATE TABLE leases (id TEXT,status TEXT)');db.execute("INSERT INTO leases VALUES ('original','finished')")
         (runtime/'capacity-policy.json').write_bytes(adoption.wire(dict(symphony=dict(pool_path=str(pool)))))
+        (runtime/'capacity-policy.json').chmod(0o600)
         state=self.root/'publisher-state';(state/'integration').mkdir(parents=True)
         locks=(runtime.parent/'coordinator.lock',runtime/'coordinator.lock',state/'integration/repository-owner.lock')
         fds=[]
-        for path in locks:
-            path.write_bytes(b'');path.chmod(0o600);fd=os.open(path,os.O_RDWR);fds.append(fd);self.addCleanup(os.close,fd)
+        for index,path in enumerate(locks):
+            path.write_bytes(b'');path.chmod(0o664 if index<2 else 0o600)
+            fd=os.open(path,os.O_RDWR);fds.append(fd);self.addCleanup(os.close,fd)
+        mutable=adoption._BoundMutableData(str(runtime),str(self.root))
+        for path in locks[:2]:mutable.allow(path,'lock')
+        mutable.allow(runtime/'capacity-policy.json','capacity')
+        mutable.capacity_sha256=adoption.digest((runtime/'capacity-policy.json').read_bytes())
         package=f.value(f.operation['source_package']);package['locations'].update(
             installed_runtime_root=str(runtime),installed_source_root=str(self.root/'source'))
         f.operation['source_package']=f.put('kernel-package.json',package)
@@ -623,9 +629,9 @@ class CanonicalGuardTests(unittest.TestCase):
         real_fstat=os.fstat;real_lstat=Path.lstat
         def root_info(info):
             values=list(info);values[4]=0;return os.stat_result(values)
-        def fstat(fd): return root_info(real_fstat(fd)) if fd in fds else real_fstat(fd)
+        def fstat(fd): return root_info(real_fstat(fd)) if fd==fds[2] else real_fstat(fd)
         def lstat(path,*args,**kwargs):
-            info=real_lstat(path,*args,**kwargs);return root_info(info) if path in locks else info
+            info=real_lstat(path,*args,**kwargs);return root_info(info) if path==locks[2] else info
         def pinned(ref):
             path=Path(ref['path'])
             return path.read_bytes() if ref['path'].startswith(str(self.root)) and path.is_file() else b'approved'
@@ -638,16 +644,17 @@ class CanonicalGuardTests(unittest.TestCase):
             context.enter_context(patch.object(Path,'lstat',autospec=True,side_effect=lstat))
             for name,value in (('STATE',str(state)),('_KERNEL_PROC',proc),('_KERNEL_CGROUP',cgroup)):
                 context.enter_context(patch.object(adoption,name,value))
-            observation=adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds))
+            observation=adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds),mutable_data=mutable)
             self.assertEqual(observation['actor_uid'],0);self.assertEqual(len(observation['locks']),3)
+            self.assertEqual([row['uid'] for row in observation['locks']],[1000,1000,0])
             self.assertEqual(observation['owned_pids'],[]) # CQ is not this runtime/service.
             (cq/'cmdline').write_bytes(('/usr/bin/python\0'+str(self.root/'source/tools/delivery/worker.py')+'\0').encode())
             with self.assertRaisesRegex(ValueError,'actual_descendants_locks_or_freshness'):
-                adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds))
+                adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds),mutable_data=mutable)
             (cq/'cmdline').write_bytes(b'/usr/bin/python\0/home/user/src/cq/tools/worker.py\0')
             with adoption.sqlite3.connect(database) as db: db.execute("UPDATE leases SET status='uncertain'")
             with self.assertRaisesRegex(ValueError,'actual_pool_inflight_or_unknown'):
-                adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds))
+                adoption.root_kernel_observation(trusted,adoption._guard_digest(asdict(trusted)),tuple(fds),mutable_data=mutable)
 
     def test_render_references_exact_git_backed_file_unchanged_across_operations(self):
         f=self.fixture;repo=self.root/'git';relative='tools/delivery/native_adoption_operator.py'
@@ -675,7 +682,7 @@ class CanonicalGuardTests(unittest.TestCase):
 
     def test_standalone_file_has_only_stdlib_top_level_imports(self):
         tree=ast.parse(Path(adoption.__file__).read_text())
-        allowed={'argparse','ast','contextlib','copy','ctypes','dataclasses','fcntl','sqlite3','time','datetime','hashlib','json','os',
+        allowed={'argparse','ast','contextlib','copy','ctypes','dataclasses','fcntl','sqlite3','time','datetime','hashlib','json','os','signal',
                  'pathlib','re','stat','subprocess','sys'}
         imports=set()
         for node in tree.body:
@@ -1815,7 +1822,7 @@ class InstallDestinationTests(unittest.TestCase):
         cut=self.save('test-cut',dict(quiescent_state=self.header['current_state']))
         kernel=self.save('test-kernel',dict(evidence=cut))
         with patch.object(adoption,'_root_boundary') as boundary,patch.object(adoption,'_root_evidence_bytes',side_effect=retain),\
-             patch.object(self.data_scope,'mutation_permissions'),\
+             patch.object(self.data_scope,'private_capture_custody'),\
              patch.object(adoption,'_root_cut_state',return_value=self.proposal['target_state']):
             adoption._root_install_runtime(self.context,qualified,self.target_binding,(7,8,9),kernel_before=kernel)
         self.assertGreater(boundary.call_count,len(manifest['files']))
@@ -2549,7 +2556,7 @@ class BoundMutableDataFDTests(unittest.TestCase):
         self.addCleanup(temp.cleanup);self.base=Path(temp.name)
         self.approved=self.base/'approved';self.approved.mkdir()
         self.app=self.base/'application';self.app.mkdir();self.app.chmod(0o775)
-        self.runtime=self.app/'owner';self.runtime.mkdir();self.runtime.chmod(0o755)
+        self.runtime=self.app/'owner';self.runtime.mkdir();self.runtime.chmod(0o700)
         self.state=self.runtime/'current-owner.json';self.state.write_bytes(b'{"whole":"F","unknown":[1,2]}\n');self.state.chmod(0o600)
         self.catalog=self.app/'catalog.json';self.catalog.write_bytes(b'{"original":"catalog"}\n');self.catalog.chmod(0o600)
         self.template=self.runtime/'review-template.json';self.template.write_bytes(b'{"review":"old"}\n');self.template.chmod(0o640)
@@ -2578,7 +2585,7 @@ class BoundMutableDataFDTests(unittest.TestCase):
         self.binding=dict(schema='protected-current-owner-v1',runtime=str(self.runtime),source_root=str(self.source),
             config_sha256='c'*64,catalog_sha256=adoption.digest(self.catalog.read_bytes()),python_sha256='d'*64)
         self.binding_ref=root_data('binding.json',self.binding)
-        self.context=dict(operation=dict(operation_id='e'*64,current_facts=facts,baseline=baseline),
+        self.context=dict(directory=self.approved,operation=dict(operation_id='e'*64,current_facts=facts,baseline=baseline),
             proposal=dict(configuration=cfgref,target_state=target,selected_header=header),
             package=dict(locations=dict(installed_runtime_root=str(self.runtime),installed_source_root=str(self.source),
                 prepared_source_root=str(self.source/'prepared'),artifact_root=str(self.base/'sealed'),root_directory=str(self.base/'sealed/root'))))
@@ -2589,25 +2596,30 @@ class BoundMutableDataFDTests(unittest.TestCase):
         def approved(ref):
             self.assertTrue(Path(ref['path']).is_relative_to(self.approved))
             raw=Path(ref['path']).read_bytes();self.assertEqual(adoption.digest(raw),ref['sha256']);return raw
+        real_directory=adoption._root_directory
+        def authority_directory(path):
+            return Path(path) if Path(path)==self.approved else real_directory(path)
         for seam in (patch.object(adoption.os,'getuid',return_value=0),patch.object(adoption.os,'geteuid',return_value=0),
                 patch.object(adoption,'_CURRENT_BINDING',Path(self.binding_ref['path'])),
                 patch.object(adoption,'root_custody',side_effect=authority_custody),
+                patch.object(adoption,'_root_directory',side_effect=authority_directory),
                 patch.object(adoption,'_guard_protected',side_effect=approved)):
             seam.start();self.addCleanup(seam.stop)
         self.scope=adoption._root_mutable(self.context)
-        # This unprivileged fixture cannot create Root-owned DATA. Model only
-        # that unavailable authority condition; leases, handles, permissions,
-        # namespace, CAS, writes and readback are real. Separate negatives call
-        # the unpatched production qualification on actual UID1000 data.
-        self.real_mutation_permissions=self.scope.mutation_permissions
-        def root_data_permissions(parent,original):
-            directory=os.fstat(parent);leaf=os.fstat(original)
-            self.assertEqual(directory.st_uid,1000);self.assertEqual(leaf.st_uid,1000)
-            adoption.need(not (directory.st_mode|leaf.st_mode)&0o022,
-                          'Root_data_mutation_exclusion_unproved')
-            self.scope.attributes(parent);self.scope.attributes(original)
-        seam=patch.object(self.scope,'mutation_permissions',side_effect=root_data_permissions)
+        # Only unavailable Root-private OUTPUT custody is modelled. Actual
+        # UID1000 data ownership/namespace permissions need no exception.
+        self.real_capture_custody=self.scope.private_capture_custody
+        def root_capture_custody(fd):
+            info=os.fstat(fd);self.assertEqual(info.st_uid,1000)
+            adoption.need(adoption.stat.S_ISDIR(info.st_mode) and adoption.stat.S_IMODE(info.st_mode)==0o700,
+                          'Root_data_private_capture_custody')
+            self.scope.attributes(fd)
+        seam=patch.object(self.scope,'private_capture_custody',side_effect=root_capture_custody)
         seam.start();self.addCleanup(seam.stop)
+
+    def capture_path(self,path=None):
+        path=self.state if path is None else path
+        return self.approved/('e'*64+'-data-'+adoption.digest(str(path).encode()))
 
     def write(self,path=None,raw=b'{"whole":"TQ","unknown":[1,2]}\n',metadata=None):
         path=self.state if path is None else path
@@ -2620,6 +2632,7 @@ class BoundMutableDataFDTests(unittest.TestCase):
         os.setxattr(self.state,'user.custody-test',b'preserve')
         before=self.scope.read(self.state)[1];catalog=self.catalog.read_bytes();selected=self.selection.read_bytes()
         self.write(metadata=before)
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),b'{"whole":"F","unknown":[1,2]}\n')
         self.assertEqual(self.state.read_bytes(),b'{"whole":"TQ","unknown":[1,2]}\n')
         after=self.scope.read(self.state)[1]
         self.assertEqual({k:after[k] for k in ('uid','gid','mode','attribute_pins')},
@@ -2713,27 +2726,33 @@ class BoundMutableDataFDTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'full_CAS'):self.write(metadata=metadata)
 
     def test_namespace_race_at_replace_writes_only_original_FD_then_holds_unknown_prefix(self):
-        metadata=self.scope.read(self.state)[1];real_replace=os.replace;old=self.base/'original-directory'
-        def rename_before_replace(src,dst,**kwargs):
-            self.app.rename(old);self.runtime.mkdir(parents=True)
-            self.state.write_bytes(b'substitution trap');self.state.chmod(0o600)
-            return real_replace(src,dst,**kwargs)
-        with patch.object(adoption.os,'replace',side_effect=rename_before_replace),self.assertRaisesRegex(ValueError,'namespace_changed'):
+        metadata=self.scope.read(self.state)[1];rename=self.scope.rename_no_replace;old=self.base/'original-directory'
+        def rename_before_replace(source,name,target,destination):
+            if destination=='original.json':
+                self.app.rename(old);self.runtime.mkdir(parents=True)
+                self.state.write_bytes(b'substitution trap');self.state.chmod(0o600)
+            return rename(source,name,target,destination)
+        with patch.object(self.scope,'rename_no_replace',side_effect=rename_before_replace),self.assertRaisesRegex(ValueError,'namespace_changed'):
             self.write(metadata=metadata)
         self.assertEqual(self.state.read_bytes(),b'substitution trap')
-        self.assertEqual((old/'owner/current-owner.json').read_bytes(),b'{"whole":"TQ","unknown":[1,2]}\n')
+        self.assertFalse((old/'owner/current-owner.json').exists())
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),b'{"whole":"F","unknown":[1,2]}\n')
         # A post-effect hold makes no claim that every rename race prevented a
         # prefix effect; the path swap did NOT redirect the approved FD write.
 
-    def test_lock_file_retains_existing_Root_owner_requirement(self):
-        path=self.runtime/'coordinator.lock';path.touch();path.chmod(0o600)
-        with self.assertRaisesRegex(ValueError,'lock_owner'):self.scope.open_lock(path)
+    def test_lock_file_qualifies_exact_application_role_owner_mode_and_identity(self):
+        path=self.runtime/'coordinator.lock';path.touch();path.chmod(0o664)
+        fd=self.scope.open_lock(path)
+        try:self.assertEqual(os.fstat(fd).st_ino,path.stat().st_ino)
+        finally:os.close(fd)
+        path.chmod(0o666)
+        with self.assertRaisesRegex(ValueError,'file_metadata'):self.scope.open_lock(path)
 
-    def test_actual_user_owned_destination_holds_before_temporary_or_replace(self):
+    def test_unqualified_Root_capture_holds_without_mutating_user_data(self):
         before=self.state.read_bytes()
-        with patch.object(self.scope,'mutation_permissions',side_effect=self.real_mutation_permissions),\
-             patch.object(adoption.os,'replace') as replace,\
-             self.assertRaisesRegex(ValueError,'mutation_exclusion_unproved'):
+        with patch.object(self.scope,'private_capture_custody',side_effect=self.real_capture_custody),\
+             patch.object(self.scope,'rename_no_replace') as replace,\
+             self.assertRaisesRegex(ValueError,'private_capture_custody'):
             self.write()
         replace.assert_not_called();self.assertEqual(self.state.read_bytes(),before)
         self.assertEqual(list(self.runtime.glob('.*.native-*')),[])
@@ -2761,8 +2780,8 @@ class BoundMutableDataFDTests(unittest.TestCase):
         self.assertEqual(commands,[adoption.fcntl.F_SETLEASE])
 
     def test_same_leaf_writer_after_final_CAS_is_kernel_blocked_and_prefix_holds(self):
-        before=self.state.read_bytes();real_replace=os.replace;attempts=[]
-        def mutate_after_final_CAS(src,dst,**kwargs):
+        before=self.state.read_bytes();rename=self.scope.rename_no_replace;attempts=[]
+        def mutate_after_final_CAS(source,name,target,destination):
             # Exactly the independent125 interval. O_NONBLOCK avoids waiting
             # for the kernel lease timeout in this single-threaded probe.
             try:writer=os.open(self.state,os.O_WRONLY|os.O_TRUNC|os.O_NONBLOCK)
@@ -2772,27 +2791,95 @@ class BoundMutableDataFDTests(unittest.TestCase):
                 finally:os.close(writer)
                 self.fail('uncooperative final-interval writer was not excluded')
             self.assertEqual(self.state.read_bytes(),before)
-            return real_replace(src,dst,**kwargs)
-        with patch.object(adoption.os,'replace',side_effect=mutate_after_final_CAS),\
+            return rename(source,name,target,destination)
+        with patch.object(self.scope,'rename_no_replace',side_effect=mutate_after_final_CAS),\
              self.assertRaisesRegex(ValueError,'write_lease_changed'):
             self.write()
         self.assertEqual(attempts,['kernel-blocked-before-truncate'])
-        self.assertEqual(self.state.read_bytes(),b'{"whole":"TQ","unknown":[1,2]}\n')
-        # The actual rename prefix remains. The break-pending kernel state
-        # makes success impossible, even though installed readback would match.
+        self.assertFalse(self.state.exists())
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),before)
+        # Actual prestate capture remains; the break-pending kernel condition
+        # holds BEFORE installing TQ. No concurrent Q was overwritten/lost.
 
-    def test_unproven_group_writable_parent_holds_even_with_Root_UID_authority_seam(self):
-        self.runtime.chmod(0o775)
-        with self.assertRaisesRegex(ValueError,'mutation_exclusion_unproved'):self.write()
+    def test_private_capture_permission_drift_holds_before_any_data_capture(self):
+        capture=self.scope.private_capture_custody
+        def unsafe(fd):
+            os.fchmod(fd,0o775);return capture(fd)
+        with patch.object(self.scope,'private_capture_custody',side_effect=unsafe),\
+             self.assertRaisesRegex(ValueError,'private_capture_custody'):self.write()
+        self.assertEqual(self.state.read_bytes(),b'{"whole":"F","unknown":[1,2]}\n')
+
+    def test_final_interval_replaced_leaf_is_retained_and_never_overwritten(self):
+        rename=self.scope.rename_no_replace;concurrent=b'{"whole":"concurrent-new-Q"}\n'
+        replacement=self.runtime/'concurrent.json';replacement.write_bytes(concurrent);replacement.chmod(0o600)
+        def replace_before_capture(source,name,target,destination):
+            if destination=='original.json':os.replace(replacement,self.state)
+            return rename(source,name,target,destination)
+        with patch.object(self.scope,'rename_no_replace',side_effect=replace_before_capture),\
+             self.assertRaisesRegex(ValueError,'captured_prestate_changed'):
+            self.write()
+        self.assertFalse(self.state.exists())
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),concurrent)
+        self.assertEqual((self.capture_path()/'candidate.json').read_bytes(),b'{"whole":"TQ","unknown":[1,2]}\n')
+
+    def test_creation_in_capture_install_gap_wins_without_overwrite(self):
+        rename=self.scope.rename_no_replace;before=self.state.read_bytes();concurrent=b'{"whole":"gap-new-Q"}\n'
+        def create_before_install(source,name,target,destination):
+            if name=='candidate.json':
+                self.assertFalse(self.state.exists());self.state.write_bytes(concurrent);self.state.chmod(0o600)
+            return rename(source,name,target,destination)
+        with patch.object(self.scope,'rename_no_replace',side_effect=create_before_install),\
+             self.assertRaises(FileExistsError):
+            self.write()
+        self.assertEqual(self.state.read_bytes(),concurrent)
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),before)
+        self.assertEqual((self.capture_path()/'candidate.json').read_bytes(),b'{"whole":"TQ","unknown":[1,2]}\n')
+
+    def test_post_install_concurrent_Q_is_preserved_and_readback_holds(self):
+        rename=self.scope.rename_no_replace;before=self.state.read_bytes();concurrent=b'{"whole":"after-install-new-Q"}\n'
+        def update_after_install(source,name,target,destination):
+            result=rename(source,name,target,destination)
+            if name=='candidate.json':self.state.write_bytes(concurrent)
+            return result
+        with patch.object(self.scope,'rename_no_replace',side_effect=update_after_install),\
+             self.assertRaisesRegex(ValueError,'exact_readback'):
+            self.write()
+        self.assertEqual(self.state.read_bytes(),concurrent)
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),before)
+
+    def test_unsupported_cross_device_capture_holds_without_fallback(self):
+        before=self.state.read_bytes()
+        with patch.object(self.scope,'rename_no_replace',side_effect=OSError(18,'synthetic EXDEV')),\
+             self.assertRaises(OSError):
+            self.write()
+        self.assertEqual(self.state.read_bytes(),before)
+        self.assertFalse((self.capture_path()/'original.json').exists())
+        self.assertEqual((self.capture_path()/'candidate.json').read_bytes(),b'{"whole":"TQ","unknown":[1,2]}\n')
+
+    def test_lease_acquisition_signal_window_is_blocked_drained_and_holds(self):
+        real_fcntl=adoption.fcntl.fcntl;before=self.state.read_bytes()
+        previous=adoption.signal.pthread_sigmask(adoption.signal.SIG_BLOCK,set())
+        def break_before_owner_is_cleared(fd,command,*args):
+            result=real_fcntl(fd,command,*args)
+            if command==adoption.fcntl.F_SETLEASE:
+                self.assertIn(adoption.signal.SIGIO,adoption.signal.pthread_sigmask(adoption.signal.SIG_BLOCK,set()))
+                with self.assertRaises(BlockingIOError):os.open(self.state,os.O_WRONLY|os.O_NONBLOCK)
+            return result
+        with patch.object(adoption.fcntl,'fcntl',side_effect=break_before_owner_is_cleared),\
+             self.assertRaisesRegex(ValueError,'write_lease_changed'):
+            self.write()
+        self.assertEqual(adoption.signal.pthread_sigmask(adoption.signal.SIG_BLOCK,set()),previous)
+        self.assertNotIn(adoption.signal.SIGIO,adoption.signal.sigpending())
+        self.assertEqual(self.state.read_bytes(),before)
 
     def test_kernel_lease_failure_in_transaction_keeps_attempt_and_never_restarts(self):
         fixture=TransactionFlowTests(methodName='runTest');fixture.setUp();self.addCleanup(fixture.doCleanups)
-        fixture.context['_mutable_data']=self.scope;real_replace=os.replace;calls=[]
-        def break_lease_then_replace(src,dst,**kwargs):
+        fixture.context['_mutable_data']=self.scope;rename=self.scope.rename_no_replace;calls=[]
+        def break_lease_then_replace(source,name,target,destination):
             with self.assertRaises(BlockingIOError):os.open(self.state,os.O_WRONLY|os.O_NONBLOCK)
-            calls.append('blocked-writer');return real_replace(src,dst,**kwargs)
+            calls.append('blocked-writer');return rename(source,name,target,destination)
         with patch.object(adoption,'_root_install_runtime',side_effect=lambda *a,**kw:self.write()),\
-             patch.object(adoption.os,'replace',side_effect=break_lease_then_replace):
+             patch.object(self.scope,'rename_no_replace',side_effect=break_lease_then_replace):
             with self.assertRaisesRegex(ValueError,'write_lease_changed'):adoption._root_transaction(fixture.context)
             events=list(fixture.events);result=adoption._root_transaction(fixture.context)
         self.assertEqual(result['status'],'attempt-outcome-held');self.assertEqual(events,fixture.events)
@@ -2809,7 +2896,7 @@ class BoundMutableDataFDTests(unittest.TestCase):
 
     def test_temporary_filename_substitution_refuses_before_replacement(self):
         metadata=self.scope.read(self.state)[1];before=self.state.read_bytes();fsync=os.fsync
-        temporary=self.runtime/('.current-owner.json.native-'+'e'*64)
+        temporary=self.capture_path()/'candidate.json'
         replaced=[]
         def replace_temporary(fd):
             fsync(fd)
@@ -2818,7 +2905,8 @@ class BoundMutableDataFDTests(unittest.TestCase):
         with patch.object(adoption.os,'fsync',side_effect=replace_temporary),\
              self.assertRaisesRegex(ValueError,'temporary_substituted'):
             self.write(metadata=metadata)
-        self.assertEqual(self.state.read_bytes(),before)
+        self.assertFalse(self.state.exists())
+        self.assertEqual((self.capture_path()/'original.json').read_bytes(),before)
 
     def test_physical_namespace_failure_in_transaction_never_starts_or_replays(self):
         fixture=TransactionFlowTests(methodName='runTest');fixture.setUp();self.addCleanup(fixture.doCleanups)

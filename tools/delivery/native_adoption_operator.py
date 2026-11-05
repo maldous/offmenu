@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -1209,11 +1210,17 @@ def root_kernel_observation(guard, expected_sha256, held_locks, *, mutable_data=
         for index,(fd,path,name) in enumerate(zip(held_locks,paths,names)):
             _guard_require(type(fd) is int and fd > 2 and path == path.resolve(), 'actual_lock_fd_path')
             actual, declared = os.fstat(fd), path.lstat()
-            if mutable_data is not None and index<2:
+            application_lock=mutable_data is not None and index<2
+            if application_lock:
                 _,qualified=mutable_data.read(path)
                 _guard_require((actual.st_dev,actual.st_ino)==(qualified['device'],qualified['inode']), 'actual_lock_identity')
-            _guard_require(stat.S_ISREG(actual.st_mode) and actual.st_uid == declared.st_uid == 0
-                and not actual.st_mode & 0o022 and actual.st_nlink == declared.st_nlink == 1
+                _guard_require(actual.st_uid==declared.st_uid==1000 and actual.st_gid==declared.st_gid==1000
+                    and stat.S_IMODE(actual.st_mode)==stat.S_IMODE(declared.st_mode)==qualified['mode'],
+                    'actual_application_lock_owner_mode')
+            else:
+                _guard_require(actual.st_uid==declared.st_uid==0 and not actual.st_mode&0o022,
+                               'actual_lock_identity')
+            _guard_require(stat.S_ISREG(actual.st_mode) and actual.st_nlink == declared.st_nlink == 1
                 and (actual.st_dev,actual.st_ino) == (declared.st_dev,declared.st_ino), 'actual_lock_identity')
             fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
             rows.append(dict(name=name,path=str(path),device=actual.st_dev,inode=actual.st_ino,uid=actual.st_uid))
@@ -1749,9 +1756,10 @@ class _BoundMutableData:
         try:
             before=os.fstat(fd);attrs=self.attributes(fd)
             need(stat.S_ISREG(before.st_mode) and before.st_nlink==1 and before.st_uid in (0,1000)
-                 and before.st_gid in (0,1000) and not before.st_mode&0o133
+                 and before.st_gid in (0,1000) and not before.st_mode&(0o111|(0o002 if lock else 0o022))
                  and before.st_size<=LIMIT, 'Root_data_file_metadata')
-            if lock:need(before.st_uid==0,'Root_data_lock_owner')
+            if lock:need((before.st_uid,before.st_gid)==(1000,1000)
+                         and stat.S_IMODE(before.st_mode) in (0o600,0o664),'Root_data_application_lock_owner_mode')
             with os.fdopen(fd,'rb',closefd=False) as stream:raw=stream.read(LIMIT+1)
             after=os.fstat(fd);named=os.stat(name,dir_fd=parent,follow_symlinks=False)
             keys=('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns')
@@ -1785,40 +1793,70 @@ class _BoundMutableData:
             if fd is not None:os.close(fd)
             raise
 
-    def mutation_permissions(self, parent, original):
-        # Ancestor identity pinning prevents redirection, not another permitted
-        # writer in this directory. Only this finite DATA parent/leaf must be
-        # Root-exclusive; no immutable-code custody exception is introduced.
-        directory=os.fstat(parent);leaf=os.fstat(original)
-        need(directory.st_uid==leaf.st_uid==0
-             and not (directory.st_mode|leaf.st_mode)&0o022,
-             'Root_data_mutation_exclusion_unproved')
-        self.attributes(parent);self.attributes(original)
-
     @contextmanager
     def mutation_exclusion(self, parent, name, path, metadata):
         original=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+        previous=signal.pthread_sigmask(signal.SIG_BLOCK,{signal.SIGIO});attempted=False
         try:
-            self.mutation_permissions(parent,original)
+            need(len(list(Path('/proc/self/task').iterdir()))==1
+                 and signal.SIGIO not in signal.sigpending(),'Root_data_lease_signal_context')
             info=os.fstat(original)
             need((info.st_dev,info.st_ino)==(metadata['device'],metadata['inode']),
                  'Root_data_full_CAS')
             # A permission check alone cannot exclude a previously opened
             # writable handle/mapping. Linux refuses this lease in that case;
             # unsupported filesystems also HOLD, never fall back to flock.
+            attempted=True
             try:fcntl.fcntl(original,fcntl.F_SETLEASE,fcntl.F_RDLCK)
             except OSError:raise Refused('Root_data_kernel_lease_unproved') from None
             # No asynchronous handler or process-global signal policy. Poll
             # the kernel's break-pending state at each boundary instead.
             fcntl.fcntl(original,fcntl.F_SETOWN,0)
             def verify():
-                self.mutation_permissions(parent,original)
                 need(fcntl.fcntl(original,fcntl.F_GETLEASE)==fcntl.F_RDLCK,
                      'Root_data_write_lease_changed')
             verify()
             yield verify
             verify()
-        finally:os.close(original)
+        finally:
+            os.close(original)
+            if attempted:signal.sigtimedwait({signal.SIGIO},0)
+            signal.pthread_sigmask(signal.SIG_SETMASK,previous)
+
+    def private_capture_custody(self, fd):
+        info=os.fstat(fd)
+        need(stat.S_ISDIR(info.st_mode) and info.st_uid==0 and stat.S_IMODE(info.st_mode)==0o700,
+             'Root_data_private_capture_custody')
+        self.attributes(fd)
+
+    @contextmanager
+    def capture_directory(self, context, path):
+        # One finite create-only child inside the EXISTING Root operation
+        # namespace. UID1000 prestate/candidate ownership is retained, while
+        # this private directory prevents unprivileged pathname access.
+        root=_root_directory(context['directory'])
+        parent=os.open(root,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+        child=None
+        try:
+            name=context['operation']['operation_id']+'-data-'+digest(str(path).encode())
+            os.mkdir(name,0o700,dir_fd=parent)
+            child=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=parent)
+            self.private_capture_custody(child);os.fsync(parent)
+            yield child
+        finally:
+            if child is not None:os.close(child)
+            os.close(parent)
+
+    @staticmethod
+    def rename_no_replace(source, name, target, destination):
+        # Linux conditional namespace operation, not a content-CAS assertion.
+        function=getattr(ctypes.CDLL(None,use_errno=True),'renameat2',None)
+        need(function is not None,'Root_data_create_only_rename_unavailable')
+        function.argtypes=[ctypes.c_int,ctypes.c_char_p,ctypes.c_int,ctypes.c_char_p,ctypes.c_uint]
+        function.restype=ctypes.c_int
+        if function(source,os.fsencode(name),target,os.fsencode(destination),1)!=0:
+            raise OSError(ctypes.get_errno(),'Root DATA create-only rename held')
+        os.fsync(source);os.fsync(target)
 
     def replace(self, context, path, raw, *, uid,gid,mode,before,expected_metadata):
         need(os.getuid()==os.geteuid()==0, 'Root_data_writer_only')
@@ -1832,27 +1870,36 @@ class _BoundMutableData:
             with self.mutation_exclusion(parent,name,path,metadata) as excluded:
                 # Re-read AFTER acquiring the kernel exclusion, not just before.
                 need(self.read_at(parent,name,path)[1]==metadata, 'Root_data_full_CAS')
-                temporary='.'+name+'.native-'+context['operation']['operation_id']
-                verify()
-                fd=os.open(temporary,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=parent)
-                try:
-                    with os.fdopen(fd,'wb',closefd=False) as stream:stream.write(raw);stream.flush()
-                    os.fchown(fd,uid,gid);os.fchmod(fd,mode)
-                    for key,value in attrs.items():os.setxattr(fd,key,value)
-                    os.fsync(fd);sealed=os.fstat(fd)
-                    verify();excluded()
-                    need(self.read_at(parent,name,path)[1]==metadata, 'Root_data_full_CAS')
-                    named=os.stat(temporary,dir_fd=parent,follow_symlinks=False)
-                    need(stat.S_ISREG(named.st_mode) and named.st_nlink==sealed.st_nlink==1
-                         and (named.st_dev,named.st_ino)==(sealed.st_dev,sealed.st_ino), 'Root_data_temporary_substituted')
-                    excluded()
-                    os.replace(temporary,name,src_dir_fd=parent,dst_dir_fd=parent)
-                    os.fsync(parent);verify();excluded()
-                    observed,installed,actual_attrs=self.read_at(parent,name,path)
-                    need(observed==raw and (installed['device'],installed['inode'])==(sealed.st_dev,sealed.st_ino)
-                         and (installed['uid'],installed['gid'],installed['mode'])==(uid,gid,mode)
-                         and actual_attrs==attrs, 'Root_data_exact_readback')
-                finally:os.close(fd)
+                with self.capture_directory(context,path) as capture:
+                    fd=os.open('candidate.json',os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=capture)
+                    try:
+                        with os.fdopen(fd,'wb',closefd=False) as stream:stream.write(raw);stream.flush()
+                        os.fchown(fd,uid,gid);os.fchmod(fd,mode)
+                        for key,value in attrs.items():os.setxattr(fd,key,value)
+                        os.fsync(fd);sealed=os.fstat(fd)
+                        verify();excluded()
+                        need(self.read_at(parent,name,path)[1]==metadata,'Root_data_full_CAS')
+                        # Capture the ACTUAL named prestate without discarding
+                        # it. A last-interval substitution is retained here and
+                        # causes HOLD; never overwrite it with candidate bytes.
+                        self.rename_no_replace(parent,name,capture,'original.json')
+                        verify();excluded()
+                        captured,captured_metadata,_=self.read_at(capture,'original.json',path)
+                        need(captured==old and captured_metadata==metadata,'Root_data_captured_prestate_changed')
+                        named=os.stat('candidate.json',dir_fd=capture,follow_symlinks=False)
+                        need(stat.S_ISREG(named.st_mode) and named.st_nlink==sealed.st_nlink==1
+                             and (named.st_dev,named.st_ino)==(sealed.st_dev,sealed.st_ino),'Root_data_temporary_substituted')
+                        excluded();verify()
+                        # A concurrent creation during the deliberate absence
+                        # window wins: EEXIST holds with all three data versions
+                        # retained. No rollback, repair, replay or overwrite.
+                        self.rename_no_replace(capture,'candidate.json',parent,name)
+                        verify();excluded()
+                        observed,installed,actual_attrs=self.read_at(parent,name,path)
+                        need(observed==raw and (installed['device'],installed['inode'])==(sealed.st_dev,sealed.st_ino)
+                             and (installed['uid'],installed['gid'],installed['mode'])==(uid,gid,mode)
+                             and actual_attrs==attrs,'Root_data_exact_readback')
+                    finally:os.close(fd)
 
 
 def _root_mutable(context):
@@ -2810,7 +2857,7 @@ def _root_git(repository, *args):
 
 
 def _root_atomic_file(context, path, raw, *, uid, gid, mode, before=None, create=False, expected_metadata=None):
-    """Bounded exact bytes, retained metadata, no follow, atomic file transition."""
+    """Bounded exact bytes; DATA retains prestate then installs create-only."""
     need(os.getuid() == os.geteuid() == 0, 'Root_target_writer_only')
     path = metadata_path(path)
     scope=context.get('_mutable_data')
