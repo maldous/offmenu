@@ -1113,7 +1113,9 @@ class QuiescentCutStateTests(unittest.TestCase):
         raw=settings.wire(value) if raw is None else raw;path.write_bytes(raw)
         return dict(path=str(path),sha256=settings.sha(raw))
 
-    def fixture(self,active=True,second_baseline=False,source_mutation=None,lock_scope_mutation=None):
+    def fixture(self,active=True,second_baseline=False,source_mutation=None,lock_scope_mutation=None,
+                operator_source=('a688afd580384bbe4ec3ddf5cbd5d503b06d0856',
+                    'd14fb5b129298dd0da53a7e49c59035aad2ef7ee62594d87dc2d13ead7f74917')):
         from test_native_harness_runtime import REAL_CHECK_OUTPUT
         repo=self.root/'repo';repo.mkdir()
         def git(*args):return REAL_CHECK_OUTPUT(['git','-C',str(repo),*args],text=True).strip()
@@ -1131,8 +1133,8 @@ class QuiescentCutStateTests(unittest.TestCase):
         git('add','.');git('commit','-qm','Actual baseline stop source blobs')
         baseline=dict(head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'))
         raw=REAL_CHECK_OUTPUT(['git','-C',str(worktree),'show',
-            'a688afd580384bbe4ec3ddf5cbd5d503b06d0856:tools/delivery/native_adoption_operator.py'])
-        self.assertEqual(settings.sha(raw),'d14fb5b129298dd0da53a7e49c59035aad2ef7ee62594d87dc2d13ead7f74917')
+            operator_source[0]+':tools/delivery/native_adoption_operator.py'])
+        self.assertEqual(settings.sha(raw),operator_source[1])
         (repo/'tools/delivery/native_adoption_operator.py').write_bytes(raw)
         git('add','.');git('commit','-qm','Exact owner128 pure lifecycle implementation test dependency')
         target=dict(head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'))
@@ -1236,6 +1238,9 @@ class QuiescentCutStateTests(unittest.TestCase):
             'installed_runtime_root':str(runtime),'installed_source_root':str(repo)},
             git_evidence=self.save('git.json',{'repository':str(repo),'source_root':str(repo)}),
             **{k:self.save(k+'.json',{'source':'synthetic'}) for k in ('static_manifest','git_index','import_closure')})
+        if operator_source[0]=='d294161d981055a79666855f7346b612b77794a6':
+            package['locations'].update(publisher_sibling_directory=str(artifact/'publisher'),
+                consumer_sibling_directory=str(artifact/'consumer'))
         evidence_holder={'package':package};independent_evidence_fixture(self,evidence_holder)
         op=dict(operation_id='a'*64,owner=cfg['owner'],baseline=baseline,target=target,
             current_facts=self.save('current-facts.json',current),target_proposal=self.save('proposal.json',proposal),
