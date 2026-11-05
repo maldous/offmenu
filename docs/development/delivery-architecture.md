@@ -272,3 +272,37 @@ Preserve the existing no-Actions, no automatic deployment, no new spend/access o
 credentials, no raw-data export, no OSM and no CIX-runtime boundaries. Historical
 ADRs and accepted source evidence remain retained; new implementation increments
 need their own bounded owner, source/review/output binding and normal admission.
+
+## Change impact for dynamic durable workflows
+
+For each workflow fix, identify only the affected existing contracts from
+project/configuration selection through intake, execution, validation, review,
+publication, refill and recovery. Trace changing inputs to versioned protected
+configuration or authoritative state, then to the immutable operation snapshot
+and original effect receipt. Separate an app-specific security restriction from
+a mechanism that accidentally embeds one issue, selected revision or current
+host attribute. Do not duplicate an authority store or create a second workflow
+controller to compensate for a missing transition.
+
+Qualification should establish these concrete properties at the changed
+boundary: (1) an ordinary cycle and a warranted successor resolve their own
+current accepted inputs; (2) a supported upgrade preserves or explicitly
+migrates prior state with real schema checks; (3) repeated requests retain the
+same logical identity and reuse a proven result where supported; (4) partial or
+unknown effects reconcile against the original operation before retry, without
+claiming certainty from a checkpoint; (5) wrong-project/repository/role or stale
+authority is refused. A changed contract needs a reviewed successor binding,
+not a rewrite of historical pins.
+
+Record the exact fixtures, source/configuration versions, original and successor
+identities, observed results and residual exceptions. A source-only test does not
+prove provider idempotency, a live upgrade, installed service recovery or
+continuous BAU. OffMenu and CircularQuay need their own affected-contract
+evidence and actual permissions; do not run an unrelated full-project matrix
+or hold unaffected work. Fixed binding/schema/security limits remain explicit
+until their supported replacement or migration is independently qualified.
+Durability is not a zero-maintenance promise. New schemas, toolchains or provider
+contracts can require genuine reviewed migrations; retain compatibility and
+explicit unsupported cases rather than bypassing them. Where only read-only or
+no-op reconciliation is authorized, verify unchanged state and a truthful
+unresolved outcome instead of replaying an uncertain effect.
