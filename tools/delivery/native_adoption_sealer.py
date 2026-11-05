@@ -281,6 +281,38 @@ def current_payloads(op,current,*,fresh=True):
     return payloads,observations
 
 
+def selection_purposes(current, identifiers):
+    """Join existing Root stage intent; this does not qualify SDK observations."""
+    consumers=current['semantic_consumers']
+    need(type(consumers) is list and len(consumers)==len(SEMANTIC_ROLES)
+         and all(type(v) is dict and (v.get('id'),v.get('role'))==slot
+                 for v,slot in zip(consumers,SEMANTIC_ROLES)), 'selection_purpose_slots')
+    def readback(value, side):
+        axes=value.get(side)
+        need(type(axes) is dict and type(axes.get('recovery')) is dict,'selection_purpose_declaration')
+        return axes['recovery'].get('selected_readback')
+    baseline=readback(consumers[5],'current');stages=readback(consumers[5],'required')
+    need(type(baseline) is dict and set(baseline)==set(identifiers)
+         and type(stages) is dict and set(stages)=={'prepared','installed'}
+         and all(type(v) is dict and set(v)==set(identifiers) for v in stages.values()),
+         'selection_purpose_scope')
+    purposes={}
+    for identifier in identifiers:
+        observations=[baseline[identifier],stages['prepared'][identifier],stages['installed'][identifier]]
+        need(all(type(v) is dict and v.get('purpose') in
+                 ('metadata-recovery','current-context-validation') for v in observations),
+             'selection_purpose_required')
+        need(all(v['purpose']==observations[0]['purpose'] for v in observations),'selection_purpose_stage_agreement')
+        purposes[identifier]=observations[0]['purpose']
+    for consumer in consumers[3:5]:
+        original=readback(consumer,'current');future=readback(consumer,'required')
+        matches=[name for name,value in baseline.items() if value==original]
+        need(len(matches)==1 and type(future) is dict and set(future)==set(stages)
+             and all(future[stage]==stages[stage][matches[0]] for stage in stages),
+             'selection_purpose_boundary_agreement')
+    return purposes
+
+
 def typed_inputs(op,current,proposal,*,fresh=True):
     """Check actual V1 runtime payloads as approved DATA; never install or convert."""
     before_refs,observed_refs=current_payloads(op,current,fresh=fresh)
@@ -378,6 +410,7 @@ def typed_inputs(op,current,proposal,*,fresh=True):
     ids=header['selected_identifiers'];rows=header['rows']
     need(type(ids) is list and ids and len(ids)==len(set(ids)) and len(rows)==len(ids)
          and {r['identifier'] for r in rows}==set(ids) and set(ids)==set(selections),'selected_identifiers')
+    purposes=selection_purposes(current,ids)
     originals={u['identifier']:u for u in current['original_units']}
     need(len(originals)==len(current['original_units']) and set(ids)<=set(originals),'original_unit_identifiers')
     for row in rows:
@@ -407,7 +440,7 @@ def typed_inputs(op,current,proposal,*,fresh=True):
                  'complete_selection_record')
             expected=copy_json(selected)
             ctx=expected['context'].get('pending_unit_review')
-            if ctx is not None:
+            if ctx is not None and purposes[ident]=='current-context-validation':
                 if label=='authorised':
                     need(ctx['source_head']==cfg['source_head'] and ctx['source_sha256']==cfg['source_sha256'],'before_selection_source')
                 ctx.update(source_head=nc['source_head'],source_sha256=nc['source_sha256'])

@@ -143,7 +143,7 @@ class SealerTests(unittest.TestCase):
     def v1_fixture(self,*,selection_destination='configuration',
                    project_id='00000000-0000-4000-8000-000000000001',repository='fixture/control',
                    runtime_root='/var/lib/fixture',admitted_runtime=None,profile='fixture',
-                   scope_file='tests/fixture.py',web_intake=True):
+                   scope_file='tests/fixture.py',web_intake=True,selection_purpose='current-context-validation',original_context_source=None):
         nonce=m.sha(os.urandom(32))
         scope={'repository':repository,'projects':[{'project_id':project_id,
             'team_id':'00000000-0000-4000-8000-000000000002','roles':['native-coding-v1']}],
@@ -191,7 +191,7 @@ class SealerTests(unittest.TestCase):
         def selected(ep,pinmap):
             return {'binding':{'issue_id':'00000000-0000-4000-8000-000000000003','project_id':unit['project_id'],
                 'owner':'fixture','packet_sha256':'d'*64,'operation_id':'c'*64,'phase':'integration','unit_sha256':'a'*64},'packet':ev,
-                'context':{'pending_unit_review':{'source_head':ep['head'],'source_sha256':pinmap},'unknown':[1,None]}}
+                'context':{'pending_unit_review':copy.deepcopy(original_context_source or {'source_head':ep['head'],'source_sha256':pinmap}),'unknown':[1,None]}}
         def typed(ep,pinmap,label):
             template={'schema':'native-review-template-v1','owner':'fixture','reviewer_owner':'reviewer','project_id':'derived',
                 'source_head':ep['head'],'source_sha256':pinmap,'installation_sha256':'d'*64,'source_root':'derived',
@@ -215,7 +215,8 @@ class SealerTests(unittest.TestCase):
                     'source_head':ep['head'],'review_template_sha256':tref['sha256'],'python_sha256':'a'*64,
                     'project_ids':[unit['project_id']],'profiles':{profile:{'allowed_paths':[scope_file]}}}}
             pref=put(prefix+label+'-policy',policy)
-            record=selected(ep,pinmap)
+            record=(copy.deepcopy(m.obj(m.read_ref(oldrecord)))
+                    if label=='target' and selection_purpose=='metadata-recovery' else selected(ep,pinmap))
             sref=self.ref(prefix+label+'-selected-record',(json.dumps(record,indent=3,sort_keys=False)+'\n').encode())
             cfg={'version':1,'owner':'fixture','runtime_root':runtime_root,'catalog':'/var/lib/fixture/catalog.json',
                 'source_head':ep['head'],'source_sha256':pinmap,'workflow_sha256':'e'*64,'policy_sha256':'f'*64,'installation_sha256':'d'*64,
@@ -246,7 +247,22 @@ class SealerTests(unittest.TestCase):
         sel=put(prefix+'selection',beforeselection);tsel=put(prefix+'target-selection',afterselection)
         consumers=[]
         for ident,role in m.SEMANTIC_ROLES:
-            axes={k:{'qualified':'fixture'} for k in m.AXES};consumers.append({'id':ident,'role':role,'current':axes,'required':axes})
+            axes={k:{'qualified':'fixture'} for k in m.AXES};consumers.append({'id':ident,'role':role,'current':copy.deepcopy(axes),'required':copy.deepcopy(axes)})
+        def selection_observation(stage):
+            value=beforeselection['UNIT-1'] if stage=='baseline' else afterselection['UNIT-1']
+            pending=value['context']['pending_unit_review']
+            outcome='not-executed' if stage=='prepared' else 'returned'
+            return {'purpose':selection_purpose,'authority':ev,'original_identity':unit['identityRef'],
+                'original_source':unit['sourceRef'],'observer_source':before if stage=='baseline' else after,
+                'context_source':{'head':pending['source_head'],'source_sha256':m.fingerprint(pending['source_sha256'])},
+                'readers':{key:{'outcome':outcome,'reason':None} for key in ('selection','context','unit')}}
+        original=selection_observation('baseline')
+        stages={key:selection_observation(key) for key in ('prepared','installed')}
+        consumers[5]['current']['recovery']={'selected_readback':{'UNIT-1':copy.deepcopy(original)}}
+        consumers[5]['required']['recovery']={'selected_readback':{key:{'UNIT-1':copy.deepcopy(value)} for key,value in stages.items()}}
+        for consumer in consumers[3:5]:
+            consumer['current']['recovery']={'selected_readback':copy.deepcopy(original)}
+            consumer['required']['recovery']={'selected_readback':copy.deepcopy(stages)}
         observed_at=datetime.now(timezone.utc).isoformat()
         observed= self.ref(prefix+'opaque-observed',b'opaque installed bytes: not JSON\n')
         declared_sel=self.ref(prefix+'declared-selection',(json.dumps(beforeselection,indent=2)+'\n').encode())
@@ -648,6 +664,87 @@ class SealerTests(unittest.TestCase):
             with self.assertRaisesRegex(m.Refused,'root_git_file_custody'):
                 m.package_sources(package,op['target'],'fixture/control',objects_only=True)
             run.assert_not_called()
+
+    def test_metadata_recovery_preserves_full_original_context_across_observer_epoch(self):
+        # Explicit synthetic original5b8/44-pin context DATA, not an actual
+        # runtime observation/SDK provenance proof. The observer advances;
+        # no original source/body/unknown field or Ref is rewritten.
+        original={'source_head':'5b8ca36e3a212d60db7b74bb8ccb37e3993bb01e',
+                  'source_sha256':{'tools/delivery/original_'+str(i)+'.py':m.sha(str(i).encode()) for i in range(44)},
+                  'original_unknown':{'lease':'unknown-no-replay','history':[None,{'outcome':'unknown'}]}}
+        ref,ph,op,current,proposal=self.v1_fixture(selection_purpose='metadata-recovery',original_context_source=original)
+        read=m.read_ref;load=lambda r:m.obj(read(r))
+        header=load(proposal['selected_header']);before=load(header['current_selection']);after=load(proposal['target_selection'])
+        self.assertEqual(before,after)
+        self.assertEqual(after['UNIT-1']['context']['pending_unit_review'],original)
+        self.assertNotEqual(load(proposal['configuration'])['source_head'],original['source_head'])
+        facts=copy.deepcopy(current)
+        installed=facts['semantic_consumers'][5]['required']['recovery']['selected_readback']['installed']['UNIT-1']
+        installed['readers']['context']={'outcome':'held','reason':'original-context-held'}
+        for consumer in facts['semantic_consumers'][3:5]:
+            consumer['required']['recovery']['selected_readback']['installed']=copy.deepcopy(installed)
+        with patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)):
+            m.typed_inputs(op,facts,proposal)
+            self.assertEqual(m.selection_purposes(facts,['UNIT-1']),{'UNIT-1':'metadata-recovery'})
+        self.assertEqual(load(header['current_selection']),before)
+        self.assertEqual(facts['semantic_consumers'][5]['required']['recovery']['selected_readback']['prepared']['UNIT-1']['readers']['context']['outcome'],'not-executed')
+        self.assertEqual(facts['semantic_consumers'][5]['current']['recovery']['selected_readback']['UNIT-1']['readers']['context']['outcome'],'returned')
+        # Whole regular synthetic source/readset flow also accepts unchanged
+        # recovery without changing create-only copy/receipt requirements.
+        self.prepare_v1(ref,ph)
+
+    def test_selection_purpose_missing_scope_stage_and_boundary_disagreement_refuse(self):
+        _,_,_,current,_=self.v1_fixture(selection_purpose='metadata-recovery')
+        changes=[
+            lambda c:c['semantic_consumers'][5]['current']['recovery'].pop('selected_readback'),
+            lambda c:c['semantic_consumers'][5]['required']['recovery']['selected_readback'].pop('prepared'),
+            lambda c:c['semantic_consumers'][5]['required']['recovery']['selected_readback']['installed'].update(extra={}),
+            lambda c:c['semantic_consumers'][5]['required']['recovery']['selected_readback']['prepared']['UNIT-1'].pop('purpose'),
+            lambda c:c['semantic_consumers'][5]['required']['recovery']['selected_readback']['prepared']['UNIT-1'].update(purpose='unapproved'),
+            lambda c:c['semantic_consumers'][5]['required']['recovery']['selected_readback']['installed']['UNIT-1'].update(purpose='current-context-validation'),
+            lambda c:c['semantic_consumers'][3]['current']['recovery']['selected_readback'].update(purpose='current-context-validation'),
+            lambda c:c['semantic_consumers'][4]['required']['recovery']['selected_readback']['prepared']['readers']['unit'].update(outcome='held',reason='unpaired'),
+        ]
+        for change in changes:
+            changed=copy.deepcopy(current);change(changed)
+            with self.subTest(change=change),self.assertRaises(m.Refused):m.selection_purposes(changed,['UNIT-1'])
+        # Purposes belong to each selected identifier, not an implicit global
+        # switch. An unrelated selection cannot supply another one's intent.
+        with self.assertRaises(m.Refused):m.selection_purposes(current,['different-unit'])
+
+    def test_recovery_and_current_context_preserve_all_nonapproved_selection_fields(self):
+        for purpose in ('metadata-recovery','current-context-validation'):
+            if hasattr(self,'v1_previous'):
+                del self.v1_previous
+                self.files['tools/delivery/worker.py']+=b'# independent purpose fixture\n'
+            ref,ph,op,current,proposal=self.v1_fixture(selection_purpose=purpose)
+            read=m.read_ref;load=lambda r:m.obj(read(r))
+            header=load(proposal['selected_header']);original=load(proposal['target_selection'])
+            with patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)):
+                m.typed_inputs(op,current,proposal)
+            mutations=[
+                lambda v:v['context']['pending_unit_review'].update(source_head='0'*40),
+                lambda v:v['context']['pending_unit_review']['source_sha256'].update(extra='0'*64),
+                lambda v:v['context']['unknown'].append('new-effect'),
+                lambda v:v['packet'].update(sha256='0'*64),
+                lambda v:v['binding'].update(unit_sha256='0'*64),
+            ]
+            for change in mutations:
+                changed=copy.deepcopy(original);change(changed['UNIT-1'])
+                changed_header=copy.deepcopy(header)
+                changed_header['rows'][0]['after_fingerprint']=m.fingerprint(changed['UNIT-1'])
+                with self.subTest(purpose=purpose,change=change), \
+                     patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)), \
+                     patch.object(m,'load_root',side_effect=lambda r:changed if r==proposal['target_selection'] else changed_header if r==proposal['selected_header'] else load(r)):
+                    with self.assertRaisesRegex(m.Refused,'selection_nonheader_changed'):
+                        m.typed_inputs(op,current,proposal)
+            # Reviewed declaration drift cannot be hidden by preserving only
+            # the observed body or weakening its original source association.
+            fact=load(current['selection']);declared=load(fact['authorised_payload'])
+            declared['UNIT-1']['context']['pending_unit_review']['source_head']='0'*40
+            with patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)), \
+                 patch.object(m,'load_root',side_effect=lambda r:declared if r==fact['authorised_payload'] else load(r)):
+                with self.assertRaises(m.Refused):m.typed_inputs(op,current,proposal)
 
     def test_create_only_v1_completed_reconcile_is_readonly_partial_unknown_no_replay(self):
         ref,ph,op,_,_=self.v1_fixture();_,_,target,outputs=self.prepare_v1(ref,ph)
