@@ -22,9 +22,9 @@ observe these identities without moving issues or creating execution authority.
 ## Explicit protected assessment context
 
 Source A `cb2e20f49` and source B `f9d52cb39` are independently accepted scoped
-components. Consumer C `88072f223` is under independent review at this document
-cut; its interface is described for coherent composition, not as accepted or
-live capability. Actual admission/execution and owner acceptance remain separate.
+components. Consumer C `16319b4aa` also has scoped independent source acceptance,
+including the protected owner provider-freshness correction. These interfaces
+remain distinct from actual admission/execution and owner acceptance.
 
 A provides `validate_project_binding(value)` and
 `validate_project_source(source, binding, *, project_id, role)`. The route and
@@ -575,11 +575,10 @@ Baseline observation never requires itself as an input.
 Settings reference explicit `native-adoption-current-work-readback-v1`,
 `native-adoption-python-proof-v1` and `native-adoption-runtime-proof-v1` bodies.
 They bind actual APIs, interpreter/isolation/dependency and physical runtime/
-source/install/Git/closure observations, not just typed JSON. Original intake
-proof invokes actual `owner_policy_web_origin_ref` and
-`owner_policy_web_intake(...,require_admission=False)`, preserving original
-unit identity/source/generation/qualification/attempt without input rewrite or
-replay. Actual seven-consumer proof carries all seven IDs/axes and the same
+source/install/Git/closure observations, not just typed JSON. Original intake evidence uses stage-truthful APIs and a prior independently
+sealed baseline observation; see [the original-intake evidence contract](#stage-truthful-original-intake-evidence).
+It preserves original identity/source/generation/qualification/attempt without
+input rewrite or replay. Actual seven-consumer proof carries all seven IDs/axes and the same
 operation, full header, CurrentWork and publisher evidence. Declared check labels
 cannot substitute for executing and verifying those readers.
 
@@ -731,3 +730,42 @@ and finite exact-eighth I/O starting at `0.125`, matching actual
 `symphony_capacity.resource_values`. Actual primitive type checks still run:
 JSON Schema mathematical integers can accept `1.0`, while the Python reader
 requires an integer. Never round weights or raise an authorized ceiling.
+
+## Stage-truthful original-intake evidence
+
+Original qualification and current admission are separate. The fixed consumer
+`--capture-original` flag uses the same canonical two-reference stdin and
+intake-phase settings, with stage **baseline only**. Under the actual original
+source/runtime it calls `owner_policy_qualification_record` and
+`owner_policy_web_intake(..., require_admission=False)`, requalifies the real
+original Pool/intent/result association and returns only the existing raw
+six-part `{spec,authority,intent,result,output,pool}` observation. It creates no
+lease, job, claim or evidence file. Root's fixed parent verifies actual actor,
+source/closure/custody and transport pins before sealing the observation and
+constructing a prior baseline `originalIntakeProof`; unqualified stdout is not
+Root proof. No generated script or Root application import is introduced.
+
+For validation, existing `phase.proofs.original_intake` selects that independent
+**baseline** proof for the same operation and exact original unit. Baseline
+validation reruns the original reads and compares the entire sealed snapshot.
+Installed validation reopens that proof and immutable original evidence,
+qualifies the actual new runtime, and independently calls current
+`stokowski_web_intake.derive_contract` with current role permissions and verified
+original selection, full product Source7, plan and qualification facts. It never
+runs old source against new configuration or feeds an old policy into the new
+active validator. Missing permission, Source7, linkage or a failed derivation
+means a selected current-admission hold; it does not erase original qualification
+or permit a positive installed proof. No material-reader qualification is
+implied by source tests.
+
+The existing 19 fields and version remain. `apis` lists only the stage's actual
+finite calls. `configuration` and `current_work` describe the outer stage; the
+original source/Python provenance remains in the sealed baseline observation.
+`current_work` is the exact existing `runtimeProof.evidence` readback carrier;
+there is no `phase.proofs.current_work`. Baseline `evidence` refers to the raw
+six-part observation; installed `evidence` refers to the prior baseline proof.
+Original qualification/attempt/origin refs remain immutable; `finished_pool` is
+the original terminal result ref only after real Pool/intent/result correlation,
+not a new Pool-row file. `current_admission` remains readback-only, false and
+no-new-claim. These forward references add no settings/phase slot or self/future
+hash dependency.

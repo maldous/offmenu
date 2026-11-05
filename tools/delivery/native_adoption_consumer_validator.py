@@ -290,75 +290,164 @@ def _semantic(graph, value):
     return settings.schema_value(result, 'sevenConsumerProof', graph['schema'])
 
 
-def _intake(graph, value):
-    stage = value['stage']
-    need(stage in ('baseline', 'installed'), 'intake_requires_actual_current_work')
-    proofs = graph['phase']['proofs']
-    unit = settings.checked_record(proofs['selected_original_unit'], 'originalUnit', graph)
+def _intake_unit(graph):
+    ref = graph['phase']['proofs'].get('selected_original_unit')
+    need(ref is not None, 'selected_original_unit_required')
+    unit = settings.checked_record(ref, 'originalUnit', graph)
     need(sum(candidate == unit for candidate in graph['current']['original_units']) == 1, 'exact_selected_original_unit')
-    projects = graph['operation']['project_scope']['projects']
-    need(any(p['project_id'] == unit['project_id'] and unit['role'] in p['roles'] for p in projects), 'selected_unit_project_role')
+    need(any(p['project_id'] == unit['project_id'] and unit['role'] in p['roles']
+             for p in graph['operation']['project_scope']['projects']), 'selected_unit_project_role')
     identity = settings.checked_record(unit['identityRef'], 'unitIdentity', graph)
     need(identity['category'] == 'retained-intake' and type(unit['generation']) is str,
          'selected_retained_intake_generation')
-    runtime, readback, sample, current = _measured(graph, stage)
-    need(current is not None and current.read_only, 'actual_readonly_intake_current')
+    record = settings.root_record(identity['evidence'])
+    need(fp(record) == identity['fingerprint'] and record['selection']['project_id'] == unit['project_id'],
+         'original_intake_identity')
+    return unit, identity, record
+
+
+def _original_ref(reference):
+    """Original immutable bytes are evidence, never a current policy parser."""
+    settings.exact_reference(reference)
+    path = reference['path']
+    need(not any(path == prefix or path.startswith(prefix + '/') for prefix in
+        ('/etc/offmenu-publisher', '/opt/offmenu-publisher', '/proc', '/sys', '/dev')), 'private_original_reference')
+    raw = settings.read(path)
+    need(settings.sha(raw) == reference['sha256'], 'original_raw_reference_drift')
+    return raw
+
+
+def _baseline_original(graph, value):
+    """Actual ORIGINAL namespace only; also used by the finite raw producer."""
+    need(value['stage'] == 'baseline', 'original_capture_baseline_only')
+    unit, identity, expected = _intake_unit(graph)
+    runtime, readback, sample, current = _measured(graph, 'baseline')
+    need(sample['source'] == graph['operation']['baseline'] and current is not None
+         and current.read_only, 'actual_original_source_current_work')
     prepare = _module('stokowski_prepare', sample)
     need(all(callable(getattr(prepare, name, None)) for name in (
-        'owner_policy_web_origin_ref', 'owner_policy_web_intake', '_owner_web_record', '_owner_qualification_proof')),
+        'owner_policy_qualification_record', 'owner_policy_web_intake', '_owner_qualification_proof')),
          'original_intake_source_api_unavailable')
     identifier = unit['identifier']
     original = current.state.get('intake', {}).get(identifier, {})
     before = fp(original)
-    record = original.get('web_qualifications', {}).get(unit['generation'])
-    need(type(record) is dict and fp(record) == identity['fingerprint']
-         and settings.root_record(identity['evidence']) == record
-         and record['selection']['project_id'] == unit['project_id'], 'original_intake_identity')
-    origin = prepare.owner_policy_web_origin_ref(current.config, identifier)
+    need(original.get('web_qualifications', {}).get(unit['generation']) == expected, 'actual_original_generation')
+    record = prepare.owner_policy_qualification_record(current.config, expected['reference'], state=current.state)
+    need(record == expected and record['owner_policy'] == current.config['owner_intake_policy'], 'actual_original_record_reader')
     details = prepare.owner_policy_web_intake(current.config, identifier, require_admission=False)
-    need(type(details) is dict and details['admission'] is None and details['role'] == unit['role']
-         and details['qualification_refs']['origin_policy'] == origin == record['owner_policy'], 'actual_original_intake_reader')
+    need(type(details) is dict and details['admission'] is None and details['role'] == unit['role'],
+         'actual_original_intake_reader')
     source = prepare.owner_policy_task_source(current.config, identifier, unit['project_id'])
     need(set(source) == {'repository','head','tree','branch','checkout','accepted','ref'}
          and settings.root_record(unit['sourceRef']) == source, 'original_task_source')
-    for ref in details['qualification_refs'].values():
-        settings.load(ref)
-    need(unit['original_qualification'] in details['qualification_refs'].values()
-         and unit['original_attempt'] == details['qualification_refs']['result'], 'original_qualification_attempt_refs')
-    # Freshly requalify the SAME original generation through the real read-only
-    # Pool reader, using its retained origin config/policy (never current grants).
-    policy = prepare.owner_intake_policy(current.config)
-    chosen, origin_config, origin_policy = prepare._owner_web_record(current.config, policy, original)
-    need(chosen == record, 'actual_selected_original_generation')
-    proof, refs = prepare._owner_qualification_proof(origin_config, origin_policy, record)
+    policy = prepare.owner_intake_policy(current.config)  # Original source reading ORIGINAL active C only.
+    proof, refs = prepare._owner_qualification_proof(current.config, policy, record)
+    need(type(proof) is dict and set(proof) == {'spec','authority','intent','result','output','pool'},
+         'exact_original_six_part_observation')
     result_ref = refs['result']
     need(result_ref == details['qualification_refs']['result'] == unit['original_attempt']
-         and settings.load(result_ref) == proof['result']
+         and unit['original_qualification'] in refs.values()
+         and settings.obj(_original_ref(result_ref)) == proof['result']
          and proof['pool']['status'] == 'finished' and proof['pool']['outcome'] == 'succeeded'
          and proof['pool']['id'] == proof['result']['lease'] == proof['intent']['lease'],
          'actual_original_finished_pool_result')
+    for reference in list(refs.values()) + [record['owner_policy']]:
+        _original_ref(reference)
     after = settings.obj(settings.read(Path(current.runtime) / 'current-owner.json')).get('intake', {}).get(identifier, {})
     need(fp(after) == before, 'original_intake_read_drift')
+    need(settings.sha(settings.read(Path(sample['runtime_root']) / 'current-owner.json'))
+         == sample['state_after_sha256'], 'actual_original_state_read_drift')
+    settings.root_bytes(sample['selections'])
     _closure(sample)
-    # Root selected this existing immutable terminal-result Ref ONLY because the
-    # real reader just verified its original SQLite/intent/result associations.
-    # It is NOT a Pool-row snapshot, a new lease or qualification JSON relabel.
-    value = dict(version=1, kind='native-adoption-original-intake-proof-v1',
-        operation=graph['operation_ref'], stage=stage, actor=dict(uid=os.getuid()),
-        current_work=runtime['evidence'], original_unit=unit, configuration=sample['configuration'],
-        record_fingerprint=fp(record), observed_at=datetime.now(timezone.utc).isoformat(),
-        apis=['stokowski_prepare.owner_policy_web_origin_ref',
-              'stokowski_prepare.owner_policy_web_intake(require_admission=False)'],
-        read_only=True, no_replay=True, no_input_rewrite=True, evidence=identity['evidence'],
-        original_qualification=unit['original_qualification'], finished_pool=result_ref,
-        original_origin=origin, current_admission=dict(mode='original-readback-only',
-            require_admission=False, no_new_claim=True))
+    return unit, identity, record, runtime, readback, sample, proof, refs
+
+
+def _prior_original(graph, unit, identity, record):
+    """Reopen a prior INDEPENDENT Root-sealed baseline observation, not self."""
+    ref = graph['phase']['proofs'].get('original_intake')
+    need(ref is not None, 'selected_original_proof_context_hold')
+    prior = settings.checked_record(ref, 'originalIntakeProof', graph)
+    settings.same_operation(prior, graph)
+    need(prior['stage'] == 'baseline' and prior['actor'] == {'uid':1000}
+         and prior['original_unit'] == unit and prior['record_fingerprint'] == identity['fingerprint']
+         and prior['original_qualification'] == unit['original_qualification']
+         and prior['finished_pool'] == unit['original_attempt']
+         and prior['original_origin'] == record['owner_policy'], 'exact_original_baseline_proof')
+    before = settings.checked_record(prior['current_work'], 'currentWorkReadback', graph)
+    settings.same_operation(before, graph)
+    header = graph['header']
+    need(before['stage'] == 'baseline' and before['source'] == graph['operation']['baseline']
+         and before['actor'] == {'uid':1000} and before['mode'] == 'actual-current-work'
+         and before['configuration'] == prior['configuration'] == header['current_configuration']
+         and before['full_state'] == header['current_state'] and before['selections'] == header['current_selection'],
+         'original_observer_source_binding')
+    raw = settings.root_record(before['evidence'])
+    need(type(raw) is dict and type(raw.get('version')) is int and raw['version'] == 1
+         and raw.get('kind') == 'native-adoption-runtime-sample-v1'
+         and raw['actor']['role'] == 'consumer' and raw['actor']['uid'] == 1000
+         and all(raw[k] == before[k] for k in ('operation','stage','source','configuration','full_state','selections','mode','apis')),
+         'original_observer_raw_runtime')
+    # Historical original evidence is not assigned today's runtime freshness or
+    # today's Python prefix; CURRENT runtime freshness was checked separately.
+    proof = settings.root_record(prior['evidence'])
+    need(type(proof) is dict and set(proof) == {'spec','authority','intent','result','output','pool'},
+         'exact_original_six_part_observation')
+    need(settings.obj(_original_ref(unit['original_attempt'])) == proof['result']
+         and proof['pool']['status'] == 'finished' and proof['pool']['outcome'] == 'succeeded'
+         and proof['pool']['id'] == proof['result']['lease'] == proof['intent']['lease'], 'sealed_original_finished_pool')
+    need(settings.obj(_original_ref(unit['original_qualification'])) in [proof[k] for k in ('spec','authority','intent','result','output')],
+         'sealed_original_qualification_ref')
+    _original_ref(prior['original_origin'])
+    return ref, prior, proof
+
+
+def _intake(graph, value):
+    stage = value['stage']
+    need(stage in ('baseline', 'installed'), 'intake_requires_actual_current_work')
+    unit, identity, record = _intake_unit(graph)
+    ref, prior, sealed = _prior_original(graph, unit, identity, record)
+    if stage == 'baseline':
+        settings.fresh(prior, graph)
+        unit, identity, record, runtime, readback, sample, actual, refs = _baseline_original(graph, value)
+        need(actual == sealed, 'actual_original_observation_drift')
+        evidence = prior['evidence']
+        apis = ['stokowski_prepare.owner_policy_qualification_record',
+                'stokowski_prepare.owner_policy_web_intake(require_admission=False)']
+    else:
+        runtime, readback, sample, current = _measured(graph, 'installed')
+        need(current is not None and current.read_only and sample['source'] == graph['operation']['target'],
+             'actual_installed_current_work')
+        prepare = _module('stokowski_prepare', sample)
+        web = _module('stokowski_web_intake', sample)
+        # Only the CURRENT config enters its CURRENT policy validator. Never
+        # feed the old origin policy/config into the new active reader.
+        policy = prepare.owner_intake_policy(current.config)
+        source = settings.root_record(unit['sourceRef'])
+        try:
+            plan = web.proposal_record(sealed['output']['proposal'])
+            derived = web.derive_contract(policy['web_intake'], unit['identifier'], record['selection'], source, plan, sealed)
+        except (ValueError, RuntimeError, KeyError, TypeError) as error:
+            raise ValueError('selected_original_current_role_hold') from error
+        need(derived['role'] == unit['role'] and derived['contract']['project_id'] == unit['project_id'],
+             'selected_original_current_role_hold')
+        evidence = ref
+        apis = ['stokowski_web_intake.derive_contract']
+        need(settings.sha(settings.read(Path(sample['runtime_root']) / 'current-owner.json'))
+             == sample['state_after_sha256'], 'actual_intake_state_read_drift')
+        _closure(sample)
+    result = dict(version=1, kind='native-adoption-original-intake-proof-v1', operation=graph['operation_ref'],
+        stage=stage, actor=dict(uid=os.getuid()), current_work=runtime['evidence'], original_unit=unit,
+        configuration=sample['configuration'], record_fingerprint=fp(record),
+        observed_at=datetime.now(timezone.utc).isoformat(), apis=apis, read_only=True, no_replay=True,
+        no_input_rewrite=True, evidence=evidence, original_qualification=unit['original_qualification'],
+        finished_pool=prior['finished_pool'], original_origin=prior['original_origin'],
+        current_admission=dict(mode='original-readback-only', require_admission=False, no_new_claim=True))
     again, _ = settings.runtime_readback(graph, runtime)
     need(again == readback, 'current_work_readback_drift')
-    return settings.schema_value(value, 'originalIntakeProof', graph['schema'])
+    return settings.schema_value(result, 'originalIntakeProof', graph['schema'])
 
 
-def validate(operation_ref, settings_ref, phase_ref, *, mode='semantic'):
+def _consumer_graph(operation_ref, settings_ref, phase_ref, mode):
     need(mode in ('semantic', 'intake'), 'fixed_validator_mode')
     settings.consumer_actor()
     graph = settings.load_v1_graph(operation_ref, phase_ref)
@@ -367,13 +456,27 @@ def validate(operation_ref, settings_ref, phase_ref, *, mode='semantic'):
     need(settings.sha(settings.read(Path(__file__).resolve())) == graph['operation']['mechanism_pins']['consumer_validator'],
          'actual_consumer_mechanism_pin')
     supplied = settings.checked_record(settings_ref, 'consumerSettings', graph)
-    actual = settings.settings_value(graph)
-    need(supplied == actual, 'exact_actual_settings_value')
+    need(supplied == settings.settings_value(graph), 'exact_actual_settings_value')
     need([v['id'] for v in supplied['semantic_consumers']] == IDS, 'seven_semantic_slots')
+    return graph, supplied
+
+
+def capture_original(operation_ref, settings_ref, phase_ref):
+    """Fixed baseline-only original observer; raw existing SIXpart JSON only.
+
+    Root verifies actual transport/UID/source/custody before sealing that data
+    and constructing a prior baseline proof. No proof self-reference or writes.
+    """
+    graph, value = _consumer_graph(operation_ref, settings_ref, phase_ref, 'intake')
+    return _baseline_original(graph, value)[6]
+
+
+def validate(operation_ref, settings_ref, phase_ref, *, mode='semantic'):
+    graph, supplied = _consumer_graph(operation_ref, settings_ref, phase_ref, mode)
     return (_semantic if mode == 'semantic' else _intake)(graph, supplied)
 
 
-def validate_wire(raw):
+def validate_wire(raw, *, capture=False):
     settings.consumer_actor()
     need(type(raw) is bytes and len(raw) <= 1048576, 'bounded_consumer_input')
     value = settings.obj(raw)
@@ -381,6 +484,9 @@ def validate_wire(raw):
     need(raw == settings.actor_wire(value['operation_ref'], value['phase_ref']), 'canonical_actor_wire')
     phase = settings.root_record(value['phase_ref'])
     need(phase.get('phase') in ('validate', 'intake'), 'phase_selected_consumer_mode')
+    if capture:
+        need(phase['phase'] == 'intake', 'original_capture_intake_phase')
+        return capture_original(value['operation_ref'], phase['proofs']['consumer_settings'], value['phase_ref'])
     return validate(value['operation_ref'], phase['proofs']['consumer_settings'], value['phase_ref'],
                     mode='intake' if phase['phase'] == 'intake' else 'semantic')
 
@@ -388,9 +494,10 @@ def validate_wire(raw):
 def main(argv=None):
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args(argv)  # No CLI selectors; the sealed phase selects the finite mode.
+    parser.add_argument('--capture-original', action='store_true')
+    args = parser.parse_args(argv)  # Only the selected finite baseline observer flag.
     try:
-        result = validate_wire(sys.stdin.buffer.read(1048577))
+        result = validate_wire(sys.stdin.buffer.read(1048577), capture=args.capture_original)
         raw = settings.wire(result) + b'\n'
         need(len(raw) <= 262144, 'bounded_consumer_output')
         sys.stdout.buffer.write(raw)

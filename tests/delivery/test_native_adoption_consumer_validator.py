@@ -136,6 +136,7 @@ class Fixture:
         self.sample.update(mode='actual-current-work',apis=apis);self.readback.update(mode='actual-current-work',apis=apis)
         self.publisher['stage']='installed';self.publisher['publisher_policy_provenance'].update(phase='installed',mode='current-sealed-policy')
         self.declared['stage']='installed'
+        self.graph['operation'].update(baseline=copy.deepcopy(self.source),target=dict(head='d'*40,tree='e'*40))
         self.current=types.SimpleNamespace(config=self.cfg,state=self.state,runtime=self.root,read_only=True)
         self.calls=[]
         self.current.guard=lambda:self.calls.append('guard')
@@ -208,7 +209,57 @@ class Fixture:
         self.patches.append(patch.object(self.prepare,'owner_policy_web_intake',side_effect=read_intake))
         return unit
 
-    def run_intake(self):
+    def baseline_original(self):
+        unit=self.intake()
+        self.cfg['owner_intake_policy']=self.original_record['owner_policy']
+        cfgref=self.ref(self.cfg);self.current.config=self.cfg
+        self.sample.update(stage='baseline',configuration=cfgref)
+        self.readback.update(stage='baseline',configuration=cfgref)
+        self.runtime.update(stage='baseline',configuration=cfgref)
+        self.declared['stage']='baseline'
+        self.graph['header'].update(current_configuration=cfgref,current_state=self.sample['full_state'])
+        self.state['config_sha256']=cfgref['sha256']
+        (self.root/'current-owner.json').write_bytes(S.wire(self.state))
+        state_ref=self.ref(self.state);self.sample['full_state']=state_ref;self.readback['full_state']=state_ref
+        self.sample['state_before_sha256']=self.sample['state_after_sha256']=state_ref['sha256']
+        self.graph['header']['current_state']=state_ref
+        self.seal_runtime()
+        return unit
+
+    def new_runtime(self):
+        self.policy=copy.deepcopy(self.policy);self.policy['source_head']=self.graph['operation']['target']['head']
+        self.policy['web_intake']={'version':1,'current_permissions':'synthetic-only'}
+        self.cfg=copy.deepcopy(self.cfg);self.cfg['source_head']=self.graph['operation']['target']['head']
+        self.cfg['owner_intake_policy']=self.ref(self.policy)
+        self.template=copy.deepcopy(self.template);self.template['source_head']=self.cfg['source_head']
+        self.cfg['native_review_template']=self.ref(self.template)
+        cfgref=self.ref(self.cfg);self.current.config=self.cfg
+        self.sample.update(stage='installed',source=copy.deepcopy(self.graph['operation']['target']),configuration=cfgref)
+        self.sample['git_evidence']['source']=copy.deepcopy(self.sample['source'])
+        self.sample['import_closure']['source']=copy.deepcopy(self.sample['source'])
+        self.readback.update(stage='installed',source=copy.deepcopy(self.sample['source']),configuration=cfgref)
+        self.runtime.update(stage='installed',source=copy.deepcopy(self.sample['source']),configuration=cfgref)
+        self.runtime['git_evidence']=self.ref(self.sample['git_evidence']);self.runtime['import_closure']=self.ref(self.sample['import_closure'])
+        self.state=copy.deepcopy(self.state);self.state['config_sha256']=cfgref['sha256'];self.current.state=self.state
+        (self.root/'current-owner.json').write_bytes(S.wire(self.state))
+        state_ref=self.ref(self.state);self.sample['full_state']=state_ref;self.readback['full_state']=state_ref
+        self.sample['state_before_sha256']=self.sample['state_after_sha256']=state_ref['sha256']
+        self.graph['proposal'].update(configuration=cfgref,target_state=state_ref)
+        self.declared['stage']='installed';self.seal_runtime()
+
+    def prior_original(self):
+        raw=self.run_intake(capture=True)
+        proof=dict(version=1,kind='native-adoption-original-intake-proof-v1',operation=self.op_ref,stage='baseline',
+            actor={'uid':1000},current_work=self.runtime['evidence'],original_unit=self.selected_unit,
+            configuration=self.sample['configuration'],record_fingerprint=S.fp(self.original_record),observed_at=self.now,
+            apis=['stokowski_prepare.owner_policy_qualification_record','stokowski_prepare.owner_policy_web_intake(require_admission=False)'],
+            read_only=True,no_replay=True,no_input_rewrite=True,evidence=self.ref(raw),
+            original_qualification=self.selected_unit['original_qualification'],finished_pool=self.fake_refs['result'],
+            original_origin=self.original_record['owner_policy'],current_admission=dict(mode='original-readback-only',require_admission=False,no_new_claim=True))
+        self.graph['phase']['proofs']['original_intake']=self.ref(proof)
+        return proof
+
+    def run_intake(self, *, capture=False):
         from contextlib import ExitStack
         with ExitStack()as stack:
             for p in self.patches:stack.enter_context(p)
@@ -216,6 +267,7 @@ class Fixture:
             stack.enter_context(patch.object(S,'load_v1_graph',return_value=self.graph))
             stack.enter_context(patch.object(S,'settings_value',return_value=copy.deepcopy(self.declared)))
             stack.enter_context(patch.object(S,'measure_runtime',return_value=(copy.deepcopy(self.sample),self.current)))
+            if capture:return C.capture_original(self.op_ref,self.settings_ref,self.graph['phase_ref'])
             return C.validate(self.op_ref,self.settings_ref,self.graph['phase_ref'],mode='intake')
 
     def ref(self,value):
@@ -351,7 +403,7 @@ class ConsumerValidatorTests(unittest.TestCase):
         self.assertEqual((f.root/'current-owner.json').read_bytes(),before)
 
     def test_intake_real_readonly_pool_reader_and_one_selected_original(self):
-        f=self.f;unit=f.intake();before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()}
+        f=self.f;unit=f.baseline_original();prior=f.prior_original();before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()}
         value=f.run_intake()
         self.assertEqual(value['original_unit'],unit)
         self.assertEqual(value['finished_pool'],f.fake_refs['result'])
@@ -363,7 +415,7 @@ class ConsumerValidatorTests(unittest.TestCase):
         self.assertEqual(set(f.root.rglob('*')),set(before)|{f.root/'qualification'})
 
     def test_missing_unknown_or_cancelled_original_pool_row_never_qualifies(self):
-        f=self.f;f.intake()
+        f=self.f;f.baseline_original();f.prior_original()
         for status,outcome in [('running',None),('finished','cancelled'),('finished','unknown')]:
             with sqlite3.connect(f.pool)as db:db.execute('update leases set status=?,outcome=?',(status,outcome))
             with self.subTest(status=status,outcome=outcome),self.assertRaisesRegex(RuntimeError,'receipt_or_missing_inputs'):
@@ -372,7 +424,7 @@ class ConsumerValidatorTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError,'receipt_or_missing_inputs'):f.run_intake()
 
     def test_intake_result_drift_wrong_role_and_changed_source_are_scoped_refusals(self):
-        f=self.f;f.intake();original=(f.root/'qualification/result.json').read_bytes()
+        f=self.f;f.baseline_original();f.prior_original();original=(f.root/'qualification/result.json').read_bytes()
         (f.root/'qualification/result.json').write_bytes(original+b' ')
         with self.assertRaises(ValueError):f.run_intake()
         (f.root/'qualification/result.json').write_bytes(original)
@@ -403,8 +455,8 @@ class ConsumerValidatorTests(unittest.TestCase):
         self.assertEqual(S.load(f.cfg['native_review_template'])['schema'],'native-review-template-v1')
 
     def test_actual_source_without_original_api_holds_intake_only(self):
-        f=self.f;f.intake()
-        with patch.object(f.prepare,'owner_policy_web_origin_ref',None),self.assertRaisesRegex(ValueError,'original_intake_source_api_unavailable'):
+        f=self.f;f.baseline_original();f.prior_original()
+        with patch.object(f.prepare,'owner_policy_qualification_record',None),self.assertRaisesRegex(ValueError,'original_intake_source_api_unavailable'):
             f.run_intake()
 
     def test_empty_import_source_allowed_empty_metadata_refused(self):
@@ -417,12 +469,109 @@ class ConsumerValidatorTests(unittest.TestCase):
                 S.root_record(dict(path=str(p),sha256=S.sha(b'')))
 
     def test_real_isolated_cli_refuses_old_payload_without_actor_effects(self):
-        for raw in [b'{"payload":{},"settings":{}}\n',b'x'*(1048576+1)]:
-            result=subprocess.run([sys.executable,'-I','-B',str(Path(C.__file__).resolve())],input=raw,
-                stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,check=False)
-            self.assertEqual(result.returncode,2)
-            self.assertEqual(result.stdout,b'')
-            self.assertEqual(result.stderr,b'canonical_v1_consumer_refused\n')
+        for flag in [[],['--capture-original']]:
+            for raw in [b'{"payload":{},"settings":{}}\n',b'x'*(1048576+1)]:
+                result=subprocess.run([sys.executable,'-I','-B',str(Path(C.__file__).resolve()),*flag],input=raw,
+                    stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=15,check=False)
+                self.assertEqual(result.returncode,2)
+                self.assertEqual(result.stdout,b'')
+                self.assertEqual(result.stderr,b'canonical_v1_consumer_refused\n')
+
+
+    def test_fixed_original_capture_no_prior_proof_baseline_only_and_no_writes(self):
+        f=self.f;f.baseline_original();f.graph['phase']['proofs'].pop('original_intake',None)
+        before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()}
+        with patch.object(f.prepare,'owner_policy_web_origin_ref',None):
+            raw=f.run_intake(capture=True)
+        self.assertEqual(set(raw),{'spec','authority','intent','result','output','pool'})
+        self.assertEqual(raw['pool']['status'],'finished')
+        self.assertEqual(raw['pool']['id'],raw['result']['lease'])
+        self.assertEqual({p:p.read_bytes()for p in before},before)
+        self.assertNotIn('kind',raw)
+        for stage in ['prepared','installed']:
+            f.declared['stage']=stage;f.settings_ref=f.ref(f.declared);f.graph['phase']['proofs']['consumer_settings']=f.settings_ref
+            with self.subTest(stage=stage),self.assertRaisesRegex(ValueError,'original_capture_baseline_only'):
+                f.run_intake(capture=True)
+
+    def test_baseline_requires_independent_sealed_snapshot_and_full_equality(self):
+        f=self.f;f.baseline_original()
+        with self.assertRaisesRegex(ValueError,'selected_original_proof_context_hold'):f.run_intake()
+        prior=f.prior_original()
+        self.assertEqual(f.run_intake()['apis'],['stokowski_prepare.owner_policy_qualification_record','stokowski_prepare.owner_policy_web_intake(require_admission=False)'])
+        raw=S.load(prior['evidence']);raw['output']['unexpected']='drift'
+        prior['evidence']=f.ref(raw);f.graph['phase']['proofs']['original_intake']=f.ref(prior)
+        with self.assertRaisesRegex(ValueError,'actual_original_observation_drift'):f.run_intake()
+
+    def test_installed_reopens_original_evidence_never_reruns_old_reader(self):
+        from contextlib import ExitStack
+        f=self.f;f.baseline_original();prior=f.prior_original();baseline_ref=f.graph['phase']['proofs']['original_intake'];f.new_runtime()
+        web=importlib.import_module('stokowski_web_intake')
+        def derive(policy,identifier,selection,source,plan,original):
+            self.assertEqual(policy,f.policy['web_intake']);self.assertEqual(identifier,f.selected_unit['identifier'])
+            self.assertEqual(source,f.original_source);self.assertEqual(set(source),{'repository','head','tree','branch','checkout','accepted','ref'})
+            self.assertEqual(selection,f.original_record['selection']);self.assertEqual(original,S.load(prior['evidence']))
+            return {'role':'synthetic','contract':{'project_id':f.project}}
+        with ExitStack()as stack:
+            for name in ['owner_policy_qualification_record','owner_policy_web_intake','owner_policy_web_origin_ref','_owner_qualification_proof']:
+                stack.enter_context(patch.object(f.prepare,name,side_effect=AssertionError('old original API against installed forbidden')))
+            stack.enter_context(patch.object(f.prepare,'owner_intake_policy',side_effect=lambda cfg:f.policy if cfg is f.current.config else self.fail('oldconfig to current policy validator')))
+            stack.enter_context(patch.object(web,'proposal_record',return_value={'original':'plan'}))
+            stack.enter_context(patch.object(web,'derive_contract',side_effect=derive))
+            stack.enter_context(patch.object(S,'consumer_actor'));stack.enter_context(patch.object(S,'sealed'))
+            stack.enter_context(patch.object(S,'load_v1_graph',return_value=f.graph))
+            stack.enter_context(patch.object(S,'settings_value',return_value=f.declared))
+            stack.enter_context(patch.object(S,'measure_runtime',return_value=(copy.deepcopy(f.sample),f.current)))
+            value=C.validate(f.op_ref,f.settings_ref,f.graph['phase_ref'],mode='intake')
+            self.assertEqual(value['evidence'],baseline_ref)
+            self.assertEqual(value['current_work'],f.runtime['evidence']);self.assertNotEqual(value['current_work'],prior['current_work'])
+            self.assertEqual(value['apis'],['stokowski_web_intake.derive_contract'])
+            self.assertFalse(value['current_admission']['require_admission'])
+            self.assertEqual(value['original_unit'],prior['original_unit'])
+            with patch.object(web,'derive_contract',side_effect=ValueError('permission/source/link unavailable')):
+                with self.assertRaisesRegex(ValueError,'selected_original_current_role_hold'):
+                    C.validate(f.op_ref,f.settings_ref,f.graph['phase_ref'],mode='intake')
+
+    def test_stage_api_schema_rejects_absent_or_relabelled_calls(self):
+        f=self.f;f.baseline_original();prior=f.prior_original()
+        S.schema_value(prior,'originalIntakeProof',f.schema)
+        old=copy.deepcopy(prior);old['apis']=['stokowski_prepare.owner_policy_web_origin_ref','stokowski_prepare.owner_policy_web_intake(require_admission=False)']
+        with self.assertRaises(ValueError):S.schema_value(old,'originalIntakeProof',f.schema)
+        old['stage']='installed'
+        with self.assertRaises(ValueError):S.schema_value(old,'originalIntakeProof',f.schema)
+        current=copy.deepcopy(prior);current.update(stage='installed',apis=['stokowski_web_intake.derive_contract'])
+        S.schema_value(current,'originalIntakeProof',f.schema)
+        current['current_admission']['require_admission']=True
+        with self.assertRaises(ValueError):S.schema_value(current,'originalIntakeProof',f.schema)
+
+
+    def test_prior_original_cross_unit_operation_or_source_never_reused(self):
+        f=self.f;f.baseline_original();prior=f.prior_original()
+        changes=[('original_unit',dict(prior['original_unit'],identifier='UIF-999')),
+                 ('operation',f.ref({'other':'operation'}))]
+        for key,value in changes:
+            changed=copy.deepcopy(prior);changed[key]=value
+            f.graph['phase']['proofs']['original_intake']=f.ref(changed)
+            with self.subTest(key=key),self.assertRaises(ValueError):f.run_intake()
+        changed=copy.deepcopy(prior);readback=S.load(changed['current_work']);readback['source']={'head':'9'*40,'tree':'8'*40}
+        changed['current_work']=f.ref(readback);f.graph['phase']['proofs']['original_intake']=f.ref(changed)
+        with self.assertRaisesRegex(ValueError,'original_observer_source_binding'):f.run_intake()
+
+    def test_capture_flag_uses_same_wire_and_only_intake_phase(self):
+        f=self.f;phase=f.ref({'phase':'intake','proofs':{'consumer_settings':f.settings_ref}})
+        with patch.object(S,'consumer_actor'),patch.object(S,'sealed'),patch.object(C,'capture_original',return_value={'raw':'sixpart'})as capture:
+            self.assertEqual(C.validate_wire(S.actor_wire(f.op_ref,phase),capture=True),{'raw':'sixpart'})
+            capture.assert_called_once_with(f.op_ref,f.settings_ref,phase)
+            other=f.ref({'phase':'validate','proofs':{'consumer_settings':f.settings_ref}})
+            with self.assertRaisesRegex(ValueError,'original_capture_intake_phase'):
+                C.validate_wire(S.actor_wire(f.op_ref,other),capture=True)
+            self.assertEqual(capture.call_count,1)
+
+    def test_baseline_calls_original_record_reader_not_absent_origin_api(self):
+        f=self.f;f.baseline_original()
+        with patch.object(f.prepare,'owner_policy_qualification_record',wraps=f.prepare.owner_policy_qualification_record)as record_reader,\
+             patch.object(f.prepare,'owner_policy_web_origin_ref',side_effect=AssertionError('absent baseline API must not be called')):
+            f.run_intake(capture=True)
+            record_reader.assert_called_once_with(f.current.config,f.original_record['reference'],state=f.current.state)
 
 
 if __name__=='__main__':unittest.main()
