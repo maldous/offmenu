@@ -1,257 +1,399 @@
-"""Synthetic metadata, real scratch Git, UID-local I/O; no actual Root stage."""
+"""Canonical V1 source-only security tests; no actual Root or runtime effects."""
 import copy
 import importlib.util
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import types
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
-SOURCE = Path(__file__).resolve().parents[2] / 'tools/delivery/native_adoption_sealer.py'
-spec = importlib.util.spec_from_file_location('sealer', SOURCE)
-m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
-
+SOURCE=Path(__file__).resolve().parents[2]/'tools/delivery/native_adoption_sealer.py'
+spec=importlib.util.spec_from_file_location('sealer',SOURCE)
+m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 
 class SealerTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='sealer-fixture-', dir=SOURCE.parents[2]/'.delivery')
-        self.addCleanup(self.tmp.cleanup)
-        self.base = Path(self.tmp.name)
-        self.repo = self.base/'source'; self.repo.mkdir()
-        self.run_git('init','-q')
-        self.run_git('config','user.email','fixture@example.invalid')
-        self.run_git('config','user.name','Fixture')
-        self.files = {'tools/delivery/worker.py':b'import helper\n',
-                      'tools/delivery/helper.py':b'# initial\n'}
-        self.epochs = []
-        self.commit()
+            self.tmp = tempfile.TemporaryDirectory(prefix='sealer-fixture-', dir=SOURCE.parents[2]/'.delivery')
+            self.addCleanup(self.tmp.cleanup)
+            self.base = Path(self.tmp.name)
+            self.repo = self.base/'source'; self.repo.mkdir()
+            self.run_git('init','-q')
+            self.run_git('config','user.email','fixture@example.invalid')
+            self.run_git('config','user.name','Fixture')
+            self.files = {'tools/delivery/worker.py':b'import helper\n',
+                          'tools/delivery/helper.py':b'# initial\n'}
+            self.epochs = []
+            self.commit()
 
     def run_git(self,*args):
-        return subprocess.check_output(['/usr/bin/git','-C',str(self.repo),*args],stderr=subprocess.DEVNULL).decode().strip()
+            return subprocess.check_output(['/usr/bin/git','-C',str(self.repo),*args],stderr=subprocess.DEVNULL).decode().strip()
 
     def commit(self):
-        for name,raw in self.files.items():
-            p=self.repo/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(raw)
-        self.run_git('add','--all');self.run_git('commit','-qm','synthetic fixture')
-        value={'head':self.run_git('rev-parse','HEAD'),'tree':self.run_git('rev-parse','HEAD^{tree}')}
-        self.epochs.append(value);return value
+            for name,raw in self.files.items():
+                p=self.repo/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(raw)
+            self.run_git('add','--all');self.run_git('commit','-qm','synthetic fixture')
+            value={'head':self.run_git('rev-parse','HEAD'),'tree':self.run_git('rev-parse','HEAD^{tree}')}
+            self.epochs.append(value);return value
 
     def ref(self,name,raw):
-        path=self.base/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
-        return dict(path=str(path),sha256=m.sha(raw),bytes=len(raw),uid=os.getuid())
-
-    def fixture(self):
-        before=self.epochs[-1]
-        self.files['tools/delivery/helper.py']+=b'# successor\n'
-        after=self.commit();head=after['head']
-        pins={name:m.sha(raw) for name,raw in self.files.items()}
-        template=b'{"fixture":"template"}\n'
-        old={'schema':'offmenu-owner-policy-intake/1','source_head':before['head'],
-             'project_source':{'project':'synthetic-offmenu'},'unknown':{'keep':[1,None]},
-             'new_work':{'grants':[{'project_id':str(i),'producer':{'source_path':'tools/delivery/worker.py','source_sha256':'0'*64},'opaque':{'n':i}} for i in range(3)]},
-             'delivery_tail':{'source_head':before['head'],'review_template_sha256':'1'*64,'unknown':['preserve']}}
-        old=copy.deepcopy(getattr(self,'previous_policy',old))
-        new=copy.deepcopy(old);new['source_head']=head;new['delivery_tail']['source_head']=head
-        new['delivery_tail']['review_template_sha256']=m.sha(template)
-        for grant in new['new_work']['grants']:grant['producer']['source_sha256']=pins['tools/delivery/worker.py']
-        self.previous_policy=copy.deepcopy(new)
-        cfg={'version':1,'source_head':head,'owner':'fixture','project_route':{'project_id':'fixture'},
-             'project_routes':{'fixture':{}},'runtime_root':'/existing/runtime',
-             'source_sha256':{'tools/delivery/worker.py':pins['tools/delivery/worker.py']}}
-        current=dict(cfg,source_head=before['head'],owner_intake_policy={'sha256':m.sha(m.wire(old))})
-        live_raw={p:(m.wire(current) if p.endswith('/current.json') else b'{"fixture":"private-not-exported"}\n') for p in m.LIVE_PATHS}
-        live=[dict(path=p,sha256=m.sha(raw),bytes=len(raw),uid=0) for p,raw in live_raw.items()]
-        raws={name:m.wire({'opaque':'original-history-and-policy-path'}) for name in m.REWRITES}
-        raws.update(config=m.wire(cfg),policy=m.wire(new),template=template,
-                    publisher_patch=m.wire({'set_fields':{'native_policy.source_head':head,
-                        'native_policy.source_sha256':cfg['source_sha256'],'codePins':cfg['source_sha256']}}),
-                    qualified_view=b'{"view":"fixture"}',qualified_spec=b'{"spec":"fixture"}',
-                    role_source_policy=m.wire(old),import_manifest=m.wire(dict(version=1,**after,files=pins)),
-                    installed_baseline=m.wire(dict(stage='installed',**before)))
-        refs={name:self.ref(head+'/'+name,raw) for name,raw in raws.items()}
-        raws['qualification']=m.wire({'public_view':m.plain_ref(refs['qualified_view']),'spec':m.plain_ref(refs['qualified_spec'])})
-        refs['qualification']=self.ref(head+'/qualification',raws['qualification'])
-        before_packet=dict(source_head=before['head'],source_tree=before['tree'],capture=m.plain_ref(refs['installed_baseline']),files=[m.plain_ref(r) for r in live])
-        raws['old_hashes']=m.wire(before_packet);refs['old_hashes']=self.ref(head+'/old_hashes',raws['old_hashes'])
-        plan=dict(**after,actual_source=before['head'],qualified_candidate_public_view=m.plain_ref(refs['qualified_view']),
-                  actual_installed_before={'pins':{r['path']:r['sha256'] for r in live},'policy_preserved':{'reference':{'sha256':m.sha(m.wire(old))}}})
-        rows=[]
-        for name,(dest,pointer) in m.REWRITES.items():
-            node=plan
-            for key in pointer[:-1]:node=node.setdefault(key,{})
-            node[pointer[-1]]=refs[name]['path'];node['sha256']=refs[name]['sha256']
-            rows.append(dict(name=name,source=m.plain_ref(refs[name]),bytes=refs[name]['bytes'],destination_relative=dest,
-                outer_plan_path_rewrites=[pointer],mode='copy_unchanged_bytes',sha256_unchanged=True))
-        for name in ('qualified_view','qualified_spec','role_source_policy','import_manifest'):
-            rows.append(dict(name=name,source=m.plain_ref(refs[name]),bytes=refs[name]['bytes']))
-        plan_ref=self.ref(head+'/plan',m.wire(plan));refs['asset_plan_original']=plan_ref
-        rows.append(dict(name='asset_plan_original',source=m.plain_ref(plan_ref),bytes=plan_ref['bytes']))
-        helper=self.ref(head+'/helper',b'# never executed\n')
-        safe=dict(version=2,kind='root-bootstrap-readset',project='offmenu',**after,
-                  source_plan=m.plain_ref(plan_ref),helper=m.plain_ref(helper),metadata_readset=rows)
-        safe_ref=self.ref(head+'/safe',m.wire(safe))
-        index=dict(**after,source_root=str(self.repo),files={name:dict(path=str(self.repo/name),sha256=pins[name],bytes=len(raw),uid=os.getuid()) for name,raw in self.files.items()})
-        runtime=self.ref(head+'/runtime',b'fixture runtime');runtime['uid']=0
-        manifest=dict(version=2,kind='root-bootstrap-sealing',project='offmenu',baseline=before,target=after,
-                      safe_manifest=safe_ref,source_plan=plan_ref,source_index=self.ref(head+'/index',m.wire(index)),
-                      metadata_inputs=refs,publisher_helper=helper,runtime_files=[runtime],live_before=live)
-        return manifest,live_raw,raws
-
-    def prepare(self,manifest,live,verify_live=True):
-        read=m.read_ref
-        def local(ref,**kw):
-            if ref['path'].endswith('/runtime'):ref=dict(ref,uid=os.getuid())
-            return read(ref,**kw)
-        with patch.object(m,'read_live',side_effect=(lambda ref:live[ref['path']]) if verify_live else AssertionError('reconcile cannot read live')),patch.object(m,'read_ref',side_effect=local):
-            return m.preflight(manifest,verify_live=verify_live)
-
-    def test_two_consecutive_epochs_same_code_preserves_three_ordered_grants_unknowns(self):
-        targets=[]
-        for step in range(2):
-            if step:
-                self.files['tools/delivery/worker.py']=b'import helper\nimport support\n'
-                self.files['tools/delivery/support.py']=b'# another source dependency\n'
-            manifest,live,raws=self.fixture();target,outputs=self.prepare(manifest,live);targets.append(target)
-            self.assertEqual((target,outputs),self.prepare(manifest,{},verify_live=False))
-            self.assertEqual(target,m.target_path(manifest['target']['head']))
-            self.assertEqual(outputs['metadata/policy.json'],raws['policy'])
-            self.assertEqual(outputs['metadata/root-role.json'],raws['root_role'])
-            derived=m.obj(outputs['metadata/publisher-asset-plan.json'])
-            self.assertEqual(derived['candidate_public_spec']['sha256'],m.sha(raws['qualified_spec']))
-            self.assertEqual(derived['role_source_policy']['sha256'],m.sha(raws['role_source_policy']))
-            self.assertEqual(len([n for n in outputs if n.startswith('candidate-source/')]),len(self.files))
-            self.assertFalse(any('state_review_only' in n for n in outputs))
-        self.assertNotEqual(*targets)
-
-    def test_wrong_project_schema_and_changed_live_before_refuse(self):
-        manifest,live,_=self.fixture()
-        for changed in (dict(manifest,project='other'),dict(manifest,version=99)):
-            with self.assertRaises(m.Refused):self.prepare(changed,live)
-        changed=copy.deepcopy(live);cfg=m.obj(changed['/etc/offmenu-stokowski-current/current.json']);cfg['project_route']={'project_id':'other'}
-        changed['/etc/offmenu-stokowski-current/current.json']=m.wire(cfg)
-        with self.assertRaises(m.Refused):self.prepare(manifest,changed)
-        with self.assertRaises(m.Refused):m.preflight(dict(manifest,live_before=[]))
-
-    def test_grant_order_unknown_field_and_migration_refuse(self):
-        manifest,live,raws=self.fixture();old=m.obj(raws['role_source_policy']);new=m.obj(raws['policy'])
-        pins={k:m.sha(v) for k,v in self.files.items()};h=manifest['target']['head'];t=m.sha(raws['template'])
-        for mutate in (lambda v:v['new_work']['grants'].reverse(),lambda v:v['delivery_tail'].pop('unknown'),lambda v:v.update(schema='next-schema')):
-            bad=copy.deepcopy(new);mutate(bad)
-            with self.assertRaises(m.Refused):m.preserve_policy(old,bad,h,pins,t)
-
-    def test_git_dirty_blob_symlink_missing_import_and_epoch_refuse(self):
-        manifest,live,_=self.fixture();index=m.obj(m.read_ref(manifest['source_index']));pins={k:v['sha256'] for k,v in index['files'].items()}
-        args=(manifest['target']['head'],manifest['target']['tree'])
-        missing=copy.deepcopy(index);missing['files'].pop('tools/delivery/helper.py');less=dict(pins);less.pop('tools/delivery/helper.py')
-        with self.assertRaisesRegex(m.Refused,'missing_local_import'):m.source_bytes(missing,less,*args)
-        with self.assertRaises(m.Refused):m.source_bytes(index,pins,'0'*40,args[1])
-        p=self.repo/'tools/delivery/worker.py';p.write_bytes(b'changed')
-        with self.assertRaises(m.Refused):m.source_bytes(index,pins,*args)
-        p.unlink();p.symlink_to(self.repo/'tools/delivery/helper.py')
-        with self.assertRaises(OSError):m.source_bytes(index,pins,*args)
+            path=self.base/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
+            return dict(path=str(path),sha256=m.sha(raw))
 
     def assert_closure(self, selected, epoch):
-        index=dict(**epoch,source_root=str(self.repo),files={
-            name:dict(path=str(self.repo/name),sha256=m.sha(self.files[name]),
-                      bytes=len(self.files[name]),uid=os.getuid()) for name in selected})
-        return m.source_bytes(index,{name:ref['sha256'] for name,ref in index['files'].items()},
-                              epoch['head'],epoch['tree'])
+            index=dict(**epoch,source_root=str(self.repo),files={
+                name:dict(path=str(self.repo/name),sha256=m.sha(self.files[name])) for name in selected})
+            return m.source_bytes(index,{name:ref['sha256'] for name,ref in index['files'].items()},
+                                  epoch['head'],epoch['tree'])
 
     def test_python_relative_alias_complete_and_omitted_namespace_dependency(self):
-        self.files['tools/delivery/worker.py']=b'from . import helper\n'
-        epoch=self.commit()
-        self.assertEqual(len(self.assert_closure(self.files,epoch)),2)
-        with self.assertRaises(m.Refused):self.assert_closure(['tools/delivery/worker.py'],epoch)
+            self.files['tools/delivery/worker.py']=b'from . import helper\n'
+            epoch=self.commit()
+            self.assertEqual(len(self.assert_closure(self.files,epoch)),2)
+            with self.assertRaises(m.Refused):self.assert_closure(['tools/delivery/worker.py'],epoch)
 
     def test_js_parent_relative_complete_and_omitted_dependency(self):
-        self.files.update({'tools/delivery/js/main.mjs':b"import '../dep.mjs';\n",
-                           'tools/delivery/dep.mjs':b'// dependency\n'})
-        epoch=self.commit();selected=['tools/delivery/js/main.mjs','tools/delivery/dep.mjs']
-        self.assertEqual(len(self.assert_closure(selected,epoch)),2)
-        with self.assertRaises(m.Refused):self.assert_closure(selected[:1],epoch)
+            self.files.update({'tools/delivery/js/main.mjs':b"import '../dep.mjs';\n",
+                               'tools/delivery/dep.mjs':b'// dependency\n'})
+            epoch=self.commit();selected=['tools/delivery/js/main.mjs','tools/delivery/dep.mjs']
+            self.assertEqual(len(self.assert_closure(selected,epoch)),2)
+            with self.assertRaises(m.Refused):self.assert_closure(selected[:1],epoch)
 
     def test_relative_python_packages_modules_attributes_and_parent_namespace(self):
-        self.files.update({'tools/delivery/__init__.py':b'VALUE = 1\n',
-                           'tools/delivery/helper.py':b'def answer(): return 42\n',
-                           'tools/delivery/worker.py':b'from . import helper, VALUE\nfrom .helper import answer\n'})
-        epoch=self.commit()
-        self.assertEqual(len(self.assert_closure(self.files,epoch)),3)
-        for omitted in ('tools/delivery/helper.py','tools/delivery/__init__.py'):
-            with self.subTest(omitted=omitted),self.assertRaises(m.Refused):
-                self.assert_closure([n for n in self.files if n!=omitted],epoch)
-        self.files.update({'src/offmenu/delivery/worker.py':b'from .. import helper\n',
-                           'src/offmenu/helper.py':b'# namespace dependency\n'})
-        epoch=self.commit();selected=['src/offmenu/delivery/worker.py','src/offmenu/helper.py']
-        self.assertEqual(len(self.assert_closure(selected,epoch)),2)
-        with self.assertRaises(m.Refused):self.assert_closure(selected[:1],epoch)
+            self.files.update({'tools/delivery/__init__.py':b'VALUE = 1\n',
+                               'tools/delivery/helper.py':b'def answer(): return 42\n',
+                               'tools/delivery/worker.py':b'from . import helper, VALUE\nfrom .helper import answer\n'})
+            epoch=self.commit()
+            self.assertEqual(len(self.assert_closure(self.files,epoch)),3)
+            for omitted in ('tools/delivery/helper.py','tools/delivery/__init__.py'):
+                with self.subTest(omitted=omitted),self.assertRaises(m.Refused):
+                    self.assert_closure([n for n in self.files if n!=omitted],epoch)
+            self.files.update({'src/offmenu/delivery/worker.py':b'from .. import helper\n',
+                               'src/offmenu/helper.py':b'# namespace dependency\n'})
+            epoch=self.commit();selected=['src/offmenu/delivery/worker.py','src/offmenu/helper.py']
+            self.assertEqual(len(self.assert_closure(selected,epoch)),2)
+            with self.assertRaises(m.Refused):self.assert_closure(selected[:1],epoch)
 
     def test_relative_python_unresolved_and_escape_refuse(self):
-        for raw in (b'from . import missing\n',b'from .missing import value\n',
-                    b'from .... import helper\n'):
-            with self.subTest(raw=raw):
-                self.files['tools/delivery/worker.py']=raw;epoch=self.commit()
-                with self.assertRaises(m.Refused):self.assert_closure(self.files,epoch)
-        self.files['src/offmenu/delivery/worker.py']=b'from ... import outside\n'
-        self.files['src/outside.py']=b'# outside package root\n';epoch=self.commit()
-        with self.assertRaisesRegex(m.Refused,'relative_import_escape'):
-            self.assert_closure(['src/offmenu/delivery/worker.py','src/outside.py'],epoch)
+            for raw in (b'from . import missing\n',b'from .missing import value\n',
+                        b'from .... import helper\n'):
+                with self.subTest(raw=raw):
+                    self.files['tools/delivery/worker.py']=raw;epoch=self.commit()
+                    with self.assertRaises(m.Refused):self.assert_closure(self.files,epoch)
+            self.files['src/offmenu/delivery/worker.py']=b'from ... import outside\n'
+            self.files['src/outside.py']=b'# outside package root\n';epoch=self.commit()
+            with self.assertRaisesRegex(m.Refused,'relative_import_escape'):
+                self.assert_closure(['src/offmenu/delivery/worker.py','src/outside.py'],epoch)
 
     def test_relative_js_multiple_parents_exports_dynamic_literal_unresolved_escape(self):
-        self.files.update({'tools/delivery/js/deep/main.mjs':b"export * from '../../dep.mjs';\nimport('../../dep.mjs');\n",
-                           'tools/delivery/dep.mjs':b'// dependency\n'})
-        epoch=self.commit();selected=['tools/delivery/js/deep/main.mjs','tools/delivery/dep.mjs']
-        self.assertEqual(len(self.assert_closure(selected,epoch)),2)
-        with self.assertRaises(m.Refused):self.assert_closure(selected[:1],epoch)
-        for raw in (b"import '../missing.mjs';\n",b"import '../../../../../escape.mjs';\n",
-                    b"import '../%2e%2e/dep.mjs';\n"):
-            with self.subTest(raw=raw):
-                self.files['tools/delivery/js/deep/main.mjs']=raw;epoch=self.commit()
-                with self.assertRaises(m.Refused):self.assert_closure(selected,epoch)
+            self.files.update({'tools/delivery/js/deep/main.mjs':b"export * from '../../dep.mjs';\nimport('../../dep.mjs');\n",
+                               'tools/delivery/dep.mjs':b'// dependency\n'})
+            epoch=self.commit();selected=['tools/delivery/js/deep/main.mjs','tools/delivery/dep.mjs']
+            self.assertEqual(len(self.assert_closure(selected,epoch)),2)
+            with self.assertRaises(m.Refused):self.assert_closure(selected[:1],epoch)
+            for raw in (b"import '../missing.mjs';\n",b"import '../../../../../escape.mjs';\n",
+                        b"import '../%2e%2e/dep.mjs';\n"):
+                with self.subTest(raw=raw):
+                    self.files['tools/delivery/js/deep/main.mjs']=raw;epoch=self.commit()
+                    with self.assertRaises(m.Refused):self.assert_closure(selected,epoch)
 
     def test_path_hash_alias_and_output_collisions(self):
-        for p in ('../escape','a/../b','a//b','/absolute'):
-            with self.assertRaises(m.Refused):m.path_parts(p,False)
-        ref=self.ref('read',b'fixture')
-        self.assertEqual(m.read_ref(ref),b'fixture')
-        with self.assertRaises(m.Refused):m.read_ref(dict(ref,sha256='0'*64))
-        alias=self.base/'alias';alias.symlink_to(ref['path'])
-        with self.assertRaises(OSError):m.read_ref(dict(ref,path=str(alias)))
-        with self.assertRaises(m.Refused):m.validate_output_names({'a':b'','a/b':b''})
+            for p in ('../escape','a/../b','a//b','/absolute'):
+                with self.assertRaises(m.Refused):m.path_parts(p,False)
+            ref=self.ref('read',b'fixture')
+            self.assertEqual(m.read_ref(ref),b'fixture')
+            with self.assertRaises(m.Refused):m.read_ref(dict(ref,sha256='0'*64))
+            alias=self.base/'alias';alias.symlink_to(ref['path'])
+            with self.assertRaises(OSError):m.read_ref(dict(ref,path=str(alias)))
+            with self.assertRaises(m.Refused):m.validate_output_names({'a':b'','a/b':b''})
 
-    def test_create_only_and_exact_readonly_reconcile_partial_unknown_refuse(self):
-        # UID custody is mocked ONLY here; real temp files/syscalls exercise the
-        # create-only and reconcile algorithms, never /opt or an actual Root tree.
-        directory=m.directory;fstat=os.fstat;stat_fn=os.stat
+    def v1_fixture(self):
+        nonce=m.sha(os.urandom(32))
+        scope={'repository':'fixture/control','projects':[{'project_id':'00000000-0000-4000-8000-000000000001',
+            'team_id':'00000000-0000-4000-8000-000000000002','roles':['native-coding-v1']}],
+            'allowed_paths':['tools/delivery'],'allowed_outcomes':['observe','prepare']}
+        ev=self.ref('evidence.json',m.wire({'version':1,'kind':'fixture-evidence-v1'}))
+        def rec(kind,**kw):return dict(version=1,kind=kind,**kw)
+        def put(name,value):return self.ref(name,m.wire(value))
+        for key,name in m.FIXED_SIBLINGS.items():self.files['tools/delivery/'+name]=('# '+key+'\n').encode()
+        self.files['tools/delivery/native_adoption_publisher_observer.py']=b'import native_adoption_assets\n'
+        self.files['tools/delivery/native_adoption_consumer_validator.py']=b'import native_adoption_validation_settings\n'
+        self.files['tools/delivery/native_adoption_sealer.py']=SOURCE.read_bytes()
+        for name in ('native_harness_upgrade','contract_impact'):
+            self.files['tools/delivery/'+name+'.py']=('# '+name+'\n').encode()
+        if not hasattr(self,'v1_previous'):self.commit()
+        before=self.epochs[-1]
+        beforepins={n:m.sha(subprocess.check_output(['/usr/bin/git','-C',str(self.repo),'show',before['head']+':'+n]))
+                    for n in self.run_git('ls-tree','-r','--name-only',before['head']).splitlines()}
+        self.files['tools/delivery/helper.py']+=b'# next actual Git epoch\n'
+        if hasattr(self,'v1_previous'):
+            self.files['tools/delivery/worker.py']=b'import helper\nimport support\n'
+            self.files['tools/delivery/support.py']=b'# closure grows\n'
+        after=self.commit();prefix=after['head']+'/'
+        repo=self.base/('git-'+after['head'])
+        subprocess.run(['/usr/bin/git','clone','-q','--local',str(self.repo),str(repo)],check=True)
+        pins={n:m.sha((repo/n).read_bytes()) for n in self.files}
+        target=str(self.base/('sealed-'+after['head'][:12]))
+        locations={'prepared_source_root':target+'/source','installed_source_root':'/opt/fixture/source',
+            'prepared_runtime_root':target+'/runtime','installed_runtime_root':'/opt/fixture/runtime','artifact_root':target,
+            'publisher_sibling_directory':target+'/publisher','consumer_sibling_directory':target+'/consumer','root_directory':target+'/root'}
+        static=put(prefix+'static',rec('native-adoption-static-manifest-v1',source=after,files=pins))
+        imports=put(prefix+'imports',rec('native-adoption-import-closure-v1',source=after,files=pins))
+        git=put(prefix+'git',rec('native-adoption-git-evidence-v1',source=after,repository=str(repo),source_root=str(repo)))
+        index={}
+        for n,pin in pins.items():
+            entry=subprocess.check_output(['/usr/bin/git','-C',str(repo),'ls-tree',after['head'],'--',n]).split()
+            index[n]={'git_oid':entry[2].decode(),'sha256':pin,'mode':entry[0].decode()}
+        gi=put(prefix+'git-index',rec('native-adoption-git-index-v1',source=after,repository=str(repo),files=index))
+        package=rec('native-adoption-source-package-v1',source=after,files=pins,static_manifest=static,
+            import_closure=imports,git_evidence=git,git_index=gi,fixed_siblings=m.FIXED_SIBLINGS,locations=locations)
+        tp=put(prefix+'package',package)
+        unit={'identifier':'UNIT-1','project_id':scope['projects'][0]['project_id'],'role':'native-coding-v1',
+            'identity':'a'*64,'source':ev,'generation':'b'*64,'original_qualification':ev,'original_attempt':ev}
+        def selected(ep,pinmap):
+            return {'binding':{'operation_id':'c'*64,'unit':'original-unit'},'packet':ev,
+                'context':{'pending_unit_review':{'source_head':ep['head'],'source_sha256':pinmap},'unknown':[1,None]}}
+        def typed(ep,pinmap,label):
+            template={'schema':'native-review-template-v1','owner':'fixture','reviewer_owner':'reviewer','project_id':'derived',
+                'source_head':ep['head'],'source_sha256':pinmap,'installation_sha256':'d'*64,'source_root':'derived',
+                'validation_receipt_name':'validation-receipt.json','provider':'codex-chatgpt','model':'fixture','effort':'medium',
+                'resources':'derived','acceptance':'derived','timeout_seconds':60,'require_stopped_child':True,
+                'role':'native-review-read-only','producer':{'git_author':{'name':'Fixture','email':'fixture@example.invalid'},'source_repository':str(self.repo)}}
+            tref=put(prefix+label+'-template',template)
+            producer={'kind':'agent','source_path':'tools/delivery/worker.py','source_sha256':pinmap['tools/delivery/worker.py']}
+            grants=[{'parent_role':'native-coding-v1','project_id':unit['project_id'],'team_id':scope['projects'][0]['team_id'],
+                'producer':copy.deepcopy(producer),'scope':['tests/fixture.py'],'rights':'source-only-synthetic','acceptance':['scope '+str(i)],
+                'web_role':'fixture','initial_state':{'id':'00000000-0000-4000-8000-'+str(i+10).zfill(12),
+                    'name':'Todo','type':'unstarted'}} for i in range(3)]
+            policy={'schema':'offmenu-owner-policy-intake/1','owner':'fixture','source_head':ep['head'],'source_branch':'fixture',
+                'coordinator_runtime':'/var/lib/fixture/current','expires_at':2000000000,
+                'resource_ceiling':{'cpu_millis':1000,'memory_bytes':1024,'io_slots':1,'output_bytes':1024},
+                'provider_requirements':{'requested_model':'fixture','requested_effort':'medium','route':'codex-chatgpt','session_ceiling':1,
+                    'max_age_seconds':60,'checked_at_max_future_skew_seconds':1},'installation':ev,'contracts':{},
+                'new_work':{'version':1,'grants':grants},'legacy_metadata':{'unknown':[1,None]},
+                'web_intake':{'version':1,'roles':{'fixture':{'producer':copy.deepcopy(producer),'inert':'role'}}},
+                'delivery_tail':{'version':1,'owner':'fixture','controller_runtime':'/var/lib/fixture/current',
+                    'source_head':ep['head'],'review_template_sha256':tref['sha256'],'python_sha256':'a'*64,
+                    'project_ids':[unit['project_id']],'profiles':{'fixture':{'allowed_paths':['tests/fixture.py']}}}}
+            pref=put(prefix+label+'-policy',policy)
+            record=selected(ep,pinmap);sref=put(prefix+label+'-selected-record',record)
+            cfg={'version':1,'owner':'fixture','runtime_root':'/var/lib/fixture','catalog':'/var/lib/fixture/catalog.json',
+                'source_head':ep['head'],'source_sha256':pinmap,'workflow_sha256':'e'*64,'policy_sha256':'f'*64,'installation_sha256':'d'*64,
+                'owner_intake_policy':dict(pref,path='/etc/fixture/policy-'+ep['head']+'.json'),
+                'native_review_template':dict(tref,path='/etc/fixture/template-'+ep['head']+'.json'),
+                'project_route':{'project_id':unit['project_id'],'project_slug':'fixture'},
+                'catalog_versions':{'inert':['preserve']},'native_harness_boundaries':{'UNIT-1':sref}}
+            return put(prefix+label+'-cfg',cfg),pref,tref,cfg,policy,template
+        old=copy.deepcopy(getattr(self,'v1_previous',None)) or typed(before,beforepins,'before')
+        cfgref,pref,tref,cfg,policy,template=old
+        new=typed(after,pins,'target');nc,npol,nt,ncfg,npolicy,ntemplate=new
+        beforeselection={'UNIT-1':m.obj(m.read_ref(cfg['native_harness_boundaries']['UNIT-1']))}
+        afterselection={'UNIT-1':m.obj(m.read_ref(ncfg['native_harness_boundaries']['UNIT-1']))}
+        state={'config_sha256':cfgref['sha256'],'tasks':{'UNIT-1':{'native_harness':{'selection_sha256':m.fingerprint(beforeselection['UNIT-1'])},
+                'unknown':{'history':['original','unknown']}}},'original_attempts':[None,{'unknown':True}]}
+        afterstate=copy.deepcopy(state);afterstate['config_sha256']=nc['sha256']
+        afterstate['tasks']['UNIT-1']['native_harness']['selection_sha256']=m.fingerprint(afterselection['UNIT-1'])
+        sr=put(prefix+'state',state);tsr=put(prefix+'target-state',afterstate)
+        sel=put(prefix+'selection',beforeselection);tsel=put(prefix+'target-selection',afterselection)
+        consumers=[]
+        for ident,role in m.SEMANTIC_ROLES:
+            axes={k:{'qualified':'fixture'} for k in m.AXES};consumers.append({'id':ident,'role':role,'current':axes,'required':axes})
+        facts=rec('native-adoption-current-facts-v1',owner='fixture',observed_at=datetime.now(timezone.utc).isoformat(),project_scope=scope,
+            source=before,configuration=cfgref,policy=pref,review_template=tref,state=sr,selection=sel,
+            original_units=[unit],semantic_consumers=consumers,authority=ev,
+            proof_freshness={'max_age_seconds':300,'max_future_skew_seconds':5,'authority':ev},
+            provenance={'requirements':[ev],'current_observations':[ev],'construction':'direct-authoritative-v1',
+                'retained_fact_fingerprint':'d'*64,'intent_nonce':nonce})
+        cf=put(prefix+'current-facts',facts)
+        changes=[];masked=copy.deepcopy(state)
+        for path in (['config_sha256'],['tasks','UNIT-1','native_harness','selection_sha256']):
+            changes.append({'pointer':path,'before_fingerprint':m.fingerprint(m.pointer(state,path)),
+                'after_fingerprint':m.fingerprint(m.pointer(afterstate,path))})
+            parent=m.pointer(masked,path[:-1]) if len(path)>1 else masked;parent[path[-1]]=None
+        h=rec('native-adoption-selected-header-v1',owner='fixture',project_scope=scope,baseline=before,target=after,
+            current_state=sr,current_configuration=cfgref,current_selection=sel,target_state=tsr,target_selection=tsel,
+            selected_identifiers=['UNIT-1'],rows=[{'identifier':'UNIT-1','before_fingerprint':m.fingerprint(beforeselection['UNIT-1']),
+                'after_fingerprint':m.fingerprint(afterselection['UNIT-1']),'invariant_identity':unit['identity'],
+                'invariant_source':unit['source']['sha256'],'invariant_generation':unit['generation']}],
+            whole_before_fingerprint=m.fingerprint(state),whole_after_fingerprint=m.fingerprint(afterstate),
+            unchanged_projection_fingerprint=m.fingerprint(masked),allowed_header_changes=changes,header_only=True,no_history_or_effect_changes=True,review=ev)
+        hr=put(prefix+'selected-header',h);opid=m.fingerprint({'intent_nonce':nonce,'owner':'fixture','project_scope':scope})
+        proposal=rec('native-adoption-target-proposal-v1',operation_id=opid,owner='fixture',project_scope=scope,
+            baseline=before,target=after,current_facts=cf,configuration=nc,policy=npol,review_template=nt,publisher_patch=ev,
+            selected_header=hr,target_state=tsr,target_selection=tsel,typed_changes=[],retained_grants_fingerprint='a'*64,
+            retained_unknowns_fingerprint='b'*64,retained_roles_profiles_fingerprint='c'*64)
+        pr=put(prefix+'proposal',proposal)
+        accepted=put(prefix+'source-acceptance',rec('native-adoption-source-acceptance-v1',decision='accepted-source-only',owner='fixture',
+            project_scope=scope,source=after,source_package=tp,source_manifest_sha256=static['sha256'],author_result=ev,independent_review=ev))
+        impact=put(prefix+'impact',rec('consumed-contract-impact-v1',fixture='direct selected facts'))
+        alignment=put(prefix+'alignment',rec('consumed-contract-alignment-v1',fixture='reviewed no effect'))
+        mechanisms={k:pins['tools/delivery/'+n] for k,n in m.FIXED_SIBLINGS.items()}
+        mechanisms.update(sealer=pins['tools/delivery/native_adoption_sealer.py'],upgrade=pins['tools/delivery/native_harness_upgrade.py'],contract_impact=pins['tools/delivery/contract_impact.py'])
+        op=rec('native-adoption-operation-v1',operation_id=opid,owner='fixture',project_scope=scope,baseline=before,target=after,
+            current_facts=cf,target_proposal=pr,source_package=tp,source_acceptance=accepted,impact=impact,alignment=alignment,
+            mechanism_pins=mechanisms,artifact_namespace={'root':str(self.base),'operation_directory':'sealed-'+after['head'][:12]})
+        operation_ref=put(prefix+'operation',op)
+        expected={}
+        for name,pin in pins.items():expected['source/'+name]={'path':str(repo/name),'sha256':pin}
+        for key,name in m.FIXED_SIBLINGS.items():
+            folder='publisher' if key in ('assets','publisher_observer') else ('root' if key=='operator' else 'consumer')
+            expected[folder+'/'+name]={'path':str(repo/'tools/delivery'/name),'sha256':pins['tools/delivery/'+name]}
+        for key in (*m.RECORD_KINDS,'impact','alignment'):expected['metadata/'+key+'.json']=op[key]
+        expected['metadata/operation.json']=operation_ref
+        rows=[]
+        for dest,ref in expected.items():
+            rows.append({'source':dict(ref,bytes=len(m.read_ref(ref)),uid=0 if dest.startswith('metadata/') else os.getuid()),
+                'destination_relative':dest,'destination_uid':0,'destination_gid':0,'destination_mode':0o444,'authority':ev})
+        cr=put(prefix+'copy-readset',rec('native-adoption-copy-readset-v1',operation=operation_ref,source_namespace=str(repo),
+            target_namespace=target,authority=ev,static_manifest=static,git_index=gi,import_closure=imports,rows=rows,
+            limits={'max_files':128,'max_file_bytes':m.LIMIT,'max_total_bytes':16*m.LIMIT,'authority':ev}))
+        phase_ref=put(prefix+'seal-phase',rec('native-adoption-phase-v1',operation=operation_ref,phase='seal',proofs={'copy_readset':cr}))
+        self.v1_previous=new
+        return operation_ref,phase_ref,op,facts,proposal
+
+    def prepare_v1(self,op,ph):
+        read=m.read_ref
+        # Explicit metadata custody seam only. No actual Root approval/984 or
+        # installed current state is claimed by these private fixture files.
+        with patch.object(m,'read_ref',side_effect=lambda ref,**kw:read(ref)):
+            return m._prepare(op,ph)
+
+    def test_two_direct_v1_epochs_same_bytes_four_fixed_siblings_grants_and_unknowns(self):
+        code=m.sha(SOURCE.read_bytes());previous=None
+        for step in range(2):
+            ref,ph,op,facts,proposal=self.v1_fixture();loaded,_,target,outputs=self.prepare_v1(ref,ph)
+            self.assertEqual(m.sha(SOURCE.read_bytes()),code)
+            self.assertEqual(outputs['metadata/operation.json'],m.read_ref(ref))
+            self.assertNotIn('asset_plan',loaded)
+            self.assertEqual(len(loaded),15)
+            for key,name in m.FIXED_SIBLINGS.items():
+                folder='publisher' if key in ('assets','publisher_observer') else ('root' if key=='operator' else 'consumer')
+                self.assertEqual(outputs[folder+'/'+name],outputs['source/tools/delivery/'+name])
+            if previous is not None:self.assertEqual(op['baseline'],previous['target'])
+            previous=op
+            self.assertEqual('source/tools/delivery/support.py' in outputs,bool(step))
+            policy=m.obj(m.read_ref(proposal['policy']))
+            self.assertEqual([g['acceptance'] for g in policy['new_work']['grants']],[['scope 0'],['scope 1'],['scope 2']])
+            self.assertEqual(policy['legacy_metadata'],{'unknown':[1,None]})
+
+    def test_canonical_operation_phase_reference_and_missing_future_proof_rules(self):
+        ref,ph,op,_,_=self.v1_fixture()
+        self.assertEqual(set(m.phase(m.obj(m.read_ref(ph)),ref)['proofs']),{'copy_readset'})
+        for changed in (dict(op,version=True),dict(op,kind='other'),dict(op,asset_plan=ref),dict(op,target=None)):
+            with self.subTest(changed=changed),self.assertRaises(m.Refused):m.operation(changed)
+        with self.assertRaises(m.Refused):m.phase({'version':1,'kind':'native-adoption-phase-v1',
+            'operation':dict(ref,sha256='0'*64),'phase':'seal','proofs':{}},ref)
+        with self.assertRaises(m.Refused):m.phase({'version':1,'kind':'native-adoption-phase-v1',
+            'operation':ref,'phase':'seal','proofs':{'prepared_stage':ref}},ref)
+
+    def test_root_custody_and_private_reference_fail_before_any_probe(self):
+        if os.getuid()!=0:
+            ref=self.ref('developer-input',b'{}')
+            with self.assertRaises(m.Refused):m.load_root(ref)
+        for p in ('/etc/offmenu-publisher/config.json','/var/lib/offmenu-publisher/a','/opt/offmenu-publisher/a','/a/../b'):
+            with patch.object(m.os,'open',side_effect=AssertionError('no probe')):
+                with self.assertRaises(m.Refused):m.load_root({'path':p,'sha256':'0'*64})
+
+    def test_wrong_project_template_and_retained_authority_refuse(self):
+        ref,ph,op,facts,proposal=self.v1_fixture()
+        for key in ('owner','project_scope'):
+            bad=copy.deepcopy(op);bad[key]='other' if key=='owner' else dict(op[key],repository='other/project')
+            br=self.ref('bad-'+key,m.wire(bad));phase=self.ref('bad-phase-'+key,m.wire(dict(version=1,kind='native-adoption-phase-v1',operation=br,phase='seal',proofs={})))
+            with self.assertRaises(m.Refused):self.prepare_v1(br,phase)
+        template=m.obj(m.read_ref(facts['review_template']));template['source_head']=op['target']['head']
+        Path(facts['review_template']['path']).write_bytes(m.wire(template))
+        with self.assertRaises(m.Refused):self.prepare_v1(ref,ph)
+
+    def test_pure_before_target_template_policy_grant_and_unknown_semantics(self):
+        ref,ph,op,facts,proposal=self.v1_fixture()
+        read=lambda r:m.obj(m.read_ref(r))
+        for selected,change in [(facts['review_template'],lambda v:v.update(source_head=op['target']['head'])),
+                (facts['policy'],lambda v:v['delivery_tail'].update(review_template_sha256='0'*64)),
+                (proposal['policy'],lambda v:v['new_work']['grants'].reverse()),
+                (proposal['policy'],lambda v:v['legacy_metadata'].update(unknown='changed')),
+                (proposal['review_template'],lambda v:v.update(source_sha256={}))]:
+            value=copy.deepcopy(read(selected));change(value)
+            with patch.object(m,'load_root',side_effect=lambda r:value if r==selected else read(r)):
+                with self.assertRaises(m.Refused):m.typed_inputs(op,facts,proposal)
+
+    def test_create_only_v1_completed_reconcile_is_readonly_partial_unknown_no_replay(self):
+        ref,ph,op,_,_=self.v1_fixture();_,_,target,outputs=self.prepare_v1(ref,ph)
+        directory=m.directory;fstat=os.fstat;stat_fn=os.stat;read=m.read_ref
         def root_info(info):
             attrs={k:getattr(info,k) for k in dir(info) if k.startswith('st_')};attrs['st_uid']=0
             return types.SimpleNamespace(**attrs)
-        with patch.object(m,'stage_target'),patch.object(m,'directory',side_effect=lambda value,sealed=False:directory(value)), \
+        # Real scratch file/syscalls, explicit UID/custody seam only; no /opt,
+        # actual Root metadata, service, publisher or actor admission is tested.
+        with patch.object(m,'directory',side_effect=lambda value,sealed=False:directory(value)), \
              patch.object(m.os,'fchown'),patch.object(m.os,'fstat',side_effect=lambda fd:root_info(fstat(fd))), \
-             patch.object(m.os,'stat',side_effect=lambda *a,**kw:root_info(stat_fn(*a,**kw))):
-            target=str(self.base/'stage');outputs={'candidate-source/a.py':b'fixture','metadata/a.json':b'{}'}
-            receipt=m.write_tree(target,outputs,'a'*64)
+             patch.object(m.os,'stat',side_effect=lambda *a,**kw:root_info(stat_fn(*a,**kw))), \
+             patch.object(m,'read_ref',side_effect=lambda ref,**kw:read(ref)):
+            sealed=m.write_tree(target,outputs,ref,ph)
             before={str(p):p.stat().st_mtime_ns for p in Path(target).rglob('*')}
             with patch.object(m.os,'open',wraps=m.os.open) as opened:
-                self.assertEqual(m.reconcile(target,outputs,'a'*64)['status'],'reconciled-existing-no-writes')
+                self.assertEqual(m.reconcile_tree(target,outputs,ref)['status'],'reconciled-existing-no-writes')
                 self.assertTrue(all(not (c.args[1] & (os.O_WRONLY|os.O_RDWR|os.O_CREAT)) for c in opened.call_args_list))
             self.assertEqual(before,{str(p):p.stat().st_mtime_ns for p in Path(target).rglob('*')})
-            with self.assertRaises(m.Refused):m.write_tree(target,outputs,'a'*64)
+            self.assertTrue(Path(sealed['path']).is_file())
+            with self.assertRaises(m.Refused):m.write_tree(target,outputs,ref,ph)
             (Path(target)/'unknown').write_bytes(b'unknown')
-            with self.assertRaises(m.Refused):m.reconcile(target,outputs,'a'*64)
+            with self.assertRaises(m.Refused):m.reconcile_tree(target,outputs,ref)
             partial=str(self.base/'partial');Path(partial).mkdir()
-            with self.assertRaises(m.Refused):m.reconcile(partial,outputs,'a'*64)
-            with self.assertRaises(m.Refused):m.write_tree(partial,outputs,'a'*64)
-            self.assertTrue(Path(receipt['path']).exists())
+            with self.assertRaises(m.Refused):m.reconcile_tree(partial,outputs,ref)
+            with self.assertRaises(m.Refused):m.write_tree(partial,outputs,ref,ph)
 
-    def test_unprivileged_cli_refuses_before_manifest_access(self):
-        if os.getuid()==0:self.skipTest('requires unprivileged test actor')
-        result=subprocess.run(['/usr/bin/python3','-B',str(SOURCE),'seal','--manifest','/nonexistent',
-                               '--sha256','0'*64,'--bytes','0'],capture_output=True)
-        self.assertEqual(result.returncode,2);self.assertEqual(result.stdout,b'')
-        self.assertNotIn(b'nonexistent',result.stderr)
+    def test_actual_unprivileged_v1_cli_refuses_before_metadata_access(self):
+        if os.getuid()!=0:
+            value=json.dumps({'path':'/nonexistent','sha256':'0'*64})
+            result=subprocess.run([sys.executable,'-I','-S','-B',str(SOURCE),'--operation-ref',value,'--phase-ref',value],capture_output=True)
+            self.assertEqual(result.returncode,2);self.assertEqual(result.stdout,b'')
+            self.assertNotIn(b'nonexistent',result.stderr)
+
+    def test_whole_state_unknown_effect_and_unselected_header_changes_refuse(self):
+        ref,ph,op,facts,proposal=self.v1_fixture()
+        load=lambda r:m.obj(m.read_ref(r))
+        after=load(proposal['target_state']);after['original_attempts'].append({'effect':'unknown-not-replayable'})
+        with patch.object(m,'load_root',side_effect=lambda r:after if r==proposal['target_state'] else load(r)):
+            with self.assertRaises(m.Refused):m.typed_inputs(op,facts,proposal)
+        h=load(proposal['selected_header']);h['selected_identifiers']=['OTHER-UNIT']
+        with patch.object(m,'load_root',side_effect=lambda r:h if r==proposal['selected_header'] else load(r)):
+            with self.assertRaises(m.Refused):m.typed_inputs(op,facts,proposal)
+
+    def test_explicit_readset_limits_custody_and_destination_are_enforced(self):
+        ref,ph,*_=self.v1_fixture();p=m.obj(m.read_ref(ph));cr=p['proofs']['copy_readset']
+        original=m.obj(m.read_ref(cr));read=m.read_ref
+        changes=[lambda v:v['limits'].update(max_files=1),
+                 lambda v:v['limits'].update(max_total_bytes=1),
+                 lambda v:v['rows'][0].update(destination_mode=0o666),
+                 lambda v:v['rows'][0].update(destination_relative='../escape'),
+                 lambda v:v['rows'].pop()]
+        for change in changes:
+            value=copy.deepcopy(original);change(value)
+            with patch.object(m,'load_root',side_effect=lambda r:value if r==cr else m.obj(read(r))), \
+                 patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)):
+                with self.assertRaises(m.Refused):m._prepare(ref,ph)
+
+    def test_actual_git_source_index_and_changed_selected_blob_refuse(self):
+        ref,ph,op,*_=self.v1_fixture();package=m.obj(m.read_ref(op['source_package']))
+        index=m.obj(m.read_ref(package['git_index']));first=next(iter(index['files']));index['files'][first]['git_oid']='0'*40
+        read=m.read_ref
+        with patch.object(m,'load_root',side_effect=lambda r:index if r==package['git_index'] else m.obj(read(r))), \
+             patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)):
+            with self.assertRaises(m.Refused):m._prepare(ref,ph)
+        evidence=m.obj(read(package['git_evidence']));p=Path(evidence['source_root'])/'tools/delivery/helper.py';p.write_bytes(b'not pinned Git bytes')
+        with self.assertRaises(m.Refused):self.prepare_v1(ref,ph)
+
+    def test_readonly_reconcile_uses_original_git_objects_without_origin_copy_replay(self):
+        ref,ph,op,*_=self.v1_fixture();_,_,target,outputs=self.prepare_v1(ref,ph)
+        package=m.obj(m.read_ref(op['source_package']));evidence=m.obj(m.read_ref(package['git_evidence']))
+        (Path(evidence['source_root'])/'tools/delivery/helper.py').write_bytes(b'origin changed after complete sealing')
+        p=m.obj(m.read_ref(ph));p['phase']='reconcile'
+        rph=self.ref('readonly-phase',m.wire(p))
+        self.assertEqual(self.prepare_v1(ref,rph)[3],outputs)
+        with self.assertRaises(m.Refused):self.prepare_v1(ref,ph)
 
 if __name__=='__main__':unittest.main()

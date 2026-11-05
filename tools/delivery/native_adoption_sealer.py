@@ -1,25 +1,43 @@
-"""Create one external nonsecret staging tree; never execute maintained code.
+"""Canonical V1 adoption bootstrap: pure approved bytes, no maintained imports.
 
-Root reviews this source and the complete input manifest before execution.
-Root-approved versioned operation data; no per-upgrade code constants.
-Only fixed read-only Git commands; no maintained imports or live effects.
+Historical formats remain Git evidence only. This module has no compatibility
+reader, conversion, callback, state repair, provider or service operation.
 """
+import sys
+if __name__=='__main__' and not (sys.flags.isolated and sys.flags.no_site and sys.dont_write_bytecode):
+    sys.stderr.write('Canonical V1 sealer requires isolated no-site/no-bytecode execution\n')
+    raise SystemExit(2)
 import argparse
 import ast
-import copy
 import hashlib
 import json
 import os
 from pathlib import PurePosixPath
 import re
 import stat
-import sys
 import subprocess
+from datetime import datetime, timezone
+from uuid import UUID
 
-LIMIT = 16 * 1024 * 1024
-REWRITES = {'actual_manifest': ('metadata/source-manifest.json', ['actual_manifest', 'path']), 'bundle': ('metadata/accepted-source.bundle', ['files', 'bundle', 'path']), 'config': ('metadata/config.json', ['files', 'config', 'path']), 'delta': ('metadata/source-delta.json', ['files', 'delta', 'path']), 'grant': ('metadata/js-grant.json', ['Root_refill_workflow', 'grant_source', 'path']), 'ingredient_context': ('metadata/ingredient-context.json', ['files', 'ingredient_context', 'path']), 'installed_baseline': ('metadata/installed-baseline.json', ['actual_old_publisher', 'source', 'path']), 'old_hashes': ('metadata/old-installed-hashes.json', ['actual_installed_before', 'source', 'path']), 'operator_source_pins': ('metadata/operator-source-pins.json', ['files', 'operator_source_pins', 'path']), 'policy': ('metadata/policy.json', ['files', 'policy', 'path']), 'publisher_patch': ('metadata/publisher_patch.json', ['files', 'publisher_patch', 'path']), 'qualification': ('metadata/candidate-registry-qualification.json', ['uid984_qualification_receipt', 'path']), 'root_role': ('metadata/root-role.json', ['Root_selected_role', 'path']), 'selections': ('metadata/selections.json', ['files', 'selections', 'path']), 'template': ('metadata/native-review-template.json', ['files', 'template', 'path']), 'workflow': ('metadata/workflow.json', ['Root_refill_workflow', 'reference', 'path'])}
-
-
+LIMIT=16*1024*1024
+FIELDSETS={'native-adoption-current-facts-v1': ['version', 'kind', 'owner', 'observed_at', 'project_scope', 'source', 'configuration', 'policy', 'review_template', 'state', 'selection', 'original_units', 'semantic_consumers', 'authority', 'provenance', 'proof_freshness'], 'native-adoption-target-proposal-v1': ['version', 'kind', 'operation_id', 'owner', 'project_scope', 'baseline', 'target', 'current_facts', 'configuration', 'policy', 'review_template', 'publisher_patch', 'selected_header', 'typed_changes', 'retained_grants_fingerprint', 'retained_unknowns_fingerprint', 'retained_roles_profiles_fingerprint', 'target_state', 'target_selection'], 'native-adoption-source-package-v1': ['version', 'kind', 'source', 'files', 'static_manifest', 'git_evidence', 'import_closure', 'fixed_siblings', 'git_index', 'locations'], 'native-adoption-source-acceptance-v1': ['version', 'kind', 'decision', 'owner', 'project_scope', 'source', 'source_package', 'source_manifest_sha256', 'author_result', 'independent_review'], 'native-adoption-selected-header-v1': ['version', 'kind', 'owner', 'project_scope', 'baseline', 'target', 'current_state', 'current_configuration', 'current_selection', 'selected_identifiers', 'rows', 'whole_before_fingerprint', 'whole_after_fingerprint', 'unchanged_projection_fingerprint', 'header_only', 'no_history_or_effect_changes', 'review', 'target_state', 'target_selection', 'allowed_header_changes'], 'native-adoption-static-manifest-v1': ['version', 'kind', 'source', 'files'], 'native-adoption-git-evidence-v1': ['version', 'kind', 'source', 'repository', 'source_root'], 'native-adoption-import-closure-v1': ['version', 'kind', 'source', 'files'], 'native-adoption-git-index-v1': ['version', 'kind', 'source', 'repository', 'files'], 'native-adoption-copy-readset-v1': ['version', 'kind', 'operation', 'source_namespace', 'target_namespace', 'authority', 'static_manifest', 'git_index', 'import_closure', 'rows', 'limits']}
+RUNTIME_FIELDS={'runtimeConfiguration': {'required': ['version', 'owner', 'runtime_root', 'catalog', 'source_head', 'source_sha256', 'workflow_sha256', 'policy_sha256', 'installation_sha256'], 'allowed': ['version', 'owner', 'runtime_root', 'catalog', 'source_head', 'source_sha256', 'workflow_sha256', 'policy_sha256', 'installation_sha256', 'qualified_successor', 'project_route', 'project_routes', 'normal_intake', 'completed_native_validations', 'completed_executor_revisions', 'native_review_policies', 'native_review_template', 'native_review_runtime_rework', 'catalog_versions', 'native_harness_boundaries', 'owner_intake_policy']}, 'runtimePolicy': {'required': ['schema', 'owner', 'source_head', 'source_branch', 'coordinator_runtime', 'expires_at', 'resource_ceiling', 'provider_requirements', 'installation', 'contracts'], 'allowed': ['schema', 'owner', 'source_head', 'source_branch', 'coordinator_runtime', 'expires_at', 'resource_ceiling', 'provider_requirements', 'installation', 'contracts', 'workclass', 'project_source', 'legacy_metadata', 'task_source_roles', 'javascript_validation', 'web_intake', 'project_contexts', 'new_work', 'delivery_tail']}, 'runtimeReviewTemplate': {'required': ['schema', 'owner', 'reviewer_owner', 'project_id', 'source_head', 'source_sha256', 'installation_sha256', 'source_root', 'validation_receipt_name', 'provider', 'model', 'effort', 'resources', 'acceptance', 'timeout_seconds', 'require_stopped_child', 'role', 'producer'], 'allowed': ['schema', 'owner', 'reviewer_owner', 'project_id', 'source_head', 'source_sha256', 'installation_sha256', 'source_root', 'validation_receipt_name', 'provider', 'model', 'effort', 'resources', 'acceptance', 'timeout_seconds', 'require_stopped_child', 'role', 'producer']}}
+OPERATION_FIELDS=frozenset(('version','kind','operation_id','owner','project_scope','baseline','target',
+    'current_facts','target_proposal','source_package','source_acceptance','impact','alignment',
+    'mechanism_pins','artifact_namespace'))
+RECORD_KINDS={'current_facts':'native-adoption-current-facts-v1',
+    'target_proposal':'native-adoption-target-proposal-v1',
+    'source_package':'native-adoption-source-package-v1',
+    'source_acceptance':'native-adoption-source-acceptance-v1'}
+FIXED_SIBLINGS={'assets':'native_adoption_assets.py','publisher_observer':'native_adoption_publisher_observer.py',
+    'consumer_validator':'native_adoption_consumer_validator.py','validation_settings':'native_adoption_validation_settings.py','operator':'native_adoption_operator.py'}
+MECHANISM_KEYS=frozenset((*FIXED_SIBLINGS,'sealer','upgrade','contract_impact'))
+SEMANTIC_ROLES=(('current-owner-code-config','owner-code-config'),
+    ('owner-policy-new-role-profile-associations','policy-role-profile'),
+    ('generic-current-review-template','review-template'),('boundary-current-context-UIF-102','boundary-primary'),
+    ('boundary-current-context-UIF-117','boundary-secondary'),('current-state-header','selected-state-header'),
+    ('publisher-role-capability','publisher-capability'))
+AXES=frozenset(('schema','source','scope_permissions','validation','review_publication','outputs','recovery'))
 
 class Refused(ValueError): pass
 
@@ -76,60 +94,427 @@ def directory(value, sealed=False):
         os.close(fd);raise
 
 
-def read_ref(ref, *, live=False):
-    need(type(ref) is dict and set(ref)=={'path','sha256','bytes','uid'}
-         and type(ref['sha256']) is str and re.fullmatch('[0-9a-f]{64}',ref['sha256'])
-         and type(ref['bytes']) is int and 0<=ref['bytes']<=LIMIT
-         and type(ref['uid']) is int and 0<=ref['uid']<4294967295,'exact_input_ref')
-    parts=path_parts(ref['path']);need(parts,'input_file_required')
-    need(parts[0]!='etc' or live and ref['path'] in LIVE_PATHS,'private_config_read_forbidden')
-    parent=directory(str(PurePosixPath(ref['path']).parent))
-    try: fd=os.open(parts[-1],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
-    finally: os.close(parent)
+def reference(ref):
+    need(type(ref) is dict and set(ref)=={'path','sha256'}
+         and type(ref['sha256']) is str and re.fullmatch('[0-9a-f]{64}',ref['sha256']), 'exact_reference')
+    path_parts(ref['path'])
+    return ref
+
+
+def metadata_reference(ref):
+    reference(ref)
+    # Lexical rejection precedes all probes; publisher-private records are never
+    # nonsecret bootstrap metadata. Actual state readers belong to later actors.
+    need(not any(ref['path']==p or ref['path'].startswith(p+'/') for p in
+        ('/etc','/var','/proc','/sys','/dev','/opt/offmenu-publisher')), 'private_metadata_forbidden')
+    return ref
+
+
+def read_ref(ref, *, sealed=False, expected_uid=None, expected_bytes=None):
+    reference(ref)
+    if sealed:metadata_reference(ref)
+    parts=path_parts(ref['path'])
+    need(parts,'input_file_required')
+    parent=directory(str(PurePosixPath(ref['path']).parent),sealed=sealed)
+    try:fd=os.open(parts[-1],os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+    finally:os.close(parent)
     try:
         before=os.fstat(fd)
-        need(stat.S_ISREG(before.st_mode) and before.st_nlink==1 and before.st_uid==ref['uid']
-             and before.st_size==ref['bytes'],'input_custody_or_bound')
+        need(stat.S_ISREG(before.st_mode) and before.st_nlink==1 and 0<=before.st_size<=LIMIT,'input_custody_or_bound')
+        need(expected_uid is None or before.st_uid==expected_uid,'input_owner')
+        need(expected_bytes is None or before.st_size==expected_bytes,'input_bytes')
+        if sealed:
+            need(before.st_uid==0 and stat.S_IMODE(before.st_mode)==0o444,'root_approval_custody')
+            no_acl(fd)
         raw=b''
-        while len(raw)<=ref['bytes']:
-            chunk=os.read(fd,min(1048576,ref['bytes']+1-len(raw)))
-            if not chunk: break
+        while len(raw)<=before.st_size:
+            chunk=os.read(fd,min(1048576,before.st_size+1-len(raw)))
+            if not chunk:break
             raw+=chunk
         after=os.fstat(fd)
         keys=('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns')
         need(all(getattr(before,k)==getattr(after,k) for k in keys)
-             and len(raw)==ref['bytes'] and sha(raw)==ref['sha256'],'unstable_or_changed_input')
+             and len(raw)==before.st_size and sha(raw)==ref['sha256'],'unstable_or_changed_input')
         return raw
-    finally: os.close(fd)
+    finally:os.close(fd)
 
 
-def plain_ref(ref): return {k:ref[k] for k in ('path','sha256')}
+def record(value, kind):
+    need(type(value) is dict and type(value.get('version')) is int and value['version']==1
+         and value.get('kind')==kind,'canonical_v1_record_required')
+    if kind in FIELDSETS:need(set(value)==set(FIELDSETS[kind]),'canonical_record_fields')
+    return value
 
 
-def at(value, pointer):
-    need(type(pointer) is list and 1<=len(pointer)<=16,'bounded_pointer')
-    for key in pointer:
-        need(type(value) is dict and type(key) is str and key in value,'missing_pointer')
+def load_root(ref):
+    return obj(read_ref(metadata_reference(ref),sealed=True))
+
+
+def operation(value):
+    record(value,'native-adoption-operation-v1')
+    need(set(value)==OPERATION_FIELDS,'canonical_operation_fields')
+    epoch(value['baseline']);epoch(value['target'])
+    need(value['baseline']!=value['target'],'successor_required')
+    need(type(value['operation_id']) is str and re.fullmatch('[0-9a-f]{64}',value['operation_id']),'operation_id')
+    for name in ('owner',):
+        need(type(value[name]) is str and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}',value[name]),'operation_identity')
+    for name in (*RECORD_KINDS,'impact','alignment'):metadata_reference(value[name])
+    project_scope(value['project_scope'])
+    need(type(value['mechanism_pins']) is dict and set(value['mechanism_pins'])==MECHANISM_KEYS
+         and all(type(p) is str and re.fullmatch('[0-9a-f]{64}',p) for p in value['mechanism_pins'].values()),'mechanism_pins')
+    return value
+
+
+def fingerprint(value):return sha(wire(value)[:-1])
+
+
+def project_scope(scope):
+    need(type(scope) is dict and set(scope)=={'repository','projects','allowed_paths','allowed_outcomes'}
+         and type(scope['repository']) is str and re.fullmatch('[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',scope['repository']),
+         'project_scope')
+    need(type(scope['projects']) is list and scope['projects'],'project_scope')
+    ids=[]
+    for row in scope['projects']:
+        need(type(row) is dict and set(row)=={'project_id','team_id','roles'},'project_binding')
+        for key in ('project_id','team_id'):
+            try:need(type(row[key]) is str and str(UUID(row[key]))==row[key],'project_uuid')
+            except ValueError:raise Refused('project_uuid') from None
+        need(type(row['roles']) is list and row['roles'] and all(type(r) is str and r for r in row['roles'])
+             and len(row['roles'])==len(set(row['roles'])),'project_roles')
+        ids.append(row['project_id'])
+    need(len(ids)==len(set(ids)),'duplicate_project')
+    need(type(scope['allowed_paths']) is list and len(scope['allowed_paths'])==len(set(scope['allowed_paths'])),'project_paths')
+    for path in scope['allowed_paths']:path_parts(path,False)
+    outcomes=scope['allowed_outcomes']
+    need(type(outcomes) is list and outcomes and all(v in ('observe','prepare','adopt') for v in outcomes)
+         and len(outcomes)==len(set(outcomes)),'project_outcomes')
+
+
+def phase(value, operation_ref):
+    record(value,'native-adoption-phase-v1')
+    need(set(value)=={'version','kind','operation','phase','proofs'} and value['operation']==operation_ref,
+         'same_operation_reference')
+    need(value['phase'] in ('describe','seal','reconcile') and type(value['proofs']) is dict
+         and set(value['proofs'])=={'copy_readset'},'bootstrap_phase_copy_readset_only')
+    metadata_reference(value['proofs']['copy_readset'])
+    return value
+
+
+def namespace(value):
+    need(type(value) is dict and set(value)=={'root','operation_directory'},'artifact_namespace')
+    root=value['root'];path_parts(root)
+    name=value['operation_directory'];path_parts(name,False)
+    need('/' not in name and len(name)<=200,'operation_directory')
+    target=root+'/'+name
+    metadata_reference({'path':target+'/seal-receipt.json','sha256':'0'*64})
+    return target
+
+
+def package_sources(package, expected_source, repository, *, objects_only=False):
+    record(package,'native-adoption-source-package-v1')
+    need(package['source']==expected_source and package['fixed_siblings']==FIXED_SIBLINGS,'source_package_fields')
+    pins=pin_map(package['files'])
+    # These are finite bootstrap data descriptors, not executable schema hooks.
+    static=load_root(package['static_manifest']);closure=load_root(package['import_closure']);evidence=load_root(package['git_evidence'])
+    record(static,'native-adoption-static-manifest-v1');record(closure,'native-adoption-import-closure-v1')
+    record(evidence,'native-adoption-git-evidence-v1')
+    need(set(static)==set(closure)=={'version','kind','source','files'}
+         and static['source']==closure['source']==expected_source and static['files']==pins
+         and pin_map(closure['files'])==pins,'source_package_closed_manifests')
+    need(evidence['source']==expected_source,'source_package_git_evidence')
+    root=evidence['source_root'];repo=evidence['repository'];path_parts(repo)
+    index=dict(**expected_source,source_root=root,files={n:{'path':root+'/'+n,'sha256':p} for n,p in pins.items()})
+    outputs=source_bytes(index,pins,expected_source['head'],expected_source['tree'],repository=repo,objects_only=objects_only)
+    git_index=record(load_root(package['git_index']),'native-adoption-git-index-v1')
+    need(git_index['source']==expected_source and git_index['repository']==repo
+         and set(git_index['files'])==set(pins),'source_package_git_index')
+    for name in pins:
+        entry=git(repo,'ls-tree',expected_source['head'],'--',name).split()
+        need(entry[:2] in ([b'100644',b'blob'],[b'100755',b'blob']),'regular_git_source')
+        need(git_index['files'][name]=={'git_oid':entry[2].decode(),'sha256':pins[name],'mode':entry[0].decode()},'git_index_blob_identity')
+    for name in FIXED_SIBLINGS.values():need('tools/delivery/'+name in pins,'fixed_sibling_source_closure')
+    return outputs,pins
+
+
+def bound_record(ref, kind, op):
+    value=record(load_root(ref),kind)
+    need(value['owner']==op['owner'] and value['project_scope']==op['project_scope'],'record_owner_project_scope')
+    return value
+
+
+def runtime_record(ref, name):
+    value=load_root(ref);spec=RUNTIME_FIELDS[name]
+    need(type(value) is dict and set(spec['required'])<=set(value)<=set(spec['allowed']), 'runtime_v1_fields')
+    if name=='runtimeConfiguration':need(type(value['version']) is int and value['version']==1,'runtime_configuration_v1')
+    elif name=='runtimePolicy':need(value['schema']=='offmenu-owner-policy-intake/1','runtime_policy_v1')
+    else:need(value['schema']=='native-review-template-v1','runtime_template_v1')
+    return value
+
+
+def typed_inputs(op,current,proposal):
+    """Check actual V1 runtime payloads as approved DATA; never install or convert."""
+    values={}
+    for label,parent in (('before',current),('target',proposal)):
+        cfg=runtime_record(parent['configuration'],'runtimeConfiguration')
+        policy=runtime_record(parent['policy'],'runtimePolicy')
+        template=runtime_record(parent['review_template'],'runtimeReviewTemplate')
+        selected=op['baseline'] if label=='before' else op['target']
+        need(cfg['owner']==policy['owner']==template['owner']==op['owner']
+             and cfg['source_head']==policy['source_head']==template['source_head']==selected['head'], 'runtime_owner_epoch')
+        # Root-approved snapshots retain the exact original refs inside cfg;
+        # compare their raw pins, never rewrite those refs to snapshot paths or
+        # read the protected originals through this bootstrap.
+        for key in ('owner_intake_policy','native_review_template'):reference(cfg[key])
+        need(cfg['owner_intake_policy']['sha256']==parent['policy']['sha256']
+             and cfg['native_review_template']['sha256']==parent['review_template']['sha256']
+             and template['source_sha256']==cfg['source_sha256'],'actual_template_config_binding')
+        tail=policy['delivery_tail']
+        need(tail['source_head']==selected['head'] and tail['review_template_sha256']==parent['review_template']['sha256'],
+             'actual_policy_template_binding')
+        work=policy['new_work']
+        need(type(work) is dict and set(work)=={'version','grants'} and type(work['version']) is int
+             and work['version']==1 and type(work['grants']) is list and work['grants'],'runtime_new_work_v1')
+        projects={v['project_id']:v for v in op['project_scope']['projects']}
+        actual_projects={r['project_id'] for r in cfg.get('project_routes',[])}
+        if cfg.get('project_route'):actual_projects.add(cfg['project_route']['project_id'])
+        need(actual_projects<=set(projects),'runtime_project_scope')
+        for grant in work['grants']:
+            required={'parent_role','project_id','team_id','producer','scope','rights','acceptance'}
+            need(type(grant) is dict and required<=set(grant)<=required|{'web_role','initial_state'}
+                 and grant['parent_role']=='native-coding-v1' and grant['project_id'] in projects
+                 and grant['team_id']==projects[grant['project_id']]['team_id']
+                 and grant['rights']=='source-only-synthetic','runtime_grant_authority')
+            producer=grant['producer']
+            need(type(producer) is dict and set(producer)=={'kind','source_path','source_sha256'}
+                 and producer['kind'] in ('agent','code-test','windmill','service')
+                 and producer['source_path'] in cfg['source_sha256']
+                 and producer['source_sha256']==cfg['source_sha256'][producer['source_path']], 'runtime_producer_source')
+        values[label]=(cfg,policy,template)
+    cfg,policy,template=values['before'];nc,np,nt=values['target']
+    evidence=load_root(load_root(op['source_package'])['git_evidence']);repo=evidence['repository']
+    need(git(repo,'rev-parse',op['baseline']['head']+'^{tree}').decode().strip()==op['baseline']['tree'],'actual_baseline_git_epoch')
+    git(repo,'merge-base','--is-ancestor',op['baseline']['head'],op['target']['head'])
+    for name,pin in pin_map(cfg['source_sha256']).items():
+        need(sha(git(repo,'show',op['baseline']['head']+':'+name))==pin,'actual_baseline_source_pin')
+    targetpins=load_root(op['source_package'])['files']
+    need(set(cfg['source_sha256'])<=set(nc['source_sha256'])
+         and all(targetpins.get(n)==p for n,p in pin_map(nc['source_sha256']).items()),'target_consumed_source_union')
+    for key in ('owner_intake_policy','native_review_template'):
+        need(PurePosixPath(cfg[key]['path']).parent==PurePosixPath(nc[key]['path']).parent,'protected_metadata_namespace')
+    normalized=copy_json(nc)
+    for key in ('source_head','source_sha256','owner_intake_policy','native_review_template'):
+        normalized[key]=cfg[key]
+    if normalized.get('native_harness_boundaries')!=cfg.get('native_harness_boundaries'):
+        normalized['native_harness_boundaries']=cfg.get('native_harness_boundaries',{})
+    need(normalized==cfg,'configuration_authority_preserved')
+    normalized=copy_json(nt)
+    for key in ('source_head','source_sha256'):normalized[key]=template[key]
+    need(normalized==template,'template_scope_preserved')
+    normalized=copy_json(np);normalized['source_head']=policy['source_head']
+    for key in ('source_head','review_template_sha256'):normalized['delivery_tail'][key]=policy['delivery_tail'][key]
+    def reset_producer(old,new):
+        if 'producer' not in old:
+            need('producer' not in new,'role_producer_widening');return
+        before=old['producer'];after=new['producer'];path=before['source_path']
+        need(path==after['source_path'] and path in nc['source_sha256']
+             and after['source_sha256']==nc['source_sha256'][path],'target_producer_source')
+        after['source_sha256']=before['source_sha256']
+    oldgrants=policy['new_work']['grants'];newgrants=normalized['new_work']['grants']
+    need(len(oldgrants)==len(newgrants),'ordered_grants')
+    for old,new in zip(oldgrants,newgrants):reset_producer(old,new)
+    if 'web_intake' in policy:
+        need(policy['web_intake']['version']==normalized['web_intake']['version']==1
+             and set(policy['web_intake']['roles'])==set(normalized['web_intake']['roles']),'role_scope')
+        for key,old in policy['web_intake']['roles'].items():reset_producer(old,normalized['web_intake']['roles'][key])
+    need(normalized==policy,'policy_grants_roles_unknowns_preserved')
+    # Fingerprints are independently reviewed intent data, never a substitute
+    # for the full preservation comparisons above or actual effect-time proof.
+    for key in ('retained_grants_fingerprint','retained_roles_profiles_fingerprint','retained_unknowns_fingerprint'):
+        need(type(proposal[key]) is str and re.fullmatch('[0-9a-f]{64}',proposal[key]),'preservation_fingerprint')
+    header=bound_record(proposal['selected_header'],'native-adoption-selected-header-v1',op)
+    need(header['baseline']==op['baseline'] and header['target']==op['target']
+         and header['current_state']==current['state'] and header['current_configuration']==current['configuration']
+         and header['current_selection']==current['selection']
+         and header['target_state']==proposal['target_state'] and header['target_selection']==proposal['target_selection']
+         and header['header_only'] is True and header['no_history_or_effect_changes'] is True,'selected_header_scope')
+    state=load_root(current['state']);afterstate=load_root(proposal['target_state'])
+    selections=load_root(current['selection']);afterselections=load_root(proposal['target_selection'])
+    need(type(state) is dict and type(state.get('tasks')) is dict and type(afterstate) is dict
+         and type(afterstate.get('tasks')) is dict and type(selections) is dict and set(selections)==set(afterselections), 'complete_state_selection')
+    ids=header['selected_identifiers'];rows=header['rows']
+    need(type(ids) is list and ids and len(ids)==len(set(ids)) and len(rows)==len(ids)
+         and {r['identifier'] for r in rows}==set(ids) and set(ids)==set(selections),'selected_identifiers')
+    originals={u['identifier']:u for u in current['original_units']}
+    for row in rows:
+        ident=row['identifier'];before=selections[ident];after=afterselections[ident];unit=originals[ident]
+        need(set(row)=={'identifier','before_fingerprint','after_fingerprint','invariant_identity','invariant_source','invariant_generation'}
+             and row['before_fingerprint']==fingerprint(before) and row['after_fingerprint']==fingerprint(after)
+             and row['invariant_identity']==unit['identity'] and row['invariant_source']==unit['source']['sha256']
+             and row['invariant_generation']==unit['generation'],'selected_header_invariants')
+        expected=copy_json(before)
+        ctx=expected.get('context',{}).get('pending_unit_review')
+        if ctx is not None:
+            need(ctx['source_head']==cfg['source_head'] and ctx['source_sha256']==cfg['source_sha256'],'before_selection_source')
+            ctx.update(source_head=nc['source_head'],source_sha256=nc['source_sha256'])
+        need(after==expected,'selection_nonheader_changed')
+    epochs={selections[i]['binding'].get('operation_id') for i in ids}
+    whole_header(state,afterstate,header,current['configuration'],proposal['configuration'],ids,epochs)
+    metadata_reference(header['review'])
+    return values
+
+
+def copy_json(value):return json.loads(json.dumps(value,allow_nan=False))
+
+
+def pointer(value,path):
+    need(type(path) is list and 1<=len(path)<=16,'header_pointer')
+    for key in path:
+        need(type(key) in (str,int) and (type(value) is dict and key in value or
+             type(value) is list and type(key) is int and 0<=key<len(value)), 'header_pointer')
         value=value[key]
     return value
 
 
-def replace(value, pointer, expected, new):
-    need(at(value,pointer)==expected,'rewrite_original_mismatch')
-    parent=value
-    for key in pointer[:-1]: parent=parent[key]
-    parent[pointer[-1]]=new
+def whole_header(before,after,header,before_cfg,after_cfg,ids,epochs):
+    need(header['whole_before_fingerprint']==fingerprint(before)
+         and header['whole_after_fingerprint']==fingerprint(after),'whole_state_fingerprint')
+    need(before['config_sha256']==before_cfg['sha256'] and after['config_sha256']==after_cfg['sha256'],'state_configuration_pin')
+    restored=copy_json(after);masked=copy_json(before);seen=[]
+    for row in header['allowed_header_changes']:
+        need(type(row) is dict and set(row)=={'pointer','before_fingerprint','after_fingerprint'},'header_change_fields')
+        path=row['pointer'];old=pointer(before,path);new=pointer(after,path)
+        need(not any(path[:len(p)]==p or p[:len(path)]==path for p in seen),'header_pointer_overlap');seen.append(path)
+        allowed=(path==['config_sha256'] or len(path)==4 and path[0]=='tasks' and path[1] in ids
+            and path[2:] in (['native_harness','selection_sha256'],['native_publication','selection'])
+            or len(path)==3 and path[0]=='native_harness_publisher_invocations' and path[1] in epochs and path[2]=='selection_sha256')
+        need(allowed and row['before_fingerprint']==fingerprint(old) and row['after_fingerprint']==fingerprint(new),
+             'reviewed_header_change_only')
+        parent=pointer(restored,path[:-1]) if len(path)>1 else restored;parent[path[-1]]=copy_json(old)
+        parent=pointer(masked,path[:-1]) if len(path)>1 else masked;parent[path[-1]]=None
+    need(restored==before and header['unchanged_projection_fingerprint']==fingerprint(masked),'history_effect_unknown_state_changed')
+
+
+def _prepare(operation_ref, phase_ref):
+    """Read only canonical Root-approved metadata and immutable Git bytes."""
+    metadata_reference(operation_ref);metadata_reference(phase_ref)
+    opraw=read_ref(operation_ref,sealed=True);op=operation(obj(opraw))
+    ph=phase(load_root(phase_ref),operation_ref)
+    readset=record(load_root(ph['proofs']['copy_readset']),'native-adoption-copy-readset-v1')
+    limits=readset['limits']
+    need(type(limits) is dict and set(limits)=={'max_files','max_file_bytes','max_total_bytes','authority'}
+         and all(type(limits[k]) is int and limits[k]>0 for k in ('max_files','max_file_bytes','max_total_bytes'))
+         and limits['max_files']<=128 and limits['max_file_bytes']<=LIMIT and limits['max_total_bytes']<=16*LIMIT,'copy_readset_limits')
+    rows=readset['rows']
+    need(type(rows) is list and len(rows)<=limits['max_files'],'copy_readset_file_bound')
+    declared=0
+    for row in rows:
+        source=row['source'];reference({k:source[k] for k in ('path','sha256')})
+        need(type(source['bytes']) is int and 0<=source['bytes']<=limits['max_file_bytes'],'copy_readset_byte_bound')
+        declared+=source['bytes']
+    need(declared<=limits['max_total_bytes'],'copy_readset_total_bound')
+    read_ref(metadata_reference(limits['authority']),sealed=True)
+    target=namespace(op['artifact_namespace'])
+    data={key:load_root(op[key]) for key in RECORD_KINDS}
+    for key,kind in RECORD_KINDS.items():record(data[key],kind)
+    current=data['current_facts'];proposal=data['target_proposal'];package=data['source_package'];accepted=data['source_acceptance']
+    for value in (current,proposal,accepted):
+        need(value['owner']==op['owner'] and value['project_scope']==op['project_scope'],'current_owner_project_scope')
+    need(current['source']==op['baseline'] and current['provenance']['construction']=='direct-authoritative-v1'
+         and current['provenance']['requirements'] and current['provenance']['current_observations'], 'direct_fresh_current_facts')
+    need(set(current['provenance'])=={'requirements','current_observations','construction','retained_fact_fingerprint','intent_nonce'}
+         and all(type(current['provenance'][k]) is str and re.fullmatch('[0-9a-f]{64}',current['provenance'][k])
+                 for k in ('intent_nonce','retained_fact_fingerprint')),'current_intent_provenance')
+    freshness=current['proof_freshness']
+    need(type(freshness) is dict and set(freshness)=={'max_age_seconds','max_future_skew_seconds','authority'}
+         and type(freshness['max_age_seconds']) is int and freshness['max_age_seconds']>0
+         and type(freshness['max_future_skew_seconds']) is int and freshness['max_future_skew_seconds']>=0,'current_fact_freshness_policy')
+    metadata_reference(freshness['authority'])
+    if ph['phase']!='reconcile':
+        observed=datetime.fromisoformat(current['observed_at'])
+        need(observed.tzinfo is not None,'current_fact_timezone')
+        age=(datetime.now(timezone.utc)-observed).total_seconds()
+        need(-freshness['max_future_skew_seconds']<=age<=freshness['max_age_seconds'],'current_facts_stale')
+    consumers=current['semantic_consumers']
+    need(type(consumers) is list and len(consumers)==len(SEMANTIC_ROLES),'seven_semantic_slots')
+    for value,(ident,role) in zip(consumers,SEMANTIC_ROLES):
+        need(type(value) is dict and set(value)=={'id','role','current','required'}
+             and value['id']==ident and value['role']==role,'semantic_slot_identity')
+        for key in ('current','required'):
+            need(type(value[key]) is dict and set(value[key])==AXES
+                 and all(type(v) is dict for v in value[key].values()),'seven_semantic_axes')
+    need(proposal['operation_id']==op['operation_id'] and proposal['baseline']==op['baseline']
+         and proposal['target']==op['target'] and proposal['current_facts']==op['current_facts'],'target_proposal_binding')
+    need(accepted['decision']=='accepted-source-only' and accepted['source']==op['target']
+         and accepted['source_package']==op['source_package']
+         and accepted['source_manifest_sha256']==package['static_manifest']['sha256'],'reviewed_source_package')
+    # Witnesses are pinned Root metadata, not interpreted old application inputs.
+    for ref in [accepted['author_result'],accepted['independent_review'],current['authority'],
+                *current['provenance']['requirements'],*current['provenance']['current_observations']]:
+        metadata_reference(ref)
+    code,pins=package_sources(package,op['target'],op['project_scope']['repository'],objects_only=ph['phase']=='reconcile')
+    typed_inputs(op,current,proposal)
+    read_ref({'path':os.path.abspath(__file__),'sha256':op['mechanism_pins']['sealer']})
+    locations=package['locations']
+    need(type(locations) is dict and set(locations)=={'prepared_source_root','installed_source_root','prepared_runtime_root',
+         'installed_runtime_root','artifact_root','publisher_sibling_directory','consumer_sibling_directory','root_directory'},'package_locations')
+    for path in locations.values():path_parts(path)
+    need(locations['artifact_root']==target,'package_artifact_namespace')
+    def relative(path):
+        need(path.startswith(target+'/'),'prepared_output_namespace')
+        value=path[len(target)+1:];path_parts(value,False);return value
+    prefix=relative(locations['prepared_source_root']);relative(locations['prepared_runtime_root'])
+    expected={};evidence=load_root(package['git_evidence']);source_root=evidence['source_root']
+    for name,pin in pins.items():
+        expected[prefix+'/'+name]=(dict(path=source_root+'/'+name,sha256=pin),code['candidate-source/'+name],False)
+    for key,pin in op['mechanism_pins'].items():
+        need(pin in pins.values(),'mechanism_not_in_source_package')
+        if key in FIXED_SIBLINGS:
+            name='tools/delivery/'+FIXED_SIBLINGS[key]
+            need(pins[name]==pin,'fixed_mechanism_source_pin')
+            folder='publisher_sibling_directory' if key in ('assets','publisher_observer') else (
+                'root_directory' if key=='operator' else 'consumer_sibling_directory')
+            dest=relative(locations[folder])+'/'+FIXED_SIBLINGS[key]
+            expected[dest]=(dict(path=source_root+'/'+name,sha256=pin),code['candidate-source/'+name],False)
+    # Semantic/effect-time impact and alignment guards remain the UID1000 actor's
+    # responsibility. Merely copying their approved refs never grants effects.
+    for name in ('impact','alignment'):
+        raw=read_ref(op[name],sealed=True);value=obj(raw)
+        need(type(value) is dict and type(value.get('version')) is int and value['version']==1
+             and type(value.get('kind')) is str and value['kind'].endswith('-v1'),'canonical_impact_record')
+        expected['metadata/'+name+'.json']=(op[name],raw,True)
+    for name in RECORD_KINDS:expected['metadata/'+name+'.json']=(op[name],read_ref(op[name],sealed=True),True)
+    expected['metadata/operation.json']=(operation_ref,opraw,True)
+    need(readset['operation']==operation_ref and readset['source_namespace']==source_root
+         and readset['target_namespace']==target and all(readset[k]==package[k] for k in
+         ('static_manifest','git_index','import_closure')),'copy_readset_binding')
+    read_ref(metadata_reference(readset['authority']),sealed=True)
+    need(len(rows)==len(expected),'closed_copy_readset')
+    outputs={}
+    for row in rows:
+        need(type(row) is dict and set(row)=={'source','destination_relative','destination_uid','destination_gid',
+             'destination_mode','authority'},'copy_row_fields')
+        name=row['destination_relative'];path_parts(name,False)
+        need(name in expected and name not in outputs,'closed_copy_destination')
+        ref,raw,is_root=expected[name];source=row['source']
+        need(type(source) is dict and set(source)=={'path','sha256','bytes','uid'}
+             and {k:source[k] for k in ('path','sha256')}==ref
+             and type(source['bytes']) is int and source['bytes']==len(raw)
+             and type(source['uid']) is int and source['uid']>=0
+             and (not is_root or source['uid']==0),'copy_source_custody')
+        need(type(row['destination_uid']) is int and row['destination_uid']==0
+             and type(row['destination_gid']) is int and row['destination_gid']==0
+             and type(row['destination_mode']) is int and row['destination_mode']==0o444
+             and row['authority']==readset['authority'],'immutable_root_copy_custody')
+        outputs[name]=raw if ph['phase']=='reconcile' and not is_root else read_ref(
+            ref,sealed=is_root,expected_uid=source['uid'],expected_bytes=source['bytes'])
+    validate_output_names(outputs)
+    return op,ph,target,outputs
 
 
 def epoch(value):
     need(type(value) is dict and set(value)=={'head','tree'}
          and all(type(v) is str and re.fullmatch('[0-9a-f]{40}',v) for v in value.values()), 'epoch_schema')
     return value
-
-
-def target_path(head):
-    epoch({'head':head,'tree':head})
-    return '/opt/offmenu-adoption-'+head[:12]
 
 
 def pin_map(value):
@@ -154,22 +539,29 @@ def git(root,*args):
     return result.stdout
 
 
-def source_bytes(index, expected, head, tree):
+def source_bytes(index, expected, head, tree, *, repository=None, objects_only=False):
     need(type(index) is dict and set(index)=={'head','tree','source_root','files'}
          and index['head']==head and index['tree']==tree,'source_index_epoch')
     root=index['source_root'];path_parts(root)
     need(root.startswith('/home/user/src/') and '/.git' not in root.split('/src/',1)[1], 'source_root_scope')
-    fd=directory(root);os.close(fd)
-    need(git(root,'rev-parse','--show-toplevel').decode().strip()==root
-         and git(root,'rev-parse','HEAD').decode().strip()==head
-         and git(root,'rev-parse','HEAD^{tree}').decode().strip()==tree,'actual_source_epoch')
+    if not objects_only:
+        fd=directory(root);os.close(fd)
+    repository=root if repository is None else repository
+    path_parts(repository)
+    need(repository.startswith('/home/user/src/') and '/.git' not in repository.split('/src/',1)[1],'source_repository_scope')
+    fd=directory(repository);os.close(fd)
+    need(git(repository,'rev-parse','--show-toplevel').decode().strip()==repository
+         and git(repository,'rev-parse',head+'^{tree}').decode().strip()==tree,'actual_source_epoch')
+    if not objects_only:
+        need(git(repository,'rev-parse','HEAD').decode().strip()==head,'actual_source_HEAD')
     need(type(index['files']) is dict and set(index['files'])==set(expected),'closed_source_closure')
-    inventory=set(git(root,'ls-tree','-r','--name-only',head).decode().splitlines())
+    inventory=set(git(repository,'ls-tree','-r','--name-only',head).decode().splitlines())
     raws={}
     for name,ref in index['files'].items():
         need(ref['path']==root+'/'+name and ref['sha256']==expected[name], 'source_root_binding')
-        raw=read_ref(ref)
-        need(git(root,'show',head+':'+name)==raw,'actual_git_blob')
+        blob=git(repository,'show',head+':'+name)
+        raw=blob if objects_only else read_ref(ref)
+        need(blob==raw and sha(raw)==ref['sha256'],'actual_git_blob')
         raws[name]=raw
     # Check local static imports against actual Git inventory, not caller claims.
     def require_module(module, sibling, attribute=False):
@@ -269,124 +661,6 @@ def source_bytes(index, expected, head, tree):
     return {'candidate-source/'+name:raw for name,raw in raws.items()}
 
 
-def preserve_policy(old,new,head,pins,template_pin):
-    need(old.get('schema')==new.get('schema')=='offmenu-owner-policy-intake/1','policy_schema_migration_held')
-    need(new.get('source_head')==head and new['delivery_tail']['source_head']==head
-         and new['delivery_tail']['review_template_sha256']==template_pin,'policy_target_bindings')
-    normalized=copy.deepcopy(new)
-    normalized['source_head']=old['source_head']
-    for field in ('source_head','review_template_sha256'):
-        normalized['delivery_tail'][field]=old['delivery_tail'][field]
-    old_grants=old['new_work']['grants'];new_grants=normalized['new_work']['grants']
-    need(type(old_grants) is list and len(old_grants)==len(new_grants),'ordered_grants')
-    for previous,current in zip(old_grants,new_grants):
-        producer=current['producer']
-        need(producer['source_sha256']==pins[producer['source_path']], 'grant_producer_pin')
-        producer['source_sha256']=previous['producer']['source_sha256']
-    need(normalized==old,'policy_grants_or_unknown_drift')
-
-
-def metadata_outputs(safe,plan,raws,target):
-    rows={row['name']:row for row in safe['metadata_readset']}
-    need(len(rows)==len(safe['metadata_readset']) and set(rows)==set(REWRITES)|
-         {'asset_plan_original','qualified_view','qualified_spec','role_source_policy','import_manifest'}, 'metadata_schema_migration_held')
-    need(set(raws)==set(rows) and rows['asset_plan_original']['source']==safe['source_plan'], 'closed_metadata_readset')
-    qualification=obj(raws['qualification'])
-    need(plan['qualified_candidate_public_view']==rows['qualified_view']['source']
-         and qualification['public_view']==rows['qualified_view']['source']
-         and qualification['spec']==rows['qualified_spec']['source'],'immutable_qualification_refs')
-    derived=copy.deepcopy(plan);outputs={}
-    for name,(relative,pointer) in REWRITES.items():
-        row=rows[name]
-        need(row['destination_relative']==relative and row['outer_plan_path_rewrites']==[pointer]
-             and row['mode']=='copy_unchanged_bytes' and row['sha256_unchanged'] is True,'rewrite_allowlist')
-        outputs[relative]=raws[name]
-        replace(derived,pointer,row['source']['path'],target+'/'+relative)
-    for name,leaf in (('qualified_spec','candidate_public_spec'),('role_source_policy','role_source_policy')):
-        relative='metadata/'+name.replace('_','-')+'.json'
-        outputs[relative]=raws[name]
-        need(leaf not in derived or derived[leaf]==rows[name]['source'],'original_optional_ref')
-        derived[leaf]={'path':target+'/'+relative,'sha256':sha(raws[name])}
-    # All payloads stay byte-identical; opaque histories and original refs remain.
-    outputs['metadata/publisher-asset-plan.json']=wire(derived)
-    return outputs
-
-
-LIVE_PATHS={'/etc/offmenu-stokowski-current/current.json',
-            '/etc/offmenu-stokowski-current/binding.json',
-            '/etc/offmenu-publisher/config.json',
-            '/opt/offmenu-publisher/native-harness-closure.json'}
-
-
-def read_live(ref):
-    # Hash only private publisher bytes; never return or export them.
-    need(ref.get('path') in LIVE_PATHS and ref.get('uid')==0,'live_before_scope')
-    fd=directory(str(PurePosixPath(ref['path']).parent),sealed=True);os.close(fd)
-    raw=read_ref(ref,live=True)
-    return raw if ref['path']=='/etc/offmenu-stokowski-current/current.json' else None
-
-
-def preflight(manifest, *, verify_live=True):
-    need(type(manifest) is dict and set(manifest)=={'version','kind','project','baseline','target',
-         'safe_manifest','source_plan','source_index','metadata_inputs','publisher_helper','runtime_files','live_before'},'complete_manifest_required')
-    need(type(manifest['version']) is int and manifest['version']==2
-         and manifest['kind']=='root-bootstrap-sealing' and manifest['project']=='offmenu','operation_schema_or_project')
-    before=epoch(manifest['baseline']);after=epoch(manifest['target'])
-    need(before!=after,'no_upgrade_epoch')
-    target=target_path(after['head'])
-    safe=obj(read_ref(manifest['safe_manifest']))
-    need(safe['version']==2 and safe['kind']=='root-bootstrap-readset' and safe['project']=='offmenu'
-         and safe['head']==after['head'] and safe['tree']==after['tree']
-         and safe['source_plan']==plain_ref(manifest['source_plan'])
-         and safe['helper']==plain_ref(manifest['publisher_helper']),'approved_safe_bindings')
-    rows={r['name']:r for r in safe['metadata_readset']};inputs=manifest['metadata_inputs']
-    need(set(inputs)==set(rows),'closed_metadata_inputs')
-    raws={}
-    for name,row in rows.items():
-        need(plain_ref(inputs[name])==row['source'] and inputs[name]['bytes']==row['bytes'], 'approved_metadata_ref')
-        raws[name]=read_ref(inputs[name])
-    need(inputs['asset_plan_original']==manifest['source_plan'],'original_plan_ref')
-    plan=obj(raws['asset_plan_original'])
-    need(plan['head']==after['head'] and plan['tree']==after['tree']
-         and plan['actual_source']==before['head'],'plan_epoch')
-    capture=obj(raws['installed_baseline']);before_packet=obj(raws['old_hashes'])
-    need(capture['stage']=='installed' and capture['head']==before['head'] and capture['tree']==before['tree']
-         and before_packet['source_head']==before['head'] and before_packet['source_tree']==before['tree'], 'actual_baseline_capture')
-    live=manifest['live_before']
-    need(type(live) is list and len(live)==len(LIVE_PATHS) and {r['path'] for r in live}==LIVE_PATHS,'four_live_before')
-    need({r['path']:r['sha256'] for r in live}==plan['actual_installed_before']['pins'],'plan_live_before')
-    need({r['path']:r['sha256'] for r in before_packet['files']}==plan['actual_installed_before']['pins']
-         and before_packet['capture']==rows['installed_baseline']['source'], 'baseline_packet_binding')
-    cfg=obj(raws['config']);patch=obj(raws['publisher_patch'])
-    need(cfg['version']==1 and cfg['source_head']==after['head'],'config_schema_migration_held')
-    need(sha(raws['role_source_policy'])==plan['actual_installed_before']['policy_preserved']['reference']['sha256'],
-         'installed_policy_binding')
-    if verify_live:
-        live_raw={r['path']:read_live(r) for r in live}
-        current=obj(live_raw['/etc/offmenu-stokowski-current/current.json'])
-        need(current['version']==cfg['version'] and current['source_head']==before['head']
-             and current['owner_intake_policy']['sha256']==sha(raws['role_source_policy'])
-             and all(cfg.get(k)==current.get(k) for k in ('owner','project_route','project_routes','runtime_root')),
-             'current_schema_owner_project_epoch')
-    fields=patch['set_fields']
-    need(fields['native_policy.source_head']==after['head'],'publisher_target_epoch')
-    pins={}
-    imports=obj(raws['import_manifest'])
-    need(imports['version']==1 and imports['head']==after['head'] and imports['tree']==after['tree'],'import_manifest_epoch')
-    for declared in (cfg['source_sha256'],fields['native_policy.source_sha256'],fields['codePins'],imports['files']):
-        for name,pin in pin_map(declared).items():
-            need(name not in pins or pins[name]==pin,'conflicting_source_pins');pins[name]=pin
-    preserve_policy(obj(raws['role_source_policy']),obj(raws['policy']),after['head'],pins,sha(raws['template']))
-    outputs=metadata_outputs(safe,plan,raws,target)
-    outputs.update(source_bytes(obj(read_ref(manifest['source_index'])),pins,after['head'],after['tree']))
-    helper=manifest['publisher_helper'];outputs['helpers/publisher-stage-helper.py']=read_ref(helper)
-    need(type(manifest['runtime_files']) is list and 1<=len(manifest['runtime_files'])<=8,'runtime_readset')
-    for ref in manifest['runtime_files']:
-        need(ref['uid']==0,'root_runtime_custody');read_ref(ref)
-    validate_output_names(outputs)
-    return target,outputs
-
-
 def validate_output_names(outputs):
     need(type(outputs) is dict and 1<=len(outputs)<=128,'bounded_output_set')
     for name,raw in outputs.items():
@@ -395,137 +669,113 @@ def validate_output_names(outputs):
         need(type(raw) is bytes and len(raw)<=LIMIT and name!='seal-receipt.json','bounded_output')
 
 
-def stage_target(target):
-    need(type(target) is str and re.fullmatch('/opt/offmenu-adoption-[0-9a-f]{12}',target),
-         'derived_stage_target_only')
+def root_actor():need(os.getuid()==os.geteuid()==0,'Root_required')
 
 
-def write_tree(target, outputs, manifest_pin):
-    """Called only after complete preflight; failures leave a visible partial tree."""
-    stage_target(target)
+def receipt(operation_ref, seal_phase_ref, outputs):
+    return wire({'version':1,'kind':'native-adoption-seal-receipt-v1','operation':operation_ref,
+        'seal_phase':seal_phase_ref,'files':{n:{'sha256':sha(r),'bytes':len(r)} for n,r in sorted(outputs.items())},
+        'scope':'Approved immutable source/metadata copies only; no installation or adoption proof.'})
+
+
+def write_tree(target, outputs, operation_ref, phase_ref):
+    """Create only; a failure leaves visible partial custody, never a repair."""
     validate_output_names(outputs)
+    metadata_reference({'path':target+'/seal-receipt.json','sha256':'0'*64})
     parent=directory(str(PurePosixPath(target).parent),sealed=True)
     try:
-        try: os.mkdir(PurePosixPath(target).name,0o755,dir_fd=parent)
-        except FileExistsError: raise Refused('prior_directory_requires_reconcile') from None
-    finally: os.close(parent)
+        try:os.mkdir(PurePosixPath(target).name,0o755,dir_fd=parent)
+        except FileExistsError:raise Refused('prior_directory_requires_reconcile') from None
+    finally:os.close(parent)
     directories={target}
-    for name,raw in sorted(outputs.items()):
+    all_outputs=dict(outputs,**{'seal-receipt.json':receipt(operation_ref,phase_ref,outputs)})
+    for name,raw in sorted(all_outputs.items(),key=lambda item:item[0]=='seal-receipt.json'):
         parts=path_parts(name,False);current=target
         for part in parts[:-1]:
             child=current+'/'+part
             if child not in directories:
                 fd=directory(current,sealed=True)
-                try: os.mkdir(part,0o755,dir_fd=fd)
-                finally: os.close(fd)
+                try:os.mkdir(part,0o755,dir_fd=fd)
+                finally:os.close(fd)
                 directories.add(child)
             current=child
         fd=directory(current,sealed=True)
-        try: out=os.open(parts[-1],os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd)
-        finally: os.close(fd)
+        try:out=os.open(parts[-1],os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd)
+        finally:os.close(fd)
         try:
             no_acl(out);os.fchown(out,0,0)
             with os.fdopen(out,'wb',closefd=False) as stream:
                 stream.write(raw);stream.flush();os.fchmod(out,0o444);os.fsync(out)
-        finally: os.close(out)
-    receipt=wire({'version':1,'kind':'root-bootstrap-sealing-receipt-v2','manifest_sha256':manifest_pin,
-                  'target':target,
-                  'files':{name:{'sha256':sha(raw),'bytes':len(raw)} for name,raw in sorted(outputs.items())},
-                  'scope':'Bootstrap immutable nonsecret copies only; no helper executed; no validator/settings/operator or installed/adopted claim.'})
-    fd=directory(target,sealed=True)
-    try:
-        out=os.open('seal-receipt.json',os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=fd)
-        try:
-            no_acl(out);os.fchown(out,0,0)
-            with os.fdopen(out,'wb',closefd=False) as stream:
-                stream.write(receipt);stream.flush();os.fchmod(out,0o444);os.fsync(out)
-        finally: os.close(out)
-    finally: os.close(fd)
+        finally:os.close(out)
     for name in sorted(directories,key=len,reverse=True):
         fd=directory(name,sealed=True)
-        try: os.fchmod(fd,0o755);os.fsync(fd)
-        finally: os.close(fd)
-    return {'path':target+'/seal-receipt.json','sha256':sha(receipt)}
+        try:os.fchmod(fd,0o755);os.fsync(fd)
+        finally:os.close(fd)
+    return {'path':target+'/seal-receipt.json','sha256':sha(all_outputs['seal-receipt.json'])}
 
 
-def reconcile(target, outputs, manifest_pin):
-    """Read-only verification; even an exact prior tree never triggers copying."""
-    stage_target(target)
+def reconcile_tree(target, outputs, operation_ref):
+    """Verify exact complete copies read-only; unknown/partial never replays."""
     validate_output_names(outputs)
+    expected=set(outputs)|{'seal-receipt.json'}
+    allowed_dirs={str(p) for n in expected for p in PurePosixPath(n).parents if str(p)!='.'}
+    found=set();count=[0]
+    def visit(fd,prefix=''):
+        need(stat.S_IMODE(os.fstat(fd).st_mode)==0o755,'sealed_directory_mode');no_acl(fd)
+        for name in os.listdir(fd):
+            count[0]+=1;need(count[0]<=256,'bounded_stage_reconciliation')
+            item=prefix+name;info=os.stat(name,dir_fd=fd,follow_symlinks=False)
+            if stat.S_ISDIR(info.st_mode):
+                need(item in allowed_dirs and info.st_uid==0,'unexpected_stage_directory')
+                child=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+                try:visit(child,item+'/')
+                finally:os.close(child)
+            else:
+                need(item in expected and stat.S_ISREG(info.st_mode) and info.st_uid==0
+                     and info.st_nlink==1 and stat.S_IMODE(info.st_mode)==0o444,'sealed_file_set_or_custody')
+                found.add(item)
+    fd=directory(target,sealed=True)
+    try:visit(fd)
+    finally:os.close(fd)
+    need(found==expected,'partial_stage_no_replay')
+    for name,raw in outputs.items():read_ref({'path':target+'/'+name,'sha256':sha(raw)},sealed=True)
     fd=directory(target,sealed=True)
     try:
-        need(stat.S_IMODE(os.fstat(fd).st_mode)==0o755,'sealed_directory_mode')
-        found=set();seen=[0]
-        allowed_dirs={str(PurePosixPath(name).parent) for name in outputs}
-        allowed_dirs |= {str(parent) for name in outputs for parent in PurePosixPath(name).parents if str(parent)!='.'}
-        def visit(directory_fd,prefix=''):
-            for name in os.listdir(directory_fd):
-                seen[0]+=1;need(seen[0]<=256,'bounded_stage_reconciliation')
-                info=os.stat(name,dir_fd=directory_fd,follow_symlinks=False)
-                relative=prefix+name
-                if stat.S_ISDIR(info.st_mode):
-                    need(relative in allowed_dirs,'unexpected_stage_directory')
-                    need(info.st_uid==0 and stat.S_IMODE(info.st_mode)==0o755,'sealed_directory_mode')
-                    child=os.open(name,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=directory_fd)
-                    try:no_acl(child);visit(child,relative+'/')
-                    finally:os.close(child)
-                else:
-                    need(stat.S_ISREG(info.st_mode) and info.st_uid==0 and info.st_nlink==1
-                         and stat.S_IMODE(info.st_mode)==0o444,'sealed_file_custody')
-                    item=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=directory_fd)
-                    try:no_acl(item)
-                    finally:os.close(item)
-                    found.add(relative)
-        visit(fd)
-        need(found==set(outputs)|{'seal-receipt.json'},'reconcile_exact_file_set')
-    finally:os.close(fd)
-    for name,raw in outputs.items():
-        read_ref(dict(path=target+'/'+name,sha256=sha(raw),bytes=len(raw),uid=0))
-    p=target+'/seal-receipt.json';parts=path_parts(p);fd=directory(target,sealed=True)
-    try:info=os.stat(parts[-1],dir_fd=fd,follow_symlinks=False)
-    finally:os.close(fd)
-    need(info.st_size<=LIMIT,'receipt_bound')
-    # Rebuild expected receipt rather than trust a prior directory's assertions.
-    expected=wire({'version':1,'kind':'root-bootstrap-sealing-receipt-v2','manifest_sha256':manifest_pin,
-                   'target':target,
-                   'files':{name:{'sha256':sha(raw),'bytes':len(raw)} for name,raw in sorted(outputs.items())},
-                   'scope':'Bootstrap immutable nonsecret copies only; no helper executed; no validator/settings/operator or installed/adopted claim.'})
-    read_ref(dict(path=p,sha256=sha(expected),bytes=len(expected),uid=0))
-    return {'path':p,'sha256':sha(expected),'status':'reconciled-existing-no-writes'}
-
-
-def read_approval(path,pin,size):
-    ref=dict(path=path,sha256=pin,bytes=size,uid=0)
-    fd=directory(str(PurePosixPath(path).parent),sealed=True)
-    try:
-        item=os.open(PurePosixPath(path).name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
+        f=os.open('seal-receipt.json',os.O_RDONLY|os.O_NOFOLLOW,dir_fd=fd)
         try:
-            need(stat.S_IMODE(os.fstat(item).st_mode)==0o444,'root_approval_mode');no_acl(item)
-        finally:os.close(item)
+            no_acl(f);need(os.fstat(f).st_size<=LIMIT,'receipt_bound');raw=os.read(f,LIMIT+1)
+        finally:os.close(f)
     finally:os.close(fd)
-    return read_ref(ref)
+    value=obj(raw)
+    need(type(value) is dict and value.get('operation')==operation_ref,'receipt_operation')
+    original_phase=load_root(value['seal_phase'])
+    need(phase(original_phase,operation_ref)['phase']=='seal','original_seal_phase')
+    rebuilt=receipt(operation_ref,value['seal_phase'],outputs)
+    read_ref({'path':target+'/seal-receipt.json','sha256':sha(rebuilt)},sealed=True)
+    return {'path':target+'/seal-receipt.json','sha256':sha(rebuilt),'status':'reconciled-existing-no-writes'}
+
+
+def seal(operation_ref, phase_ref):
+    root_actor()
+    op,ph,target,outputs=_prepare(operation_ref,phase_ref)
+    if ph['phase']=='describe':return {'status':'source-only-no-writes','operation':operation_ref,
+        'phase':phase_ref,'target':target,'files':{n:sha(r) for n,r in outputs.items()}}
+    if ph['phase']=='seal':return write_tree(target,outputs,operation_ref,phase_ref)
+    return reconcile_tree(target,outputs,operation_ref)
 
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('operation',choices=['preflight','seal','reconcile'])
-    parser.add_argument('--manifest',required=True);parser.add_argument('--sha256',required=True)
-    parser.add_argument('--bytes',type=int,required=True)
+    parser.add_argument('--operation-ref',required=True)
+    parser.add_argument('--phase-ref',required=True)
     args=parser.parse_args(argv)
     try:
-        need(os.getuid()==os.geteuid()==0,'Root_required')
-        # Approval data itself must be Root-sealed, not merely a worker hash claim.
-        fd=directory(str(PurePosixPath(args.manifest).parent),sealed=True);os.close(fd)
-        manifest=obj(read_approval(args.manifest,args.sha256,args.bytes))
-        target,outputs=preflight(manifest,verify_live=args.operation!='reconcile')
-        if args.operation=='preflight':
-            value={'status':'preflight-only-no-writes','target':target,
-                   'outputs':{n:{'path':target+'/'+n,'sha256':sha(r),'bytes':len(r)} for n,r in outputs.items()}}
-        elif args.operation=='seal':value=write_tree(target,outputs,args.sha256)
-        else:value=reconcile(target,outputs,args.sha256)
+        root_actor()
+        need(len(args.operation_ref)<=4096 and len(args.phase_ref)<=4096,'argument_bound')
+        value=seal(obj(args.operation_ref),obj(args.phase_ref))
         sys.stdout.buffer.write(wire(value));return 0
     except Exception:
-        sys.stderr.write('Root sealing preparation refused; no overwrite or repair attempted\n');return 2
+        sys.stderr.write('Canonical V1 sealing refused; no overwrite, translation or replay attempted\n');return 2
 
 
 if __name__=='__main__':raise SystemExit(main())

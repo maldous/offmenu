@@ -1,5 +1,10 @@
 # Native harness adoption preflight
 
+Earlier source-cut commands and handover observations below retain their original
+historical scope. They are not canonical V1 operation inputs or a conversion
+route. The canonical V1 bootstrap section describes the current source candidate;
+current installation and actual service acceptance remain separate owner records.
+
 UIF-130's `tools/delivery/native_harness_adoption.py` prepares a finite, immutable
 packet for the sole integration/adoption owner. It does not install, upgrade,
 start/stop services, acquire claims, change permissions, access credentials or
@@ -553,84 +558,119 @@ service arguments and the original operation's effect readback as the scoped
 operational evidence until that separate diagnostic interface is updated.
 
 
-## Root bootstrap sealer (version 2)
+## Canonical V1 bootstrap sealing
 
-`tools/delivery/native_adoption_sealer.py` is a standalone stdlib program. Run
-it directly under separately authorized Root execution; the maintained adoption
-CLI must never import it as a Root trampoline. Source acceptance and its synthetic
-tests do not authorize sealing, callbacks, installation or services.
+`tools/delivery/native_adoption_sealer.py` consumes ONE
+`native-adoption-operation-v1` reference and a separate
+`native-adoption-phase-v1` reference, both version1. Every actor retains the
+**same exact operation ref**. This is standalone reviewed stdlib source, never
+an application/asset import or a Root trampoline through the maintained CLI.
+Run its exact approved bytes with the separately qualified system interpreter:
 
-The finite CLI is `preflight|seal|reconcile --manifest PATH --sha256 SHA256
---bytes N`; `main(argv=None)` returns 0 with one JSON result or 2 with a bounded
-refusal on stderr. Root must approve and seal the operation manifest first:
-Root-owned, mode 0444, one link, no symlink/ACL and Root-controlled ancestors.
-A worker-supplied hash alone is insufficient. No caller target, command, executable,
-callback, permission-repair or overwrite switch exists.
+```text
+python3 -I -S -B /absolute/approved/native_adoption_sealer.py \
+  --operation-ref '{"path":"/absolute/approved/operation.json","sha256":"<exact raw SHA256>"}' \
+  --phase-ref '{"path":"/absolute/approved/phase.json","sha256":"<exact raw SHA256>"}'
+```
 
-The operation JSON has exactly these keys:
+These are invocation placeholders, not an operation instance or permission to
+execute. Non-isolated/site-enabled/bytecode-writing direct execution refuses
+before non-builtin imports; non-Root execution refuses before metadata access.
+The callable is `seal(operation_ref, phase_ref)`. The phase selects `describe`,
+`seal` or `reconcile`, binds the operation ref and supplies only the approved
+`copy_readset` proof. Actual stage captures, consumer settings, Python/runtime,
+activation/PID and effect receipts are late phase proofs, **not bootstrap
+prerequisites**. Missing final source H, current authority or source acceptance
+means no sealed operation instance, never dummy/null future facts.
 
-- `version: 2`, `kind: "root-bootstrap-sealing"`, `project: "offmenu"`.
-- `baseline` and `target`, each `{head, tree}` with full Git object IDs.
-- `safe_manifest`, `source_plan`, `source_index`, `publisher_helper`, each a
-  complete `{path, sha256, bytes, uid}` input ref.
-- `metadata_inputs`, a map of complete refs bound to the safe readset.
-- `runtime_files`, a nonempty bounded list of existing Root runtime refs.
-- `live_before`, exactly the current controller config/binding, publisher config
-  and publisher closure refs. Root reads their actual bytes and checks their pins;
-  private publisher bytes are neither parsed nor exported.
+The source contract is the frozen canonical V1 schema at
+`06412c6beac0e24a2b7809dcbf742a49df1580d5`, SHA256
+`bbebc956239fcc2f8da20c2d8ecd809d97c625aa9c142d6ddf36764082131886`.
+Its fifteen operation fields are `version`, `kind`, `operation_id`, `owner`,
+`project_scope`, `baseline`, `target`, `current_facts`, `target_proposal`,
+`source_package`, `source_acceptance`, `impact`, `alignment`, `mechanism_pins`
+and `artifact_namespace`. Operation identity is Root-issued intent identity,
+separate from the raw operation-file hash. The sealer does not create it.
+Source/schema acceptance and actual actor interoperability remain independent.
 
-The approved safe JSON has `version: 2`, `kind: "root-bootstrap-readset"`,
-`project`, `head`, `tree`, plain `{path,sha256}` refs `source_plan` and `helper`,
-and `metadata_readset`. Every row has `name`, `source` (plain ref) and `bytes`.
-The fixed payload rows and outer-plan path leaves are the module's `REWRITES`
-schema. Those rows also require their exact `destination_relative`,
-`outer_plan_path_rewrites`, `mode: "copy_unchanged_bytes"`, and
-`sha256_unchanged: true`. Additional required non-rewrite rows are
-`asset_plan_original`, `qualified_view`, `qualified_spec`, `role_source_policy`
-and `import_manifest`. Unknown/missing rows require explicit schema migration.
-Root must classify every approved input as nonsecret; no cached owner-state or
-original private qualification bodies belong in this readset.
+Current facts and proposals are V1 adoption records. Their configuration,
+policy, template, state and selection refs resolve to **complete actual runtime
+payload shapes**, not reduced adoption envelopes to install as runtime state.
+CurrentConfig keeps its actual version1 fields; policy retains
+`offmenu-owner-policy-intake/1` authority/resource/provider/installation/contract
+fields; current role-based `new_work.version` is1 and the full generic template
+is `native-review-template-v1`. These current inputs must be established directly
+from authoritative requirements and fresh observations. Historical incompatible
+bytes retain their original identity as evidence only. No adapter, historical
+reader, metadata rewrite, tag conversion or unknown-effect replay exists here.
 
-The original asset plan retains its existing typed fields, including `head`,
-`tree`, `actual_source`, actual installed publisher capture and before packet,
-policy reference, qualification and source refs. The safe readset closes its
-public input bytes. The sealer derives a separate outer plan by rewriting only
-specified path leaves and adding byte-identical sealed public spec and original
-policy refs. Payload bodies, retained history, ordered grants and unknown policy
-fields stay intact. Allowed policy changes are source head, review-template pin
-and each existing grant's producer pin; their target source hashes are checked.
-Adding/reordering grants, changing projects or schema changes refuses.
+Root seals the operation, phase, copy readset and required nonsecret metadata
+first: exact `{path,sha256}`, stable regular one-link files, mode0444, no
+symlink/ACL, and Root-controlled ancestors. A worker hash/JSON claim cannot grant
+that custody or source acceptance. Private paths are refused lexically before
+metadata probes. Source acceptance binds the exact owner/project/target/package,
+manifest and author/reviewer refs. Current-fact freshness uses its separately
+approved data limits for new copies. Completed read-only reconciliation retains
+its original before evidence without requiring a new live observation.
 
-`import_manifest` is Root-validated operation data with `{version:1, head, tree,
-files:{relativePath:sha256}}`. The source index has `{head, tree, source_root,
-files:{relativePath:completeRef}}`. Root approves its exact source checkout below
-`/home/user/src/`; there is no CLI source-root selector. The closure is the union
-of the target controller pins, publisher source/code pins and import manifest.
-Every overlapping pin must agree. Actual Git top-level, HEAD, tree and every blob
-must match physical stable bytes. Python local static imports, package initializers
-and literal JS imports must be included. Python relative from-imports resolve
-both modules and aliases against Git files/packages/namespaces, including existing
-package initializers. Missing local aliases must have a statically declared
-attribute in the referenced module; dynamic-only package exports remain held.
-Literal JS `./` and `../` imports (including exports and literal dynamic imports)
-normalize within the repository and require an exact Git file in the closure.
-Unresolved targets, repository/package-root escapes and encoded/unsupported local
-specifier forms refuse without executing source. Dynamic/external runtime dependencies
-still require the existing Root runtime and actual actor import qualification;
-this bootstrap does not claim that qualification. Closure size is bounded, never
-hardcoded to a revision's observed file count.
+The package closes its file-pin map, static manifest, Git evidence/index and
+import closure. Those exact V1 descriptor bodies and `locations` come from the
+schema. Root-approved Git repository/source roots are checked against actual
+immutable head/tree/blobs/modes and stable physical source bytes. Baseline Git
+and current source pins are verified; the target cannot drop consumed pins.
+Local/relative Python imports, package initializers/static aliases and literal
+JavaScript imports are checked without executing source. Missing dependencies,
+escapes, aliases, changed selected bytes or a wrong Git index refuse. Dynamic
+runtime dependencies and actual installed/candidate loader closure remain later
+actor qualification; this copying is not UID984 proof.
 
-The only destination is `/opt/offmenu-adoption-<target head first 12 hex>`.
-`preflight` reads and checks inputs without writes. `seal` creates a new tree,
-0444 files, 0755 directories, then `seal-receipt.json`; an existing or partial tree
-always refuses copying. Receipt version 1/kind `root-bootstrap-sealing-receipt-v2`
-binds the operation manifest hash, target and exact output hashes/lengths.
-`reconcile` performs exact read-only custody/content/receipt verification. It
-reconstructs outputs from the same approved inputs but does not demand old live
-before pins after adoption; it cannot seal, repair or replay anything. Unknown
-files, incomplete receipts or changed inputs remain held for Root reconciliation.
+The fixed publisher observer/assets pair and consumer validator/settings pair
+retain their sibling basenames; `native_adoption_operator.py` is the fixed
+operator basename. The package locations select their scoped directories within
+`artifact_namespace.root/operation_directory`. All eight mechanism hashes must
+be in the closed source package; the sealer checks its own exact bytes. It never
+executes a copied module. Stage roots, actual Python, fixed UID984/GID976
+publisher calls and UID1000 validation remain their owners' actual proofs.
 
-The bootstrap contains only source, nonsecret assets and the publisher observer.
-Canonical prepared captures, final validator settings, alignment and final
-operator qualification occur later in their existing sequence. None is a
-circular prerequisite to bootstrap. The sealer never executes its copied helper.
+The copy-readset names this operation, exact source/target namespaces, authority,
+static manifest, Git index, import closure, bounded limits and every output row.
+Rows bind exact source path/hash/bytes/UID and destination-relative path,
+Root UID/GID, mode0444 and authority. Missing, extra, escaping, conflicting or
+changed rows refuse. Source files, siblings and V1 metadata are copied unchanged.
+The operation copy remains byte-identical; actors keep the **original** operation
+ref, not a second intent pointing at the custody copy. Protected originals are
+not read through a new `/etc` path: approved snapshots bind raw policy/template
+pins while the original full refs remain untouched inside configuration bytes.
+
+Before/target templates bind configuration source maps and policy delivery-tail
+pins. Full comparison preserves ordered grants, web-role/profile associations,
+resource/provider/permission fields and unknown data except the qualified source
+pins. Current and target full state/selection bytes bind the selected header.
+Exact identifier sets, before/after fingerprints and original identity/source/
+generation invariants are checked. Only the reviewed bounded header pointers
+may differ; restoring those values must reproduce the complete original state,
+including history, effects and unknowns. Retention fingerprints are reviewed
+intent data, not substitutes for these comparisons. Full actual seven-consumer
+and original-intake validation plus automatic impact/alignment checks before
+first effects and freshly under locks remain with the existing UID1000/operator
+owners. CQ retains its own source, authority and handover.
+
+`describe` is read-only. `seal` creates one new tree, mode0444 files and0755
+directories, writing `seal-receipt.json` last. Its V1 receipt binds original
+operation/seal-phase refs and exact file hashes/lengths; it claims bootstrap
+copies only. Existing and partial directories refuse all copying. `reconcile`
+verifies the exact file set, custody, immutable content and original receipt
+without writes. It reconstructs source expectations from the original immutable
+Git objects, so an advanced/changed origin working tree is not replayed or copied.
+Unexpected files, incomplete receipts or changed approved inputs remain held;
+there is no repair, automatic rollback or effect advancement.
+
+Root must classify every approved input as nonsecret before execution; no kitchen,
+health, credential, private publisher body or restricted corpus data belongs in
+this readset. Positive tests use private synthetic V1 metadata, real scratch Git
+and explicit Root-custody mocks. They prove no actual Root approval, UID984,
+provider behavior, installed service, complete actor join or continuous BAU.
+Historical source/reviews/WIP remain retained separately. Root is sole integrator
+and live writer; production/CIX, rights, ownership, privacy and uncertain-effect
+holds remain. Ordinary source acceptance never qualifies current input instances
+or future final H.
