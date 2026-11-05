@@ -596,8 +596,12 @@ Source/schema acceptance and actual actor interoperability remain independent.
 
 Current facts resolve five typed `runtimeFacts` records. Each binds opaque observed
 bytes, authoritative requirements and authority, and a separate complete authorised
-V1 payload. Observed bytes are never parsed or converted. Selected-header current
-refs bind the authorised full payloads. Only target-proposal actual payload refs
+V1 payload. Observed configuration/policy/template bytes remain opaque evidence.
+Selected-header current refs bind the actual observed configuration/state/selection
+refs. The full observed state and selections are read only as JSON data for
+whole-before preservation; they are never converted into V1 declarations.
+Authorised declarations separately govern typed semantic and preservation checks.
+Only target-proposal actual payload refs
 identify files eligible for installation; fact declarations are not installable.
 CurrentConfig keeps its actual version1 fields; policy retains
 `offmenu-owner-policy-intake/1` authority/resource/provider/installation/contract
@@ -650,12 +654,18 @@ pins while the original full refs remain untouched inside configuration bytes.
 Before/target templates bind configuration source maps and policy delivery-tail
 pins. Full comparison preserves ordered grants, web-role/profile associations,
 resource/provider/permission fields and unknown data except the qualified source
-pins. Current and target full state/selection bytes bind the selected header.
+pins. Actual observed current and actual target full state/selection bytes bind the
+selected header. The original state config hash binds observed configuration raw
+bytes, even when the authorised configuration declaration has different policy
+or template pins. Every observed and authorised state/selection non-header field
+must survive into the target; neither a declaration nor a fabricated before state
+can substitute for the actual observed proof.
 Exact identifier sets, before/after fingerprints and original identity/source/
 generation invariants are checked through canonical `identityRef`/`sourceRef`
 records. Native-unit generation is null; retained-intake generation retains its
 original SHA. Root semantic fingerprint assertions remain authority data; the
-sealer does not execute the original identity readers or qualify their results. Only the reviewed bounded header pointers
+sealer does not execute the original identity readers or qualify their results.
+Only the reviewed bounded header pointers
 may differ; restoring those values must reproduce the complete original state,
 including history, effects and unknowns. Retention fingerprints are reviewed
 intent data, not substitutes for these comparisons. Full actual seven-consumer

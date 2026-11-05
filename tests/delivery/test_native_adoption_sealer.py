@@ -193,20 +193,25 @@ class SealerTests(unittest.TestCase):
         new=typed(after,pins,'target');nc,npol,nt,ncfg,npolicy,ntemplate=new
         beforeselection={'UNIT-1':m.obj(m.read_ref(cfg['native_harness_boundaries']['UNIT-1']))}
         afterselection={'UNIT-1':m.obj(m.read_ref(ncfg['native_harness_boundaries']['UNIT-1']))}
-        state={'config_sha256':cfgref['sha256'],'tasks':{'UNIT-1':{'native_harness':{'selection_sha256':m.fingerprint(beforeselection['UNIT-1'])},
+        observed_cfg=self.ref(prefix+'observed-cfg',b'opaque installed configuration: not a V1 declaration\n')
+        state={'config_sha256':observed_cfg['sha256'],'tasks':{'UNIT-1':{'native_harness':{'selection_sha256':m.fingerprint(beforeselection['UNIT-1'])},
                 'unknown':{'history':['original','unknown']}}},'original_attempts':[None,{'unknown':True}]}
         afterstate=copy.deepcopy(state);afterstate['config_sha256']=nc['sha256']
         afterstate['tasks']['UNIT-1']['native_harness']['selection_sha256']=m.fingerprint(afterselection['UNIT-1'])
         sr=put(prefix+'state',state);tsr=put(prefix+'target-state',afterstate)
+        declared_state=copy.deepcopy(state);declared_state['config_sha256']=cfgref['sha256']
+        dsr=put(prefix+'declared-state',declared_state)
         sel=put(prefix+'selection',beforeselection);tsel=put(prefix+'target-selection',afterselection)
         consumers=[]
         for ident,role in m.SEMANTIC_ROLES:
             axes={k:{'qualified':'fixture'} for k in m.AXES};consumers.append({'id':ident,'role':role,'current':axes,'required':axes})
         observed_at=datetime.now(timezone.utc).isoformat()
         observed= self.ref(prefix+'opaque-observed',b'opaque installed bytes: not JSON\n')
-        payloads=dict(configuration=cfgref,policy=pref,review_template=tref,state=sr,selection=sel)
+        declared_sel=self.ref(prefix+'declared-selection',(json.dumps(beforeselection,indent=2)+'\n').encode())
+        payloads=dict(configuration=cfgref,policy=pref,review_template=tref,state=dsr,selection=declared_sel)
+        observed_refs=dict(configuration=observed_cfg,policy=observed,review_template=observed,state=sr,selection=sel)
         factrefs={key:put(prefix+'fact-'+key,rec('native-adoption-runtime-facts-v1',
-            payload_type=key.replace('_','-'),source=before,observed_at=observed_at,observed=observed,
+            payload_type=key.replace('_','-'),source=before,observed_at=observed_at,observed=observed_refs[key],
             authorised_payload=value,canonical_requirements=ev,authority=ev,
             observed_semantics_fingerprint='e'*64,authorised_semantics_fingerprint='f'*64))
             for key,value in payloads.items()}
@@ -214,7 +219,7 @@ class SealerTests(unittest.TestCase):
             source=before,**factrefs,
             original_units=[unit],semantic_consumers=consumers,authority=ev,
             proof_freshness={'max_age_seconds':300,'max_future_skew_seconds':5,'authority':ev},
-            provenance={'requirements':[ev],'current_observations':[observed],'construction':'direct-authoritative-v1',
+            provenance={'requirements':[ev],'current_observations':list({v['path']:v for v in observed_refs.values()}.values()),'construction':'direct-authoritative-v1',
                 'retained_fact_fingerprint':'d'*64,'intent_nonce':nonce})
         cf=put(prefix+'current-facts',facts)
         changes=[];masked=copy.deepcopy(state)
@@ -223,7 +228,7 @@ class SealerTests(unittest.TestCase):
                 'after_fingerprint':m.fingerprint(m.pointer(afterstate,path))})
             parent=m.pointer(masked,path[:-1]) if len(path)>1 else masked;parent[path[-1]]=None
         h=rec('native-adoption-selected-header-v1',owner='fixture',project_scope=scope,baseline=before,target=after,
-            current_state=sr,current_configuration=cfgref,current_selection=sel,target_state=tsr,target_selection=tsel,
+            current_state=sr,current_configuration=observed_cfg,current_selection=sel,target_state=tsr,target_selection=tsel,
             selected_identifiers=['UNIT-1'],rows=[{'identifier':'UNIT-1','before_fingerprint':m.fingerprint(beforeselection['UNIT-1']),
                 'after_fingerprint':m.fingerprint(afterselection['UNIT-1']),'invariant_identity':'a'*64,
                 'invariant_source':unit['sourceRef']['sha256'],'invariant_generation':unit['generation']}],
@@ -346,6 +351,46 @@ class SealerTests(unittest.TestCase):
             actual=m.load_root
             with patch.object(m,'load_root',side_effect=lambda r:direct if r==facts['configuration'] else actual(r)):
                 with self.assertRaises(m.Refused):m.typed_inputs(op,facts,proposal)
+
+    def test_actual_observed_before_refs_differ_from_authorised_declarations(self):
+        ref,ph,op,facts,proposal=self.v1_fixture()
+        read=lambda r:m.obj(m.read_ref(r))
+        factcfg=read(facts['configuration']);factstate=read(facts['state']);factsel=read(facts['selection'])
+        h=read(proposal['selected_header']);before=read(factstate['observed']);after=read(proposal['target_state'])
+        self.assertNotEqual(factcfg['observed']['sha256'],factcfg['authorised_payload']['sha256'])
+        self.assertNotEqual(factstate['observed']['sha256'],factstate['authorised_payload']['sha256'])
+        self.assertNotEqual(factsel['observed']['sha256'],factsel['authorised_payload']['sha256'])
+        self.assertEqual(before['config_sha256'],factcfg['observed']['sha256'])
+        # Exact127 counterexample: pure actual whole-header control passes;
+        # substituting only the declaration ref must refuse.
+        m.whole_header(before,after,h,factcfg['observed'],proposal['configuration'],['UNIT-1'],{'c'*64})
+        with self.assertRaisesRegex(m.Refused,'state_configuration_pin'):
+            m.whole_header(before,after,h,factcfg['authorised_payload'],proposal['configuration'],['UNIT-1'],{'c'*64})
+        self.prepare_v1(ref,ph)
+
+    def test_observed_and_declaration_substitution_and_nonheader_changes_refuse(self):
+        ref,ph,op,facts,proposal=self.v1_fixture()
+        read=m.read_ref
+        load=lambda r:m.obj(read(r))
+        header=load(proposal['selected_header'])
+        with patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)):
+            # A declaration cannot stand in for any actual before ref, even
+            # when its selection JSON has identical semantic content.
+            for field,key in [('current_configuration','configuration'),('current_state','state'),('current_selection','selection')]:
+                changed=copy.deepcopy(header);changed[field]=load(facts[key])['authorised_payload']
+                with self.subTest(header=field),patch.object(m,'load_root',side_effect=lambda r:changed if r==proposal['selected_header'] else load(r)):
+                    with self.assertRaisesRegex(m.Refused,'selected_header_scope'):m.typed_inputs(op,facts,proposal)
+            fact=load(facts['configuration']);fact['authorised_payload']=fact['observed']
+            with patch.object(m,'load_root',side_effect=lambda r:fact if r==facts['configuration'] else load(r)):
+                with self.assertRaisesRegex(m.Refused,'invalid_json'):m.typed_inputs(op,facts,proposal)
+            for key,which,change in [
+                    ('state','observed',lambda v:v['original_attempts'].append({'unknown_effect':True})),
+                    ('state','authorised_payload',lambda v:v['original_attempts'].append({'new_lease':'forbidden'})),
+                    ('selection','observed',lambda v:v['UNIT-1']['context'].update(unknown='changed')),
+                    ('selection','authorised_payload',lambda v:v['UNIT-1']['packet'].update(extra_authority=True))]:
+                selected=load(facts[key])[which];value=load(selected);change(value)
+                with self.subTest(payload=key,domain=which),patch.object(m,'load_root',side_effect=lambda r:value if r==selected else load(r)):
+                    with self.assertRaises(m.Refused):m.typed_inputs(op,facts,proposal)
 
     def test_prepared_source_target_objects_and_bytes_do_not_require_repository_head(self):
         baseline=self.epochs[-1];self.files['tools/delivery/helper.py']=b'# target bytes\n';target=self.commit()

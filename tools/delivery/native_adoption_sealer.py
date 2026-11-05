@@ -252,8 +252,8 @@ def runtime_record(ref, name):
 
 
 def current_payloads(op,current,*,fresh=True):
-    """Resolve only directly authorised V1 facts; observed bytes stay opaque."""
-    payloads={}
+    """Resolve authorised V1 declarations and independent observed byte refs."""
+    payloads={};observations={}
     required={'version','kind','payload_type','source','observed_at','observed','authorised_payload',
               'canonical_requirements','authority','observed_semantics_fingerprint','authorised_semantics_fingerprint'}
     for key in ('configuration','policy','review_template','state','selection'):
@@ -271,17 +271,19 @@ def current_payloads(op,current,*,fresh=True):
         if fresh:
             age=(datetime.now(timezone.utc)-observed).total_seconds();policy=current['proof_freshness']
             need(-policy['max_future_skew_seconds']<=age<=policy['max_age_seconds'],'runtime_fact_stale')
-        # These are opaque evidence/authority bytes. Never parse installed bytes
-        # or infer authorised semantics from their content or either fingerprint.
+        # Configuration/policy/template observations stay opaque. Complete
+        # observed state/selections are separately checked below as JSON data
+        # for whole-before preservation, never translated into V1 declarations.
         for name in ('observed','canonical_requirements','authority'):
             read_ref(metadata_reference(fact[name]),sealed=True)
         payloads[key]=metadata_reference(fact['authorised_payload'])
-    return payloads
+        observations[key]=metadata_reference(fact['observed'])
+    return payloads,observations
 
 
 def typed_inputs(op,current,proposal,*,fresh=True):
     """Check actual V1 runtime payloads as approved DATA; never install or convert."""
-    before_refs=current_payloads(op,current,fresh=fresh)
+    before_refs,observed_refs=current_payloads(op,current,fresh=fresh)
     values={}
     for label,parent in (('before',before_refs),('target',proposal)):
         cfg=runtime_record(parent['configuration'],'runtimeConfiguration')
@@ -362,14 +364,17 @@ def typed_inputs(op,current,proposal,*,fresh=True):
         need(type(proposal[key]) is str and re.fullmatch('[0-9a-f]{64}',proposal[key]),'preservation_fingerprint')
     header=bound_record(proposal['selected_header'],'native-adoption-selected-header-v1',op)
     need(header['baseline']==op['baseline'] and header['target']==op['target']
-         and header['current_state']==before_refs['state'] and header['current_configuration']==before_refs['configuration']
-         and header['current_selection']==before_refs['selection']
+         and header['current_state']==observed_refs['state'] and header['current_configuration']==observed_refs['configuration']
+         and header['current_selection']==observed_refs['selection']
          and header['target_state']==proposal['target_state'] and header['target_selection']==proposal['target_selection']
          and header['header_only'] is True and header['no_history_or_effect_changes'] is True,'selected_header_scope')
-    state=load_root(before_refs['state']);afterstate=load_root(proposal['target_state'])
-    selections=load_root(before_refs['selection']);afterselections=load_root(proposal['target_selection'])
+    state=load_root(observed_refs['state']);afterstate=load_root(proposal['target_state'])
+    selections=load_root(observed_refs['selection']);afterselections=load_root(proposal['target_selection'])
+    declared_state=load_root(before_refs['state']);declared_selections=load_root(before_refs['selection'])
     need(type(state) is dict and type(state.get('tasks')) is dict and type(afterstate) is dict
-         and type(afterstate.get('tasks')) is dict and type(selections) is dict and set(selections)==set(afterselections), 'complete_state_selection')
+         and type(afterstate.get('tasks')) is dict and type(selections) is dict and type(afterselections) is dict
+         and type(declared_state) is dict and type(declared_state.get('tasks')) is dict
+         and type(declared_selections) is dict and set(selections)==set(afterselections)==set(declared_selections), 'complete_state_selection')
     ids=header['selected_identifiers'];rows=header['rows']
     need(type(ids) is list and ids and len(ids)==len(set(ids)) and len(rows)==len(ids)
          and {r['identifier'] for r in rows}==set(ids) and set(ids)==set(selections),'selected_identifiers')
@@ -397,14 +402,26 @@ def typed_inputs(op,current,proposal,*,fresh=True):
              and row['before_fingerprint']==fingerprint(before) and row['after_fingerprint']==fingerprint(after)
              and row['invariant_identity']==identity['fingerprint'] and row['invariant_source']==unit['sourceRef']['sha256']
              and row['invariant_generation']==unit['generation'],'selected_header_invariants')
-        expected=copy_json(before)
-        ctx=expected.get('context',{}).get('pending_unit_review')
-        if ctx is not None:
-            need(ctx['source_head']==cfg['source_head'] and ctx['source_sha256']==cfg['source_sha256'],'before_selection_source')
-            ctx.update(source_head=nc['source_head'],source_sha256=nc['source_sha256'])
-        need(after==expected,'selection_nonheader_changed')
+        for label,selected in (('observed',before),('authorised',declared_selections[ident])):
+            need(type(selected) is dict and all(type(selected.get(k)) is dict for k in ('binding','context','packet')),
+                 'complete_selection_record')
+            expected=copy_json(selected)
+            ctx=expected['context'].get('pending_unit_review')
+            if ctx is not None:
+                if label=='authorised':
+                    need(ctx['source_head']==cfg['source_head'] and ctx['source_sha256']==cfg['source_sha256'],'before_selection_source')
+                ctx.update(source_head=nc['source_head'],source_sha256=nc['source_sha256'])
+            need(after==expected,'selection_nonheader_changed')
     epochs={selections[i]['binding'].get('operation_id') for i in ids}
-    whole_header(state,afterstate,header,before_refs['configuration'],proposal['configuration'],ids,epochs)
+    whole_header(state,afterstate,header,observed_refs['configuration'],proposal['configuration'],ids,epochs)
+    # The reviewed before proof above is about ACTUAL observed bytes. Separately
+    # retain every declaration non-header field; its config hash is not evidence
+    # that the declaration was the installed configuration.
+    restored=copy_json(afterstate)
+    for row in header['allowed_header_changes']:
+        path=row['pointer'];parent=pointer(restored,path[:-1]) if len(path)>1 else restored
+        parent[path[-1]]=copy_json(pointer(declared_state,path))
+    need(restored==declared_state,'authorised_state_nonheader_changed')
     metadata_reference(header['review'])
     return values
 
