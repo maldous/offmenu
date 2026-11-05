@@ -457,6 +457,56 @@ def whole_header(before,after,header,before_cfg,after_cfg,ids,epochs):
     need(restored==before and header['unchanged_projection_fingerprint']==fingerprint(masked),'history_effect_unknown_state_changed')
 
 
+def runtime_selection_copies(op,proposal,readset,runtime_prefix):
+    """Exact raw inputs for selected runtime records; never read installed refs."""
+    cfg=runtime_record(proposal['configuration'],'runtimeConfiguration')
+    state=load_root(proposal['target_state']);selected=load_root(proposal['target_selection'])
+    header=bound_record(proposal['selected_header'],'native-adoption-selected-header-v1',op)
+    originals={u['identifier']:u for u in load_root(op['current_facts'])['original_units']}
+    boundaries=cfg.get('native_harness_boundaries',{})
+    need(type(boundaries) is dict,'selection_destination_map')
+    copies={};destinations=set();issues=set()
+    for ident in header['selected_identifiers']:
+        need(type(ident) is str and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}',ident),'selection_identifier')
+        task=state['tasks'][ident];publication=task.get('native_publication',{})
+        need(type(publication) is dict,'selection_destination_task')
+        refs=[r for r in (boundaries.get(ident),publication.get('selection')) if r is not None]
+        need(refs and all(reference(r)==refs[0] for r in refs),'ambiguous_selection_destination')
+        destination=refs[0]
+        need(destination['path'] not in destinations,'duplicate_selection_destination')
+        destinations.add(destination['path'])
+        body=selected[ident]
+        need(type(body) is dict and set(body)=={'binding','context','packet'}
+             and type(body['binding']) is dict and type(body['context']) is dict,'runtime_selection_body')
+        binding=body['binding']
+        need(set(binding)=={'issue_id','project_id','owner','packet_sha256','operation_id','phase','unit_sha256'}
+             and binding['owner']==op['owner'] and binding['project_id']==originals[ident]['project_id']
+             and binding['phase'] in ('linear','integration','release')
+             and type(binding['issue_id']) is str and re.fullmatch('[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}',binding['issue_id'])
+             and binding['issue_id']!='00000000-0000-0000-0000-000000000000'
+             and all(type(binding[k]) is str and re.fullmatch('[0-9a-f]{64}',binding[k])
+                     for k in ('packet_sha256','operation_id','unit_sha256')),'runtime_selection_identity')
+        need(binding['issue_id'] not in issues,'duplicate_selection_identity');issues.add(binding['issue_id'])
+        reference(body['packet'])
+        if 'selection_sha256' in task.get('native_harness',{}):
+            need(task['native_harness']['selection_sha256']==fingerprint(body),'runtime_selection_header')
+        name=runtime_prefix+'/selections/'+ident+'.json'
+        rows=[r for r in readset['rows'] if r.get('destination_relative')==name]
+        need(len(rows)==1,'runtime_selection_copy_row')
+        row=rows[0];source=row['source']
+        need(type(source) is dict and set(source)=={'path','sha256','bytes','uid'}
+             and type(source['uid']) is int and source['uid']==0
+             and type(source['bytes']) is int and 0<=source['bytes']<=LIMIT
+             and source['sha256']==destination['sha256'] and row['authority']==readset['authority']
+             and all(type(row[k]) is int and row[k]==v for k,v in
+                 (('destination_uid',0),('destination_gid',0),('destination_mode',0o444))), 'runtime_selection_copy_authority')
+        ref=metadata_reference({k:source[k] for k in ('path','sha256')})
+        raw=read_ref(ref,sealed=True,expected_uid=0,expected_bytes=source['bytes'])
+        need(obj(raw)==body,'runtime_selection_exact_body')
+        copies[name]=(ref,raw,True)
+    return copies
+
+
 def _prepare(operation_ref, phase_ref):
     """Read only canonical Root-approved metadata and immutable Git bytes."""
     metadata_reference(operation_ref);metadata_reference(phase_ref)
@@ -527,7 +577,7 @@ def _prepare(operation_ref, phase_ref):
     def relative(path):
         need(path.startswith(target+'/'),'prepared_output_namespace')
         value=path[len(target)+1:];path_parts(value,False);return value
-    prefix=relative(locations['prepared_source_root']);relative(locations['prepared_runtime_root'])
+    prefix=relative(locations['prepared_source_root']);runtime_prefix=relative(locations['prepared_runtime_root'])
     expected={};evidence=load_root(package['git_evidence']);source_root=evidence['source_root']
     for name,pin in pins.items():
         expected[prefix+'/'+name]=(dict(path=source_root+'/'+name,sha256=pin),code['candidate-source/'+name],False)
@@ -553,6 +603,9 @@ def _prepare(operation_ref, phase_ref):
          and readset['target_namespace']==target and all(readset[k]==package[k] for k in
          ('static_manifest','git_index','import_closure')),'copy_readset_binding')
     read_ref(metadata_reference(readset['authority']),sealed=True)
+    runtime_copies=runtime_selection_copies(op,proposal,readset,runtime_prefix)
+    need(not set(runtime_copies)&set(expected),'runtime_copy_output_collision')
+    expected.update(runtime_copies)
     need(len(rows)==len(expected),'closed_copy_readset')
     outputs={}
     for row in rows:

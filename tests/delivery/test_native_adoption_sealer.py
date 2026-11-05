@@ -111,7 +111,7 @@ class SealerTests(unittest.TestCase):
             with self.assertRaises(OSError):m.read_ref(dict(ref,path=str(alias)))
             with self.assertRaises(m.Refused):m.validate_output_names({'a':b'','a/b':b''})
 
-    def v1_fixture(self):
+    def v1_fixture(self,*,selection_destination='configuration'):
         nonce=m.sha(os.urandom(32))
         scope={'repository':'fixture/control','projects':[{'project_id':'00000000-0000-4000-8000-000000000001',
             'team_id':'00000000-0000-4000-8000-000000000002','roles':['native-coding-v1']}],
@@ -155,7 +155,8 @@ class SealerTests(unittest.TestCase):
         unit={'identifier':'UNIT-1','project_id':scope['projects'][0]['project_id'],'role':'native-coding-v1',
             'version':1,'kind':'native-adoption-original-unit-v1','identityRef':put(prefix+'identity',rec('native-adoption-unit-identity-v1',category='native-unit',fingerprint='a'*64,evidence=ev,reader='CurrentWork.gate_binding')),'sourceRef':ev,'generation':None,'original_qualification':ev,'original_attempt':ev}
         def selected(ep,pinmap):
-            return {'binding':{'operation_id':'c'*64,'unit':'original-unit'},'packet':ev,
+            return {'binding':{'issue_id':'00000000-0000-4000-8000-000000000003','project_id':unit['project_id'],
+                'owner':'fixture','packet_sha256':'d'*64,'operation_id':'c'*64,'phase':'integration','unit_sha256':'a'*64},'packet':ev,
                 'context':{'pending_unit_review':{'source_head':ep['head'],'source_sha256':pinmap},'unknown':[1,None]}}
         def typed(ep,pinmap,label):
             template={'schema':'native-review-template-v1','owner':'fixture','reviewer_owner':'reviewer','project_id':'derived',
@@ -180,23 +181,30 @@ class SealerTests(unittest.TestCase):
                     'source_head':ep['head'],'review_template_sha256':tref['sha256'],'python_sha256':'a'*64,
                     'project_ids':[unit['project_id']],'profiles':{'fixture':{'allowed_paths':['tests/fixture.py']}}}}
             pref=put(prefix+label+'-policy',policy)
-            record=selected(ep,pinmap);sref=put(prefix+label+'-selected-record',record)
+            record=selected(ep,pinmap)
+            sref=self.ref(prefix+label+'-selected-record',(json.dumps(record,indent=3,sort_keys=False)+'\n').encode())
             cfg={'version':1,'owner':'fixture','runtime_root':'/var/lib/fixture','catalog':'/var/lib/fixture/catalog.json',
                 'source_head':ep['head'],'source_sha256':pinmap,'workflow_sha256':'e'*64,'policy_sha256':'f'*64,'installation_sha256':'d'*64,
                 'owner_intake_policy':dict(pref,path='/etc/fixture/policy-'+ep['head']+'.json'),
                 'native_review_template':dict(tref,path='/etc/fixture/template-'+ep['head']+'.json'),
                 'project_route':{'project_id':unit['project_id'],'project_slug':'fixture'},
-                'catalog_versions':{'inert':['preserve']},'native_harness_boundaries':{'UNIT-1':sref}}
-            return put(prefix+label+'-cfg',cfg),pref,tref,cfg,policy,template
+                'catalog_versions':{'inert':['preserve']}}
+            if selection_destination=='configuration':
+                cfg['native_harness_boundaries']={'UNIT-1':dict(sref,path='/var/lib/fixture/selections/UNIT-1.json')}
+            return put(prefix+label+'-cfg',cfg),pref,tref,cfg,policy,template,sref
         old=copy.deepcopy(getattr(self,'v1_previous',None)) or typed(before,beforepins,'before')
-        cfgref,pref,tref,cfg,policy,template=old
-        new=typed(after,pins,'target');nc,npol,nt,ncfg,npolicy,ntemplate=new
-        beforeselection={'UNIT-1':m.obj(m.read_ref(cfg['native_harness_boundaries']['UNIT-1']))}
-        afterselection={'UNIT-1':m.obj(m.read_ref(ncfg['native_harness_boundaries']['UNIT-1']))}
+        cfgref,pref,tref,cfg,policy,template,oldrecord=old
+        new=typed(after,pins,'target');nc,npol,nt,ncfg,npolicy,ntemplate,newrecord=new
+        beforeselection={'UNIT-1':m.obj(m.read_ref(oldrecord))}
+        afterselection={'UNIT-1':m.obj(m.read_ref(newrecord))}
         observed_cfg=self.ref(prefix+'observed-cfg',b'opaque installed configuration: not a V1 declaration\n')
         state={'config_sha256':observed_cfg['sha256'],'tasks':{'UNIT-1':{'native_harness':{'selection_sha256':m.fingerprint(beforeselection['UNIT-1'])},
                 'unknown':{'history':['original','unknown']}}},'original_attempts':[None,{'unknown':True}]}
+        if selection_destination=='state':
+            state['tasks']['UNIT-1']['native_publication']={'selection':dict(oldrecord,path='/var/lib/fixture/selections/UNIT-1.json')}
         afterstate=copy.deepcopy(state);afterstate['config_sha256']=nc['sha256']
+        if selection_destination=='state':
+            afterstate['tasks']['UNIT-1']['native_publication']['selection']=dict(newrecord,path='/var/lib/fixture/selections/UNIT-1.json')
         afterstate['tasks']['UNIT-1']['native_harness']['selection_sha256']=m.fingerprint(afterselection['UNIT-1'])
         sr=put(prefix+'state',state);tsr=put(prefix+'target-state',afterstate)
         declared_state=copy.deepcopy(state);declared_state['config_sha256']=cfgref['sha256']
@@ -223,7 +231,9 @@ class SealerTests(unittest.TestCase):
                 'retained_fact_fingerprint':'d'*64,'intent_nonce':nonce})
         cf=put(prefix+'current-facts',facts)
         changes=[];masked=copy.deepcopy(state)
-        for path in (['config_sha256'],['tasks','UNIT-1','native_harness','selection_sha256']):
+        paths=[['config_sha256'],['tasks','UNIT-1','native_harness','selection_sha256']]
+        if selection_destination=='state':paths.append(['tasks','UNIT-1','native_publication','selection'])
+        for path in paths:
             changes.append({'pointer':path,'before_fingerprint':m.fingerprint(m.pointer(state,path)),
                 'after_fingerprint':m.fingerprint(m.pointer(afterstate,path))})
             parent=m.pointer(masked,path[:-1]) if len(path)>1 else masked;parent[path[-1]]=None
@@ -257,9 +267,10 @@ class SealerTests(unittest.TestCase):
             expected[folder+'/'+name]={'path':str(repo/'tools/delivery'/name),'sha256':pins['tools/delivery/'+name]}
         for key in (*m.RECORD_KINDS,'impact','alignment'):expected['metadata/'+key+'.json']=op[key]
         expected['metadata/operation.json']=operation_ref
+        expected['runtime/selections/UNIT-1.json']=newrecord
         rows=[]
         for dest,ref in expected.items():
-            rows.append({'source':dict(ref,bytes=len(m.read_ref(ref)),uid=0 if dest.startswith('metadata/') else os.getuid()),
+            rows.append({'source':dict(ref,bytes=len(m.read_ref(ref)),uid=0 if dest.startswith(('metadata/','runtime/')) else os.getuid()),
                 'destination_relative':dest,'destination_uid':0,'destination_gid':0,'destination_mode':0o444,'authority':ev})
         cr=put(prefix+'copy-readset',rec('native-adoption-copy-readset-v1',operation=operation_ref,source_namespace=str(repo),
             target_namespace=target,authority=ev,static_manifest=static,git_index=gi,import_closure=imports,rows=rows,
@@ -292,6 +303,64 @@ class SealerTests(unittest.TestCase):
             policy=m.obj(m.read_ref(proposal['policy']))
             self.assertEqual([g['acceptance'] for g in policy['new_work']['grants']],[['scope 0'],['scope 1'],['scope 2']])
             self.assertEqual(policy['legacy_metadata'],{'unknown':[1,None]})
+
+    def test_runtime_selection_raw_copy_uses_exact_closed_destination_ref(self):
+        ref,ph,op,_,proposal=self.v1_fixture()
+        _,_,_,outputs=self.prepare_v1(ref,ph)
+        cfg=m.obj(m.read_ref(proposal['configuration']))
+        raw=outputs['runtime/selections/UNIT-1.json']
+        self.assertEqual(m.sha(raw),cfg['native_harness_boundaries']['UNIT-1']['sha256'])
+        self.assertEqual(m.obj(raw),m.obj(m.read_ref(proposal['target_selection']))['UNIT-1'])
+        self.assertNotEqual(raw,m.wire(m.obj(raw)))
+        self.assertEqual(set(m.obj(m.read_ref(ph))['proofs']),{'copy_readset'})
+
+    def test_runtime_selection_state_destination_and_no_installed_path_probe(self):
+        ref,ph,_,_,proposal=self.v1_fixture(selection_destination='state')
+        directory=m.directory
+        def nonprivate(path,**kw):
+            self.assertFalse(path=='/var' or path.startswith('/var/'),'installed destination probed')
+            return directory(path,**kw)
+        with patch.object(m,'directory',side_effect=nonprivate):
+            outputs=self.prepare_v1(ref,ph)[3]
+        state=m.obj(m.read_ref(proposal['target_state']))
+        self.assertEqual(m.sha(outputs['runtime/selections/UNIT-1.json']),
+            state['tasks']['UNIT-1']['native_publication']['selection']['sha256'])
+
+    def test_runtime_selection_readset_missing_extra_duplicate_hash_and_custody_refuse(self):
+        ref,ph,_,_,_=self.v1_fixture();read=m.read_ref
+        cr=m.obj(read(ph))['proofs']['copy_readset'];original=m.obj(read(cr))
+        def selected(v):return next(r for r in v['rows'] if r['destination_relative'].startswith('runtime/selections/'))
+        changes=[lambda v:v['rows'].remove(selected(v)),
+            lambda v:v['rows'].append(copy.deepcopy(selected(v))),
+            lambda v:v['rows'].append(dict(copy.deepcopy(selected(v)),destination_relative='runtime/selections/OTHER.json')),
+            lambda v:selected(v)['source'].update(sha256='0'*64),
+            lambda v:selected(v)['source'].update(uid=1000),
+            lambda v:selected(v)['source'].update(bytes=1),
+            lambda v:selected(v).update(destination_relative='runtime/selections/../escape.json'),
+            lambda v:selected(v).update(destination_mode=0o644),
+            lambda v:selected(v).update(authority=ref)]
+        for change in changes:
+            value=copy.deepcopy(original);change(value)
+            with self.subTest(change=change),patch.object(m,'load_root',side_effect=lambda r:value if r==cr else m.obj(read(r))), \
+                 patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)):
+                with self.assertRaises(m.Refused):m._prepare(ref,ph)
+
+    def test_runtime_selection_destination_ambiguity_identity_and_body_refuse(self):
+        ref,ph,op,_,proposal=self.v1_fixture();read=m.read_ref
+        cr=m.obj(read(ph))['proofs']['copy_readset'];readset=m.obj(read(cr))
+        load=lambda r:m.obj(read(r))
+        def run():return m.runtime_selection_copies(op,proposal,readset,'runtime')
+        changes=[(proposal['configuration'],lambda v:v['native_harness_boundaries'].clear()),
+            (proposal['configuration'],lambda v:v['native_harness_boundaries']['UNIT-1'].update(sha256='0'*64)),
+            (proposal['target_state'],lambda v:v['tasks']['UNIT-1'].update(native_publication={'selection':ref})),
+            (proposal['target_state'],lambda v:v['tasks']['UNIT-1']['native_harness'].update(selection_sha256='0'*64)),
+            (proposal['target_selection'],lambda v:v['UNIT-1']['binding'].update(project_id='foreign')),
+            (proposal['target_selection'],lambda v:v['UNIT-1']['context'].update(unknown='not-the-raw-approved-body'))]
+        for selected,change in changes:
+            value=load(selected);change(value)
+            with self.subTest(ref=selected),patch.object(m,'load_root',side_effect=lambda r:value if r==selected else load(r)), \
+                 patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)):
+                with self.assertRaises(m.Refused):run()
 
     def test_canonical_operation_phase_reference_and_missing_future_proof_rules(self):
         ref,ph,op,_,_=self.v1_fixture()

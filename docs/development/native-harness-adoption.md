@@ -584,8 +584,10 @@ prerequisites**. Missing final source H, current authority or source acceptance
 means no sealed operation instance, never dummy/null future facts.
 
 The source contract is the frozen canonical V1 schema at
-`c6151660af98d80da03454cb9cce55b423b9994a`, SHA256
-`0727d5732ce3348869bc03b54f949c4234fac6f6db0d5e2ba7ae183e6d559ca6`.
+`67effe9a8d5b4054bb0e969611869cc4f78906c3`, SHA256
+`65df713539cfdb40f77414384169a21db1a3563111819fea2bd266b8748d5be8`.
+Its record definitions are identical to the earlier `c6151660` cut; the later
+cut corrects the stage-capture reference target.
 Its fifteen operation fields are `version`, `kind`, `operation_id`, `owner`,
 `project_scope`, `baseline`, `target`, `current_facts`, `target_proposal`,
 `source_package`, `source_acceptance`, `impact`, `alignment`, `mechanism_pins`
@@ -644,7 +646,21 @@ publisher calls and UID1000 validation remain their owners' actual proofs.
 The copy-readset names this operation, exact source/target namespaces, authority,
 static manifest, Git index, import closure, bounded limits and every output row.
 Rows bind exact source path/hash/bytes/UID and destination-relative path,
-Root UID/GID, mode0444 and authority. Missing, extra, escaping, conflicting or
+Root UID/GID, mode0444 and authority. Individual runtime selections are a closed
+part of this same readset: derive selected IDs from the reviewed selected header,
+resolve each actual destination ref from target configuration boundaries or target
+state publication refs, and refuse missing or conflicting destinations. The fixed
+staged path is `prepared_runtime_root/selections/<identifier>.json`. Its unique
+readset row supplies Root-sealed, directly authorised raw source bytes whose SHA
+must equal the actual destination ref and whose decoded full body must equal
+`target_selection[identifier]`. Owner/project/identity and the selection header
+must agree with the same operation and original-unit scope. Copy the original
+bytes unchanged, including formatting; never serialize the map entry to guess
+its raw SHA. Installed destination paths remain data and are not probed here.
+No extra phase proof slot is used. Policy/template/config/state raw refs stay
+in the direct proposal; a private publisher replacement remains its fixed
+writer's responsibility. A target owner binding needs an actual explicit input
+ref before it can be added to this closed copy set. Missing, extra, escaping, conflicting or
 changed rows refuse. Source files, siblings and V1 metadata are copied unchanged.
 The operation copy remains byte-identical; actors keep the **original** operation
 ref, not a second intent pointing at the custody copy. Protected originals are
