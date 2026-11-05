@@ -72,6 +72,16 @@ def metadata_reference(ref):
         ('/etc','/var','/proc','/sys','/dev','/opt/offmenu-publisher')), 'private_metadata_forbidden')
     return ref
 
+def original_witness(current,original):
+    """Keep the original reference as DATA; select only its sealed raw witness."""
+    metadata_reference(original)
+    observations=current['provenance']['current_observations']
+    need(type(observations) is list,'original_witness_observations')
+    for ref in observations:metadata_reference(ref)
+    matches=[ref for ref in observations if ref['sha256']==original['sha256']]
+    need(len(matches)==1 and matches[0]['path']!=original['path'],'original_witness_unique')
+    return matches[0]
+
 def record(value, kind):
     need(type(value) is dict and type(value.get('version')) is int and value['version']==1
          and value.get('kind')==kind,'canonical_v1_record_required')
@@ -376,8 +386,10 @@ class Reader:
                      ('retained-intake','stokowski_prepare.owner_policy_web_intake')),'original_unit_identity')
             need((unit['generation'] is None if identity['category']=='native-unit' else
                  type(unit['generation']) is str and re.fullmatch('[0-9a-f]{64}',unit['generation'])), 'original_generation_category')
-            for ref in (identity['evidence'],unit['sourceRef'],unit['original_qualification'],unit['original_attempt']):
+            for ref in (identity['evidence'],unit['sourceRef']):
                 self.raw(metadata_reference(ref),sealed=True)
+            for name in ('original_qualification','original_attempt'):
+                self.raw(original_witness(current,unit[name]),sealed=True)
             need(set(row)=={'identifier','before_fingerprint','after_fingerprint','invariant_identity','invariant_source','invariant_generation'}
                  and row['before_fingerprint']==fingerprint(before) and row['after_fingerprint']==fingerprint(after)
                  and row['invariant_identity']==identity['fingerprint'] and row['invariant_source']==unit['sourceRef']['sha256']
@@ -706,9 +718,10 @@ def _destination_metadata(path):
 
 class RootReader:
     """Read only the explicitly traversed common graph, never generic ref walk."""
-    def __init__(self):self.observed={};self.total=0
+    def __init__(self):self.observed={};self.total=0;self.original_paths=set()
     def raw(self,ref):
         metadata_reference(ref)
+        need(ref['path'] not in self.original_paths,'original_path_is_data_only')
         raw=_root_bytes(ref['path'],ref['sha256'])
         if ref['path'] in self.observed:need(self.observed[ref['path']]==raw,'reference_path_ambiguity')
         else:self.total+=len(raw)
@@ -719,6 +732,9 @@ class RootReader:
 
 def _collect(root,op,phase):
     current=root.get(op['current_facts']);proposal=root.get(op['target_proposal']);package=root.get(op['source_package'])
+    originals=[unit[name] for unit in current['original_units'] for name in ('original_qualification','original_attempt')]
+    witnesses=[original_witness(current,ref) for ref in originals]
+    root.original_paths.update(ref['path'] for ref in originals)
     # Do not traverse arbitrary refs inside runtime config/packets/history: they
     # include actual install destinations and opaque historical evidence.
     for name in ('configuration','policy','review_template','state','selection'):
@@ -729,7 +745,8 @@ def _collect(root,op,phase):
         for ref in current['provenance'][name]:root.raw(ref)
     for unit in current['original_units']:
         identity=root.get(unit['identityRef']);root.raw(identity['evidence'])
-        for name in ('sourceRef','original_qualification','original_attempt'):root.raw(unit[name])
+        root.raw(unit['sourceRef'])
+    for ref in witnesses:root.raw(ref)
     for name in ('configuration','policy','review_template','target_state','target_selection','publisher_patch'):root.raw(proposal[name])
     header=root.get(proposal['selected_header']);root.raw(header['review'])
     for name in ('static_manifest','git_evidence','git_index','import_closure'):root.raw(package[name])

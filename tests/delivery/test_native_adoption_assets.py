@@ -35,6 +35,13 @@ class AssetsTests(unittest.TestCase):
                 # The shared sealer fixture has one synthetic boundary. Supply
                 # real stage declarations here rather than bypassing purpose.
                 value['semantic_consumers']=copy.deepcopy(value['semantic_consumers'])
+                for unit in value['original_units']:
+                    for name in ('original_qualification','original_attempt'):
+                        body=fixtures.m.wire(dict(source_only_fixture=name,identifier=unit['identifier']))
+                        unit[name]=original_ref('mutable-'+name,body)
+                        Path(unit[name]['path']).chmod(0o600)
+                        witness=original_ref('sealed-witness-'+name,body)
+                        value['provenance']['current_observations'].append(witness)
                 selected=self.read(value['selection'])['authorised_payload']
                 selected=self.read(selected)
                 base={}
@@ -105,6 +112,9 @@ class AssetsTests(unittest.TestCase):
         self.phase['phase']='prepare'
         self.prepare_phase_ref=original_ref('prepare-phase',fixtures.m.wire(self.phase))
         self.observed={str(p):p.read_bytes() for p in self.fixture.base.rglob('*') if p.is_file() and '.git' not in p.parts}
+        for unit in self.facts['original_units']:
+            for name in ('original_qualification','original_attempt'):
+                self.observed.pop(unit[name]['path'],None)
         observed_cfg=self.read(self.facts['configuration'])['observed']
         self.binding=dict(schema='protected-current-owner-v1',runtime=self.actual_runtime,
             config_sha256=observed_cfg['sha256'],catalog_sha256='c'*64,source_root='/opt/fixture/source',python_sha256='a'*64)
@@ -218,6 +228,82 @@ class AssetsTests(unittest.TestCase):
             header['required']['recovery']['selected_readback']['installed']['UNIT-1'])
         with self.assertRaisesRegex(a.Refused,'boundary_expectation_agreement'):
             reader.selection_purposes(current,self.op,list(selections),selections,selections)
+
+    def test_original_refs_stay_mutable_data_and_are_never_read_by_either_reader(self):
+        originals=[unit[name] for unit in self.facts['original_units']
+                   for name in ('original_qualification','original_attempt')]
+        original_paths={ref['path'] for ref in originals}
+        before={ref['path']:(Path(ref['path']).read_bytes(),Path(ref['path']).stat())for ref in originals}
+        read=a.Reader.raw;opened=[]
+        def raw(reader,ref,**kwargs):
+            self.assertNotIn(ref['path'],original_paths);opened.append(ref['path'])
+            return read(reader,ref,**kwargs)
+        with patch.object(a.Reader,'raw',raw):self.propose()
+        for original in originals:
+            witness=a.original_witness(self.facts,original)
+            self.assertIn(witness['path'],opened)
+            self.assertNotIn(original['path'],self.observed)
+        self.sealed();self.prepare()
+        self.assertFalse(original_paths&set(self.root_opened))
+        for ref in originals:
+            path=Path(ref['path']);body,info=before[str(path)]
+            self.assertEqual(path.read_bytes(),body)
+            self.assertEqual((path.stat().st_uid,path.stat().st_mode),(info.st_uid,info.st_mode))
+            self.assertEqual(info.st_uid,1000);self.assertEqual(info.st_mode&0o777,0o600)
+
+    def test_original_witness_missing_ambiguous_drift_private_and_self_paths_hold(self):
+        for axis in ('missing','ambiguous','drift','private-original','private-witness','self'):
+            current,proposal,observed=self.purpose_case('metadata-recovery')
+            original=current['original_units'][0]['original_qualification']
+            observations=current['provenance']['current_observations']
+            witness=a.original_witness(current,original)
+            if axis=='missing':observations.remove(witness)
+            elif axis=='ambiguous':observations.append(dict(witness,path=witness['path']+'-duplicate'))
+            elif axis=='drift':observed[witness['path']]+=b' '
+            elif axis=='private-original':original['path']='/etc/offmenu-publisher/original.json'
+            elif axis=='private-witness':witness['path']='/etc/offmenu-publisher/witness.json'
+            else:witness['path']=original['path']
+            with self.subTest(axis=axis),self.assertRaises(a.Refused):
+                a.Reader(observed,self.package).typed_inputs(self.op,current,proposal)
+            root=a.RootReader()
+            with patch.object(a,'_root_bytes',side_effect=AssertionError('original path opened')):
+                if axis!='drift':
+                    with self.assertRaises(a.Refused):a.original_witness(current,original)
+                root.original_paths.add(original['path'])
+                with self.assertRaises(a.Refused):root.raw(original)
+            root=a.RootReader();root_get=root.get
+            def get(ref):
+                if ref==self.op['current_facts']:return current
+                if ref==self.op['target_proposal']:return proposal
+                if ref==self.op['source_package']:return self.package
+                return root_get(ref)
+            original_paths={u[name]['path']for u in current['original_units']
+                            for name in ('original_qualification','original_attempt')}
+            def root_bytes(path,expected=None):
+                self.assertNotIn(path,original_paths)
+                raw=observed[path];a.need(a.sha(raw)==expected,'Root_reference_pin');return raw
+            with patch.object(root,'get',side_effect=get),patch.object(a,'_root_bytes',side_effect=root_bytes):
+                with self.subTest(collector_axis=axis),self.assertRaises(a.Refused):
+                    a._collect(root,self.op,self.phase)
+
+    def test_witness_root_custody_mode_ancestry_and_acl_are_still_enforced(self):
+        original=self.facts['original_units'][0]['original_qualification']
+        witness=a.original_witness(self.facts,original);path=Path(witness['path'])
+        # Actual user ancestry fails before opening the witness body.
+        with self.assertRaises(a.Refused):a._root_bytes(witness['path'],witness['sha256'])
+        directory=a._directory;fstat=os.fstat
+        for axis in ('uid','mode','acl','pin'):
+            path.chmod(0o600 if axis=='mode' else 0o444)
+            def metadata(fd):
+                info=fstat(fd)
+                return info if axis=='uid' else self.root_info(info)
+            with self.subTest(axis=axis), \
+                 patch.object(a,'_directory',side_effect=lambda p,root_custody:directory(p,root_custody=False)), \
+                 patch.object(a.os,'fstat',side_effect=metadata), \
+                 patch.object(a.os,'listxattr',return_value=['system.posix_acl_access'] if axis=='acl' else []):
+                with self.assertRaises(a.Refused):
+                    a._root_bytes(witness['path'],'0'*64 if axis=='pin' else witness['sha256'])
+        path.chmod(0o600)
     def root_info(self,info):
         attrs={k:getattr(info,k) for k in dir(info) if k.startswith('st_')};attrs.update(st_uid=0,st_gid=0)
         return types.SimpleNamespace(**attrs)
@@ -235,7 +321,11 @@ class AssetsTests(unittest.TestCase):
         return dict(uid=0,gid=0,mode=0o444)
     def prepare(self):
         read=fixtures.m.read_ref;fstat=os.fstat;stat_fn=os.stat;directory=a._directory;scandir=os.scandir
+        self.root_opened=[]
+        original_paths={unit[name]['path']for unit in self.facts['original_units']
+                        for name in ('original_qualification','original_attempt')}
         def raw(path,expected=None,*,fixed_binding=False):
+            self.assertNotIn(path,original_paths);self.root_opened.append(path)
             if fixed_binding:
                 self.assertEqual(path,a.CURRENT_BINDING);return fixtures.m.wire(self.binding)
             ref=dict(path=path,sha256=expected or fixtures.m.sha(Path(path).read_bytes()))
