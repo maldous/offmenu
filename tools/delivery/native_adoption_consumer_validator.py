@@ -255,13 +255,9 @@ def _selected_units(graph, sample, current, prepare, policy):
             if current is not None:
                 actual = current.state.get('intake', {}).get(name, {}).get('web_qualifications', {}).get(unit['generation'])
                 need(actual == body, 'actual_original_generation_record')
-        original_source = settings.root_record(unit['sourceRef'])
-        if current is not None and not recovery:
-            actual_source = prepare.owner_policy_task_source(current.config, name, unit['project_id'])
-            need(actual_source == original_source, 'actual_original_task_source')
-        need(set(original_source) == {'repository','head','tree','branch','checkout','accepted','ref'}
-             and all(type(original_source[k]) is str and re.fullmatch('[0-9a-f]{40}',original_source[k])
-                     for k in ('head','tree')), 'original_source_seven_fields')
+        qualified_source = settings.qualify_original_source(graph, unit, selection, current=current)
+        need(qualified_source['category'] == identity['category']
+             and qualified_source['identity'] == body, 'qualified_original_source_identity')
         # Source/role witnesses are bounded original Git DATA, never acquisition.
         role = policy.get('web_intake', {}).get('roles', {}).get(unit['role'], {})
         descriptor = role.get('contract_impact')
@@ -269,22 +265,25 @@ def _selected_units(graph, sample, current, prepare, policy):
             pins = settings.root_record(descriptor['contract'])['sourcePins']
             need(type(pins) is list and 0 < len(pins) <= 4096
                  and len({v['path'] for v in pins}) == len(pins), 'full_source_context_pins')
-            checkout = Path(original_source['checkout'])
+            # The shared qualifier binds the actual source purpose. Native
+            # admission evidence has no TaskSource7 checkout, and an admitted
+            # controller may have advanced beyond the original manifest base.
+            git_source = qualified_source['git_source']
+            checkout = Path(git_source['checkout'])
             need(checkout == checkout.resolve()
-                 and settings.git(checkout, 'rev-parse', 'HEAD').decode().strip() == original_source['head']
-                 and settings.git(checkout, 'rev-parse', 'HEAD^{tree}').decode().strip() == original_source['tree'],
+                 and settings.git(checkout, 'rev-parse', git_source['head'] + '^{tree}').decode().strip() == git_source['tree'],
                  'actual_role_source_epoch')
             total = 0
             for pin in pins:
                 path = pin['path']
                 need(type(path) is str and not path.startswith('/') and '\\' not in path
                      and all(part and not part.startswith('.') for part in path.split('/')), 'source_context_relative_path')
-                need(settings.git(checkout, 'ls-tree', original_source['head'], '--', path).split()[:2]
+                need(settings.git(checkout, 'ls-tree', git_source['head'], '--', path).split()[:2]
                      in ([b'100644', b'blob'], [b'100755', b'blob']), 'source_context_regular_blob')
-                size = int(settings.git(checkout, 'cat-file', '-s', original_source['head'] + ':' + path))
+                size = int(settings.git(checkout, 'cat-file', '-s', git_source['head'] + ':' + path))
                 total += size
                 need(size <= 1048576 and total <= 67108864, 'bounded_source_context')
-                raw = settings.git(checkout, 'show', original_source['head'] + ':' + path)
+                raw = settings.git(checkout, 'show', git_source['head'] + ':' + path)
                 need(len(raw) == pin['bytes'] and settings.sha(raw) == pin['sha256'], 'actual_source_context_drift')
 
 
@@ -333,7 +332,9 @@ def _intake_unit(graph):
     need(any(p['project_id'] == unit['project_id'] and unit['role'] in p['roles']
              for p in graph['operation']['project_scope']['projects']), 'selected_unit_project_role')
     identity = settings.checked_record(unit['identityRef'], 'unitIdentity', graph)
-    need(identity['category'] == 'retained-intake' and type(unit['generation']) is str,
+    need(identity['category'] == 'retained-intake'
+         and identity['reader'] == 'stokowski_prepare.owner_policy_qualification_record'
+         and type(unit['generation']) is str,
          'selected_retained_intake_generation')
     record = settings.root_record(identity['evidence'])
     need(fp(record) == identity['fingerprint'] and record['selection']['project_id'] == unit['project_id'],
@@ -363,7 +364,7 @@ def _baseline_original(graph, value):
          and current.read_only, 'actual_original_source_current_work')
     prepare = _module('stokowski_prepare', sample)
     need(all(callable(getattr(prepare, name, None)) for name in (
-        'owner_policy_qualification_record', 'owner_policy_web_intake', '_owner_qualification_proof')),
+        'owner_policy_qualification_record', '_owner_qualification_proof')),
          'original_intake_source_api_unavailable')
     identifier = unit['identifier']
     original = current.state.get('intake', {}).get(identifier, {})
@@ -371,9 +372,6 @@ def _baseline_original(graph, value):
     need(original.get('web_qualifications', {}).get(unit['generation']) == expected, 'actual_original_generation')
     record = prepare.owner_policy_qualification_record(current.config, expected['reference'], state=current.state)
     need(record == expected and record['owner_policy'] == current.config['owner_intake_policy'], 'actual_original_record_reader')
-    details = prepare.owner_policy_web_intake(current.config, identifier, require_admission=False)
-    need(type(details) is dict and details['admission'] is None and details['role'] == unit['role'],
-         'actual_original_intake_reader')
     source = prepare.owner_policy_task_source(current.config, identifier, unit['project_id'])
     need(set(source) == {'repository','head','tree','branch','checkout','accepted','ref'}
          and settings.root_record(unit['sourceRef']) == source, 'original_task_source')
@@ -382,7 +380,7 @@ def _baseline_original(graph, value):
     need(type(proof) is dict and set(proof) == {'spec','authority','intent','result','output','pool'},
          'exact_original_six_part_observation')
     result_ref = refs['result']
-    need(result_ref == details['qualification_refs']['result'] == unit['original_attempt']
+    need(result_ref == unit['original_attempt']
          and unit['original_qualification'] in refs.values()
          and settings.obj(_original_ref(result_ref)) == proof['result']
          and proof['pool']['status'] == 'finished' and proof['pool']['outcome'] == 'succeeded'
@@ -449,7 +447,7 @@ def _intake(graph, value):
         need(actual == sealed, 'actual_original_observation_drift')
         evidence = prior['evidence']
         apis = ['stokowski_prepare.owner_policy_qualification_record',
-                'stokowski_prepare.owner_policy_web_intake(require_admission=False)']
+                'stokowski_prepare._owner_qualification_proof']
     else:
         runtime, readback, sample, current = _measured(graph, 'installed')
         need(current is not None and current.read_only and sample['source'] == graph['operation']['target'],

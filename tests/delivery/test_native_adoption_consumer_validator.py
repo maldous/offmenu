@@ -25,12 +25,102 @@ ROOT = Path(__file__).resolve().parents[2]
 BASIS = ROOT
 
 
+class NativeSourcePurposeJoinTests(unittest.TestCase):
+    """Real SDK native receipt fixture; no intake acquisition or helper stub."""
+    def native_source(self,name='UIF-102'):
+        from test_native_adoption_validation_settings import SelectedRecoveryObservationTests
+        fixture_test=SelectedRecoveryObservationTests('runTest')
+        self.addCleanup(fixture_test.doCleanups)
+        graph,_,current,selected=fixture_test.fixture()
+        unit=next(u for u in graph['current']['original_units'] if u['identifier']==name)
+        old_source=unit['sourceRef']
+        raw=(Path(current.entries[name]['runtime'])/'current-admission.json').read_bytes()
+        public=current.runtime/'original-native-admission-source.json'
+        public.write_bytes(raw)
+        source_ref=dict(path=str(public),sha256=S.sha(raw))
+        unit['sourceRef']=source_ref
+        graph['current']['provenance']['current_observations']=[
+            source_ref if value==old_source else value
+            for value in graph['current']['provenance']['current_observations']]
+        body=S.root_record(S.root_record(unit['identityRef'])['evidence'])
+        self.assertEqual(source_ref['sha256'],body['admission_sha256'])
+        self.assertEqual(source_ref['sha256'],current.entries[name]['admission_sha256'])
+        graph['header']['rows']=[dict(identifier=name,invariant_identity=S.fp(body),
+            invariant_source=source_ref['sha256'],invariant_generation=None)]
+        sample=dict(selected_records={name:selected[name]},selection_measurements={name:{
+            'observation':dict(purpose='metadata-recovery',original_identity=unit['identityRef'],
+                             original_source=source_ref)}})
+        def forbidden(*args,**kwargs):
+            raise AssertionError('native admission must not acquire an intake source')
+        prepare=types.SimpleNamespace(owner_policy_task_source=forbidden)
+        return graph,sample,current,prepare,unit
+
+    def test_original_native_admission_is_not_an_intake_task_source(self):
+        for name in ('UIF-102','UIF-138'):
+            with self.subTest(name=name):
+                graph,sample,current,prepare,_=self.native_source(name)
+                before=current.state_path.read_bytes()
+                C._selected_units(graph,sample,current,prepare,{})
+                self.assertEqual(current.state_path.read_bytes(),before)
+            self.doCleanups()
+
+    def test_native_explicit_role_witness_uses_qualified_original_git_purpose(self):
+        graph,sample,current,prepare,unit=self.native_source()
+        name=unit['identifier'];selection=sample['selected_records'][name]
+        qualified=S.qualify_original_source(graph,unit,selection,current=current)
+        git_source=qualified['git_source'];checkout=git_source['checkout'];head=git_source['head']
+        member='original.py'
+        raw=S.git(checkout,'show',head+':'+member)
+        contract=current.runtime/'native-role-witness.json'
+        contract.write_bytes(S.wire({'sourcePins':[dict(path=member,bytes=len(raw),sha256=S.sha(raw))]}))
+        policy={'web_intake':{'roles':{unit['role']:{'contract_impact':{'contract':
+            dict(path=str(contract),sha256=S.sha(contract.read_bytes()))}}}}}
+        before=current.state_path.read_bytes()
+        C._selected_units(graph,sample,current,prepare,policy)
+        self.assertEqual(current.state_path.read_bytes(),before)
+        contract.write_bytes(S.wire({'sourcePins':[dict(path=member,bytes=len(raw),sha256='0'*64)]}))
+        policy['web_intake']['roles'][unit['role']]['contract_impact']['contract']['sha256']=S.sha(contract.read_bytes())
+        with self.assertRaisesRegex(ValueError,'actual_source_context_drift'):
+            C._selected_units(graph,sample,current,prepare,policy)
+
+    def test_native_source_snapshot_cannot_replace_original_admission_authority(self):
+        graph,sample,current,prepare,unit=self.native_source()
+        name=unit['identifier'];old=unit['sourceRef'];body=S.root_record(old)
+        body['source']=str(current.runtime/'foreign-source')
+        forged=current.runtime/'forged-native-source.json';forged.write_bytes(S.wire(body))
+        unit['sourceRef']=dict(path=str(forged),sha256=S.sha(forged.read_bytes()))
+        graph['current']['provenance']['current_observations']=[
+            unit['sourceRef'] if ref==old else ref
+            for ref in graph['current']['provenance']['current_observations']]
+        graph['header']['rows'][0]['invariant_source']=unit['sourceRef']['sha256']
+        sample['selection_measurements'][name]['observation']['original_source']=unit['sourceRef']
+        before=current.state_path.read_bytes()
+        with self.assertRaises(ValueError):
+            C._selected_units(graph,sample,current,prepare,{})
+        self.assertEqual(current.state_path.read_bytes(),before)
+
+    def test_native_category_cannot_borrow_the_retained_intake_reader(self):
+        graph,sample,current,prepare,unit=self.native_source()
+        name=unit['identifier'];old=unit['identityRef'];identity=S.root_record(old)
+        identity['reader']='stokowski_prepare.owner_policy_qualification_record'
+        forged=current.runtime/'wrong-native-reader.json';forged.write_bytes(S.wire(identity))
+        unit['identityRef']=dict(path=str(forged),sha256=S.sha(forged.read_bytes()))
+        graph['current']['provenance']['current_observations']=[
+            unit['identityRef'] if ref==old else ref
+            for ref in graph['current']['provenance']['current_observations']]
+        sample['selection_measurements'][name]['observation']['original_identity']=unit['identityRef']
+        with self.assertRaises(ValueError):
+            C._selected_units(graph,sample,current,prepare,{})
+
+
 class Fixture:
-    def __init__(self, directory, stage='prepared'):
-        self.root = Path(directory); self.stage = stage; self.counter = 0
+    def __init__(self, directory, stage='prepared', *, test):
+        self.root = Path(directory); self.stage = stage; self.counter = 0; self.test=test
         self.schema = json.loads((ROOT / 'contracts/native-adoption-v1.schema.json').read_text())
         self.now = datetime.now(timezone.utc).isoformat()
         self.op_ref = self.ref({'intent': 'synthetic'}); self.source = dict(head='b'*40, tree='c'*40)
+        from test_native_adoption_validation_settings import independent_evidence_fixture
+        from test_native_adoption_sealer import m as fixture_sealer
         paths = set((BASIS/'tools/delivery').glob('*.py')) | set((BASIS/'src/offmenu').rglob('*.py'))
         # Include the test harness only in these synthetic import observations.
         for module in tuple(sys.modules.values()):
@@ -38,24 +128,43 @@ class Fixture:
             if name and Path(name).resolve().is_relative_to(BASIS):
                 paths.add(Path(name).resolve())
         self.pins = {str(p.relative_to(BASIS)): S.sha(p.read_bytes()) for p in paths}
+        # Match the native runtime's controller map; import closure below still
+        # pins every imported Python file independently. Test modules and domain
+        # modules are not extra entries in the controller runtime's source map.
+        runtime_names=('stokowski_adapter','stokowski_worker','stokowski_prepare',
+            'symphony_capacity','symphony_tasks','symphony_workspace','symphony_codex',
+            'symphony_protocol','windmill_runner','stokowski_operations','stokowski_stage',
+            'stokowski_unit_review')
+        self.runtime_pins={('tools/delivery/'+name+'.py'):self.pins['tools/delivery/'+name+'.py']
+            for name in runtime_names}
+        self.runtime_pins['src/offmenu/delivery/integration.py']=self.pins['src/offmenu/delivery/integration.py']
+        self.controller = self.root/'controller';self.controller.mkdir()
+        for relative in self.pins:
+            target=self.controller/relative;target.parent.mkdir(parents=True,exist_ok=True)
+            target.write_bytes((BASIS/relative).read_bytes())
+        self.source=self.git_commit(self.controller)
+        self.task_source=self.root/'task-source';self.task_source.mkdir()
+        (self.task_source/'original.py').write_text('# synthetic native task source\n')
+        self.task_epoch=self.git_commit(self.task_source)
+        self.entries={};self.native_bodies={};self.original_witnesses=[]
         sys.path[:0] = [str(BASIS/'tools/delivery'), str(BASIS/'src')]
         self.adapter = importlib.import_module('stokowski_adapter')
         self.prepare = importlib.import_module('stokowski_prepare')
         self.project = '11111111-1111-1111-1111-111111111111'
-        self.policy = dict(schema='offmenu-owner-policy-intake/1', owner='owner', source_head='b'*40,
+        self.policy = dict(schema='offmenu-owner-policy-intake/1', owner='owner', source_head=self.source['head'],
             source_branch='feature/synthetic', coordinator_runtime=str(self.root), expires_at=9999999999,
             resource_ceiling=dict(cpu_millis=1,memory_bytes=1,io_slots=.125,output_bytes=0),
             provider_requirements=dict(requested_model=self.adapter.MODEL,requested_effort='medium',route='codex-chatgpt',session_ceiling=1,max_age_seconds=300,checked_at_max_future_skew_seconds=5), installation=self.ref({'installation':'synthetic'}), contracts={})
         grant = dict(parent_role='native-coding-v1', project_id=self.project,
             team_id='22222222-2222-2222-2222-222222222222', producer=dict(kind='agent',
-            source_path='tools/delivery/stokowski_worker.py', source_sha256=self.pins['tools/delivery/stokowski_worker.py']),
+            source_path='tools/delivery/stokowski_worker.py', source_sha256=self.runtime_pins['tools/delivery/stokowski_worker.py']),
             scope=['src/synthetic.js'],rights='source-only-synthetic',acceptance=['Exact synthetic behavior'])
         self.policy['new_work'] = dict(version=1,grants=[grant])
         self.cfg = dict(version=1,owner='owner',runtime_root=str(self.root),catalog=str(self.root/'catalog.json'),
-            source_head='b'*40,source_sha256=self.pins,workflow_sha256='a'*64,policy_sha256='a'*64,
+            source_head=self.source['head'],source_sha256=self.runtime_pins,workflow_sha256='a'*64,policy_sha256='a'*64,
             installation_sha256='a'*64, native_harness_boundaries={})
         self.template = dict(schema='native-review-template-v1', owner='owner',reviewer_owner='reviewer',
-            project_id='derived',source_head='b'*40,source_sha256=self.pins,installation_sha256='a'*64,
+            project_id='derived',source_head=self.source['head'],source_sha256=self.runtime_pins,installation_sha256='a'*64,
             source_root='derived',validation_receipt_name='validation-receipt.json',provider='codex-chatgpt',
             model=self.adapter.MODEL,effort='medium',resources='derived',acceptance='derived',timeout_seconds=60,
             require_stopped_child=True,role='native-review-read-only',producer=dict(
@@ -71,16 +180,16 @@ class Fixture:
             issue_id = str(i+3)*8+'-'+str(i+3)*4+'-'+str(i+3)*4+'-'+str(i+3)*4+'-'+str(i+3)*12
             binding=dict(issue_id=issue_id,project_id=self.project,owner='owner',unit_sha256='e'*64,
                 packet_sha256='f'*64,operation_id=str(i+1)*64,phase='integration')
-            selected=dict(binding=binding,context=dict(pending_unit_review=dict(source_head='b'*40,source_sha256=self.pins),unknown='retain'),packet={'unit':name})
+            selected=dict(binding=binding,context=dict(pending_unit_review=dict(source_head=self.source['head'],source_sha256=self.runtime_pins),unknown='retain'),packet={'unit':name})
             self.records[name]=selected
             state['tasks'][name]=dict(native_harness=dict(selection_sha256=S.fp(selected)),unknown={'history':i})
             state['native_harness_publisher_invocations'][binding['operation_id']]=dict(selection_sha256=S.fp(selected),unknown_call='retain')
-            gate={'original_gate':name};identity_ref=self.ref(dict(version=1,kind='native-adoption-unit-identity-v1',category='native-unit',fingerprint=S.fp(gate),evidence=self.ref(gate),reader='CurrentWork.gate_binding'))
-            source=dict(repository='maldous/offmenu',head='d'*40,tree='e'*40,branch='feature/synthetic',checkout=str(self.root),accepted=None,ref=None)
-            source_ref=self.ref(source)
-            unit=dict(version=1,kind='native-adoption-original-unit-v1',identifier=name,project_id=self.project,role='synthetic',generation=None,
-                original_qualification=self.ref({'original':'qualification'}),original_attempt=self.ref({'original':'attempt'}),identityRef=identity_ref,sourceRef=source_ref)
-            self.units.append(unit);rows.append(dict(identifier=name,before_fingerprint=S.fp(selected),after_fingerprint=S.fp(selected),invariant_identity=S.fp(gate),invariant_source=source_ref['sha256'],invariant_generation=None))
+            unit,gate=self.native_unit(name,issue_id,state)
+            binding['unit_sha256']=S.fp(gate)
+            state['tasks'][name]['native_harness']['selection_sha256']=S.fp(selected)
+            state['native_harness_publisher_invocations'][binding['operation_id']]['selection_sha256']=S.fp(selected)
+            self.units.append(unit);rows.append(dict(identifier=name,before_fingerprint=S.fp(selected),after_fingerprint=S.fp(selected),invariant_identity=S.fp(gate),invariant_source=unit['sourceRef']['sha256'],invariant_generation=None))
+        (self.root/'catalog.json').write_bytes(S.wire(dict(version=1,entries=list(self.entries.values()))))
         self.state=state; self.state_ref=self.ref(state);self.selections_ref=self.ref(self.records)
         self.publisher=dict(version=1,kind='native-adoption-publisher-sample-v1',operation=self.op_ref,stage=stage,
             source=self.source,actor=dict(uid=984,gid=976),publisher_closure_sha256='a'*64,
@@ -89,7 +198,7 @@ class Fixture:
                 'source_role':'before' if stage=='baseline' else 'target',
                 'mode':'candidate-approved-public-spec' if stage=='prepared' else 'current-sealed-policy'},
             public_view=dict(schema='offmenu-native-publication-capabilities/1',owner='owner',controller_runtime=str(self.root),
-                source=dict(head='b'*40,sha256=self.pins),profiles={'source-only':{'allowed_paths':['src/synthetic.js']}}))
+                source=dict(head=self.source['head'],sha256=self.pins),profiles={'source-only':{'allowed_paths':['src/synthetic.js']}}))
         self.stage_ref=self.ref({'evidence':self.ref({'publisher':'Root observation'})})
         self.sample=dict(version=1,kind='native-adoption-runtime-sample-v1',operation=self.op_ref,stage=stage,
             actor=dict(role='consumer',uid=1000,gid=1000),observed_at=self.now,configuration=self.cfg_ref,source=self.source,
@@ -125,6 +234,19 @@ class Fixture:
             current=dict(original_units=self.units,proof_freshness=dict(max_age_seconds=3600,max_future_skew_seconds=10)),
             header=dict(rows=rows,current_configuration=self.cfg_ref,current_state=self.state_ref,current_selection=self.selections_ref),
             proposal=dict(configuration=self.cfg_ref,policy=self.cfg['owner_intake_policy'],review_template=self.cfg['native_review_template'],target_state=self.state_ref,target_selection=self.selections_ref,selected_header=self.ref({'reviewed':'header'})))
+        authority=self.ref({'authority':'synthetic native fixture'})
+        requirement=self.ref({'requirement':'original native selections'})
+        selection=self.ref(dict(version=1,kind='native-adoption-runtime-facts-v1',payload_type='selection',
+            source=self.source,observed_at=self.now,observed=self.selections_ref,authorised_payload=self.selections_ref,
+            canonical_requirements=requirement,authority=authority,
+            observed_semantics_fingerprint=S.fp(self.records),authorised_semantics_fingerprint=S.fp(self.records)))
+        self.graph['current'].update(source=self.source,authority=authority,selection=selection,
+            provenance=dict(requirements=[requirement],current_observations=self.original_witnesses))
+        self.graph['operation'].update(baseline=self.source,target=self.source)
+        self.graph['package']=dict(git_evidence=self.ref({'repository':str(self.controller)}),
+            locations={'installed_source_root':str(self.controller)})
+        from test_native_adoption_validation_settings import independent_evidence_fixture
+        independent_evidence_fixture(test,self.graph)
         # Expected semantic data is frozen ONCE. Subsequent mutation cases never
         # regenerate it; they must fail actual measurement/reader comparisons.
         boundaries=dict(zip(C.IDS[3:5],self.records))
@@ -139,6 +261,62 @@ class Fixture:
         self.settings_ref=self.ref(self.declared);self.graph['phase']['proofs']['consumer_settings']=self.settings_ref
         self.measured_witnesses=copy.deepcopy(self.sample['selection_measurements'])
 
+    @staticmethod
+    def git_commit(repository):
+        def git(*args):
+            return subprocess.check_output(['git','-C',str(repository),*args],stderr=subprocess.DEVNULL).decode().strip()
+        git('init','-q','-b','feature/synthetic');git('add','.')
+        git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','Synthetic source evidence')
+        return dict(head=git('rev-parse','HEAD'),tree=git('rev-parse','HEAD^{tree}'))
+
+    def native_unit(self,name,issue_id,state):
+        # Genuine-shaped synthetic evidence, produced before observation; never
+        # represents a production admission, lease, execution or publication.
+        runtime=self.root/('native-'+name);runtime.mkdir()
+        request={'issue':name,'source':'synthetic fixture'}
+        task=dict(owner='owner',issue_id=issue_id,allowed_paths=['original.py'],
+            resources=dict(cpu_millis=1,memory_bytes=1,io_slots=1,output_bytes=1))
+        manifest=dict(version=1,project_id=self.project,branch='feature/synthetic',
+            base_revision=self.task_epoch['head'],tasks={name:task})
+        def write(path,value):
+            path.parent.mkdir(parents=True,exist_ok=True);raw=S.wire(value);path.write_bytes(raw)
+            return dict(path=str(path),sha256=S.sha(raw))
+        manifest_ref=write(runtime/'manifest.json',manifest)
+        request_ref=write(runtime/'requests'/(name+'.json'),request)
+        policy_ref=write(runtime/'capacity-policy.json',{'synthetic':'native policy'})
+        installation_ref=write(runtime/'installation.json',{'synthetic':'native installation'})
+        input_ref=write(runtime/'input.json',{'synthetic':'original input'})
+        admission=dict(version=1,owner='owner',issue=name,issue_id=issue_id,source=str(self.task_source),
+            manifest_sha256=manifest_ref['sha256'],request_sha256=request_ref['sha256'],
+            policy_sha256=policy_ref['sha256'],installation_sha256=installation_ref['sha256'],
+            inputs={input_ref['path']:input_ref['sha256']})
+        admission_ref=write(runtime/'current-admission.json',admission)
+        entry=dict(issue=name,issue_id=issue_id,runtime=str(runtime),admission_sha256=admission_ref['sha256'])
+        self.entries[name]=entry;state.setdefault('references',{})[name]=entry
+        state.setdefault('bindings',{})[name]=S.fp(entry)
+        binding=dict(branch=manifest['branch'],head=manifest['base_revision'],owner='owner',
+            write_roots=task['allowed_paths'],resources=task['resources'],
+            task_sha256=S.fp(dict(runtime=str(runtime),manifest=manifest,request=request)))
+        lease=self.adapter.runtime_lease_ids(runtime,manifest)[name]
+        directory=runtime/'attempts'/name
+        write(directory/'intent.json',dict(binding=binding,lease=lease))
+        write(directory/'dispatch-intent.json',dict(entry_sha256=S.fp(entry),owner='owner',
+            request_sha256=request_ref['sha256'],manifest_sha256=manifest_ref['sha256'],expected_lease=lease))
+        receipt=write(directory/'receipt.json',dict(binding_sha256=S.fp(binding),lease=lease,issue=name,
+            status='succeeded',child_tree_gone=True,accepted_delivery=False))
+        body=dict(project_id=self.project,issue_id=issue_id,admission_sha256=admission_ref['sha256'],
+            operation_sha256=S.fp(binding),request_sha256=request_ref['sha256'],native_receipt_sha256=receipt['sha256'])
+        evidence=self.ref(body);identity=self.ref(dict(version=1,kind='native-adoption-unit-identity-v1',
+            category='native-unit',fingerprint=S.fp(body),evidence=evidence,reader='CurrentWork.gate_binding'))
+        source=self.ref(admission)
+        # Original qualification/attempt references stay distinct from their
+        # unique same-byte observation witnesses.
+        self.original_witnesses.extend([self.ref(manifest),self.ref(S.obj(Path(receipt['path']).read_bytes())),identity,evidence,source])
+        self.native_bodies[name]=body
+        return dict(version=1,kind='native-adoption-original-unit-v1',identifier=name,project_id=self.project,
+            role='synthetic',generation=None,identityRef=identity,sourceRef=source,
+            original_qualification=manifest_ref,original_attempt=receipt),body
+
     def observe_selection(self, graph, stage, configuration, identifier, selected, current=None):
         # The actual authority/original-metadata/reader grammar belongs to the
         # settings tests. This seam only supplies independently frozen results.
@@ -152,13 +330,17 @@ class Fixture:
         self.sample.update(mode='actual-current-work',apis=apis);self.readback.update(mode='actual-current-work',apis=apis)
         self.publisher['stage']='installed';self.publisher['publisher_policy_provenance'].update(phase='installed',mode='current-sealed-policy')
         self.declared['stage']='installed'
-        self.graph['operation'].update(baseline=copy.deepcopy(self.source),target=dict(head='d'*40,tree='e'*40))
-        self.current=types.SimpleNamespace(config=self.cfg,state=self.state,runtime=self.root,read_only=True)
+        self.graph['operation'].update(baseline=copy.deepcopy(self.source),target=copy.deepcopy(self.source))
+        self.current=types.SimpleNamespace(config=self.cfg,state=self.state,runtime=self.root,read_only=True,entries=self.entries)
+        self.current._native_unit_binding=types.MethodType(self.adapter.CurrentWork._native_unit_binding,self.current)
+        self.current.owner_custody=None
+        self.current._check_task_control_source=types.MethodType(self.adapter.CurrentWork._check_task_control_source,self.current)
         self.calls=[]
         self.current.guard=lambda:self.calls.append('guard')
         self.current.postcoding_template=lambda identifier:(self.calls.append(('template',identifier)) or self.template)
         self.current.context=lambda identifier,**kw:self.calls.append(('context',identifier,kw))
-        self.current.gate_binding=lambda issue,**kw:({'original_gate':issue.identifier})
+        self.current.gate_binding=lambda issue,**kw:self.current._native_unit_binding(issue,self.entries[issue.identifier],
+            Path(self.entries[issue.identifier]['runtime']),S.obj(S.read(Path(self.entries[issue.identifier]['runtime'])/'manifest.json')))
         for identifier,witness in self.sample['selection_measurements'].items():
             for reader in witness['observation']['readers'].values():reader['outcome']='returned'
         self.measured_witnesses=copy.deepcopy(self.sample['selection_measurements'])
@@ -206,7 +388,7 @@ class Fixture:
         original=dict(web_qualifications={generation:record},unknown_intake={'preserve':True})
         self.state['intake']={name:original};(self.root/'current-owner.json').write_bytes(S.wire(self.state))
         self.sample['full_state']=self.ref(self.state);self.readback['full_state']=self.sample['full_state'];self.graph['proposal']['target_state']=self.sample['full_state']
-        identity=self.ref(dict(version=1,kind='native-adoption-unit-identity-v1',category='retained-intake',fingerprint=S.fp(record),evidence=self.ref(record),reader='stokowski_prepare.owner_policy_web_intake'))
+        identity=self.ref(dict(version=1,kind='native-adoption-unit-identity-v1',category='retained-intake',fingerprint=S.fp(record),evidence=self.ref(record),reader='stokowski_prepare.owner_policy_qualification_record'))
         self.original_source=dict(repository='maldous/offmenu',head='d'*40,tree='e'*40,branch='feature/original',checkout=str(workspace),accepted=None,ref=None)
         unit=dict(version=1,kind='native-adoption-original-unit-v1',identifier=name,project_id=self.project,role='synthetic',generation=generation,
             original_qualification=spec_ref,original_attempt=result_ref,identityRef=identity,sourceRef=self.ref(self.original_source))
@@ -232,7 +414,8 @@ class Fixture:
             self.prepare._owner_qualification_proof(origin_cfg,origin_policy,record)
             return dict(admission=None,role='synthetic',qualification_refs=refs)
         self.read_intake=read_intake
-        self.patches.append(patch.object(self.prepare,'owner_policy_web_intake',side_effect=read_intake))
+        self.patches.append(patch.object(self.prepare,'owner_policy_web_intake',
+            side_effect=AssertionError('baseline must not derive an old web role')))
         return unit
 
     def baseline_original(self):
@@ -278,7 +461,7 @@ class Fixture:
         proof=dict(version=1,kind='native-adoption-original-intake-proof-v1',operation=self.op_ref,stage='baseline',
             actor={'uid':1000},current_work=self.runtime['evidence'],original_unit=self.selected_unit,
             configuration=self.sample['configuration'],record_fingerprint=S.fp(self.original_record),observed_at=self.now,
-            apis=['stokowski_prepare.owner_policy_qualification_record','stokowski_prepare.owner_policy_web_intake(require_admission=False)'],
+            apis=['stokowski_prepare.owner_policy_qualification_record','stokowski_prepare._owner_qualification_proof'],
             read_only=True,no_replay=True,no_input_rewrite=True,evidence=self.ref(raw),
             original_qualification=self.selected_unit['original_qualification'],finished_pool=self.fake_refs['result'],
             original_origin=self.original_record['owner_policy'],current_admission=dict(mode='original-readback-only',require_admission=False,no_new_claim=True))
@@ -317,7 +500,7 @@ class Fixture:
 class ConsumerValidatorTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
-        self.f=Fixture(self.temp.name)
+        self.f=Fixture(self.temp.name,test=self)
         observation=patch.object(S,'measure_selection_observation',side_effect=self.f.observe_selection)
         observation.start();self.addCleanup(observation.stop)
         # Explicit seams for the declared upcoming cut API. Actual lifecycle,
@@ -332,7 +515,7 @@ class ConsumerValidatorTests(unittest.TestCase):
             seam.start();self.addCleanup(seam.stop)
 
     def test_prepared_semantics_real_named_v1_validators_and_exact_carrier(self):
-        f=self.f;before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()}
+        f=self.f;before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()};before_paths=list(f.root.rglob('*'))
         value=f.run()
         self.assertEqual([v['id']for v in value['consumers']],C.IDS)
         self.assertTrue(all(set(v['current'])==set(C.AXES)for v in value['consumers']))
@@ -342,7 +525,7 @@ class ConsumerValidatorTests(unittest.TestCase):
         self.assertEqual(value['consumers'][6]['current']['validation']['qualification_uid'],984)
         self.assertEqual(value['consumers'][5]['current']['recovery']['whole_state_sha256'],S.fp(f.state))
         self.assertEqual({p:p.read_bytes()for p in before},before)
-        self.assertEqual(list(f.root.rglob('*')),list(before))
+        self.assertEqual(list(f.root.rglob('*')),before_paths)
 
     def test_every_declared_axis_is_checked_not_echoed(self):
         f=self.f
@@ -449,7 +632,7 @@ class ConsumerValidatorTests(unittest.TestCase):
         self.assertEqual((f.root/'current-owner.json').read_bytes(),before)
 
     def test_intake_real_readonly_pool_reader_and_one_selected_original(self):
-        f=self.f;unit=f.baseline_original();prior=f.prior_original();before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()}
+        f=self.f;unit=f.baseline_original();prior=f.prior_original();before={p:p.read_bytes()for p in f.root.rglob('*')if p.is_file()};initial_paths=set(f.root.rglob('*'))
         value=f.run_intake()
         self.assertEqual(value['original_unit'],unit)
         self.assertEqual(value['finished_pool'],f.fake_refs['result'])
@@ -458,7 +641,7 @@ class ConsumerValidatorTests(unittest.TestCase):
         self.assertEqual(value['record_fingerprint'],S.fp(f.original_record))
         self.assertEqual(value['current_admission'],dict(mode='original-readback-only',require_admission=False,no_new_claim=True))
         self.assertEqual({p:p.read_bytes()for p in before},before)
-        self.assertEqual(set(f.root.rglob('*')),set(before)|{f.root/'qualification'})
+        self.assertEqual(set(f.root.rglob('*')),initial_paths)
 
     def test_missing_unknown_or_cancelled_original_pool_row_never_qualifies(self):
         f=self.f;f.baseline_original();f.prior_original()
@@ -474,13 +657,16 @@ class ConsumerValidatorTests(unittest.TestCase):
         (f.root/'qualification/result.json').write_bytes(original+b' ')
         with self.assertRaises(ValueError):f.run_intake()
         (f.root/'qualification/result.json').write_bytes(original)
-        original_patch=f.patches[-1]
-        f.patches[-1]=patch.object(f.prepare,'owner_policy_web_intake',side_effect=
-            lambda *a,**kw:dict(f.read_intake(*a,**kw),role='foreign'))
-        with self.assertRaisesRegex(ValueError,'actual_original_intake_reader'):f.run_intake()
-        f.patches[-1]=original_patch
-        f.original_source['head']='9'*40
+        original_head=f.original_source['head'];f.original_source['head']='9'*40
         with self.assertRaisesRegex(ValueError,'original_task_source'):f.run_intake()
+        f.original_source['head']=original_head
+        # The old record reader proves historical qualification. Role admission
+        # belongs exclusively to the separately mandatory CURRENT derivation.
+        f.new_runtime();web=importlib.import_module('stokowski_web_intake')
+        with patch.object(web,'proposal_record',return_value={'original':'plan'}), \
+             patch.object(web,'derive_contract',return_value={'role':'foreign','contract':{'project_id':f.project}}), \
+             self.assertRaisesRegex(ValueError,'selected_original_current_role_hold'):
+            f.run_intake()
 
 
     def test_observed_baseline_bytes_are_not_authorised_declarations(self):
@@ -543,7 +729,7 @@ class ConsumerValidatorTests(unittest.TestCase):
         f=self.f;f.baseline_original()
         with self.assertRaisesRegex(ValueError,'selected_original_proof_context_hold'):f.run_intake()
         prior=f.prior_original()
-        self.assertEqual(f.run_intake()['apis'],['stokowski_prepare.owner_policy_qualification_record','stokowski_prepare.owner_policy_web_intake(require_admission=False)'])
+        self.assertEqual(f.run_intake()['apis'],['stokowski_prepare.owner_policy_qualification_record','stokowski_prepare._owner_qualification_proof'])
         raw=S.load(prior['evidence']);raw['output']['unexpected']='drift'
         prior['evidence']=f.ref(raw);f.graph['phase']['proofs']['original_intake']=f.ref(prior)
         with self.assertRaisesRegex(ValueError,'actual_original_observation_drift'):f.run_intake()
@@ -580,7 +766,7 @@ class ConsumerValidatorTests(unittest.TestCase):
     def test_stage_api_schema_rejects_absent_or_relabelled_calls(self):
         f=self.f;f.baseline_original();prior=f.prior_original()
         S.schema_value(prior,'originalIntakeProof',f.schema)
-        old=copy.deepcopy(prior);old['apis']=['stokowski_prepare.owner_policy_web_origin_ref','stokowski_prepare.owner_policy_web_intake(require_admission=False)']
+        old=copy.deepcopy(prior);old['apis']=['stokowski_prepare.owner_policy_web_origin_ref','stokowski_prepare._owner_qualification_proof']
         with self.assertRaises(ValueError):S.schema_value(old,'originalIntakeProof',f.schema)
         old['stage']='installed'
         with self.assertRaises(ValueError):S.schema_value(old,'originalIntakeProof',f.schema)
@@ -889,7 +1075,7 @@ class ActualCutConsumerJoinTests(unittest.TestCase):
         self.cut=QuiescentCutStateTests(methodName='runTest');self.addCleanup(self.cut.doCleanups)
         self.cut.setUp();self.graph,self.F,self.T0,self.Q,self.TQ=self.cut.fixture()
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
-        self.outer=Fixture(self.temp.name)
+        self.outer=Fixture(self.temp.name,test=self)
 
     def sample(self,graph,stage,reference):
         src=graph['operation']['baseline' if stage=='baseline' else 'target']
@@ -977,7 +1163,7 @@ class RecoveryStageMaterializerTests(unittest.TestCase):
     """Actual shared materializer; no injected observation/authority reader."""
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
-        self.f=Fixture(self.temp.name)
+        self.f=Fixture(self.temp.name,test=self)
         self.declarations=copy.deepcopy(self.f.declared['semantic_consumers'])
         base=copy.deepcopy(self.declarations[5]['current']['recovery']['selected_readback'])
         prepared=copy.deepcopy(base);installed=copy.deepcopy(base)
