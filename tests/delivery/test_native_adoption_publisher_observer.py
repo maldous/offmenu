@@ -108,6 +108,18 @@ class ObserverTests(unittest.TestCase):
         result=subprocess.run([sys.executable,'-I','-B',o.__file__],input=b'{}',capture_output=True)
         self.assertEqual((result.returncode,result.stdout,result.stderr),(2,b'',b'publisher stage qualification refused\n'))
 
+    def test_wrong_old_template_refuses_before_installed_or_candidate_loader(self):
+        op,data,_,_=fixture();data['old_template']['unknown_template']='wrong-baseline'
+        op['refs']['old_template']['sha256']=a.sha(a.wire(data['old_template']))
+        request={'asset_plan':{'path':'/sealed/op.json','sha256':'a'*64},
+                 'candidate_source':op['candidate_source'],'head':op['target']['head'],
+                 'tree':op['target']['tree'],'stage':'prepared'}
+        with patch.object(o,'actor'),patch.object(o,'load_operation',return_value=(op,data)),\
+             patch.object(o,'load_assets',return_value=a.__dict__),patch.object(o,'current_config') as current,\
+             patch.object(o,'installed') as installed,patch.object(o,'candidate') as candidate:
+            with self.assertRaisesRegex(a.Refused,'actual_baseline_template_reference_pin'):o.capture(request)
+            current.assert_not_called();installed.assert_not_called();candidate.assert_not_called()
+
     def test_renamed_isolated_helper_requires_exact_fixed_sibling(self):
         # Deployment topology only: real -I interpreter and copied source bytes;
         # Root custody is explicitly mocked, never claimed as actual /opt proof.

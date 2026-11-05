@@ -116,6 +116,44 @@ class AssetTests(unittest.TestCase):
     def test_retained_grant_count_is_data_not_mechanism(self):
         op,data,_,_=fixture(grants=4);self.assertEqual(len(a.derive(op,data)['policy']['new_work']['grants']),4)
 
+    def test_old_template_bound_to_actual_config_before_deriving_targets(self):
+        op,data,_,_=fixture()
+        original_cfg=copy.deepcopy(data['old_config'])
+        data['old_template']['unknown_template']='unrelated-preservation-baseline'
+        # Regenerate internally coherent targets from the wrong template, as
+        # in GENERIC124-1, leaving actual old config and capture pins intact.
+        alternative=copy.deepcopy(original_cfg)
+        alternative['native_review_template']['sha256']=a.sha(a.wire(data['old_template']))
+        proposed=a.propose_assets(alternative,data['old_policy'],data['old_template'],data['before'],
+            data['target_manifest'],data['target_patch']['set_fields']['codePins'],
+            policy_path=data['target_config']['owner_intake_policy']['path'],
+            template_path=data['target_config']['native_review_template']['path'])
+        for key in ('config','policy','template'):
+            data['target_'+key]=proposed[key]
+            op['refs']['target_'+key]['sha256']=a.sha(a.wire(proposed[key]))
+        data['target_patch']=proposed['publisher_patch']
+        op['refs']['target_patch']['sha256']=a.sha(a.wire(data['target_patch']))
+        op['refs']['old_template']['sha256']=alternative['native_review_template']['sha256']
+        self.assertEqual(data['old_config'],original_cfg)
+        with self.assertRaisesRegex(a.Refused,'actual_baseline_template_reference_pin'):a.derive(op,data)
+        # Keeping the original ref cannot hide a changed in-memory body either.
+        op['refs']['old_template']['sha256']=original_cfg['native_review_template']['sha256']
+        with self.assertRaisesRegex(a.Refused,'actual_baseline_template_body_pin'):a.derive(op,data)
+        with self.assertRaisesRegex(a.Refused,'actual_baseline_template_body_pin'):
+            a.propose_assets(original_cfg,data['old_policy'],data['old_template'],data['before'],
+                data['target_manifest'],data['target_patch']['set_fields']['codePins'],
+                policy_path=data['target_config']['owner_intake_policy']['path'],
+                template_path=data['target_config']['native_review_template']['path'])
+        for key,value in [('source_head','f'*40),('source_sha256',{'other.py':'f'*64})]:
+            op,data,_,_=fixture();data['old_template'][key]=value
+            pin=a.sha(a.wire(data['old_template']))
+            data['old_config']['native_review_template']['sha256']=pin
+            op['refs']['old_template']['sha256']=pin
+            with self.subTest(key=key),self.assertRaisesRegex(a.Refused,'actual_baseline_template_source_binding'):
+                a.derive(op,data)
+        op,data,_,_=fixture();op['refs']['old_template']['path']='/sealed/byte-identical-template-copy.json'
+        self.assertEqual(a.derive(op,data)['template'],data['target_template'])
+
     def test_complete_noop_readonly_and_partial_unknown_refuse_without_repair(self):
         op,data,_,_=fixture();assets=a.derive(op,data)
         with tempfile.TemporaryDirectory() as directory:

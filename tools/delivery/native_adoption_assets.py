@@ -65,6 +65,15 @@ def rebind_producers(value,oldpins,newpins):
         producer['source_sha256']=newpins[path]
     return result
 
+def baseline_template(cfg,template):
+    # Maintained templates use wire() bytes. Bind the whole preservation body,
+    # not just its source fields; sealed copies may have a different path.
+    need(sha(wire(template))==cfg['native_review_template']['sha256'],
+         'actual_baseline_template_body_pin')
+    need(template['source_head']==cfg['source_head']
+         and same(template['source_sha256'],cfg['source_sha256']),
+         'actual_baseline_template_source_binding')
+
 def propose_assets(cfg,policy,template,before,manifest,code_pins,*,policy_path,template_path,controller_boundaries=None):
     """Derive four unqualified DATA proposals from versioned before/target data.
 
@@ -73,6 +82,7 @@ def propose_assets(cfg,policy,template,before,manifest,code_pins,*,policy_path,t
     derive()/observer still require the Root-sealed complete operation and actual
     candidate receipt. Paths/pins are operation data, never mechanism edits.
     """
+    baseline_template(cfg,template)
     oldpins=pinmap(cfg['source_sha256']);head=manifest['head']
     need(before['source_head']==cfg['source_head']==policy['source_head']
          and manifest['base']==cfg['source_head'],'proposal_baseline_identity')
@@ -150,6 +160,9 @@ def _derive(operation,data):
     need(cfg['source_head']==policy['source_head']==oldview['source']['head']==old['head']
          and cfg['owner']==policy['owner']==oldview['owner']==owner
          and oldview['controller_runtime']==runtime and meta['publisher_project_ids']==ids,'wrong_owner_project_baseline')
+    need(operation['refs']['old_template']['sha256']==cfg['native_review_template']['sha256'],
+         'actual_baseline_template_reference_pin')
+    baseline_template(cfg,data['old_template'])
     oldpins=pinmap(cfg['source_sha256']);newpins=pinmap(ncfg['source_sha256'])
     need(oldview['source']['sha256'] and all(oldpins.get(k)==v for k,v in oldview['source']['sha256'].items()),
          'baseline_publisher_current_source_closure')
