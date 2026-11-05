@@ -119,3 +119,33 @@ and repository/layout/link checks qualify documentation only: they do not
 install a unit, start/stop a service, read credentials or prove autonomous BAU.
 Production deployment, CIX execution, main/tag promotion and new credential/spend
 permissions remain outside this work.
+
+## Durable operation after qualified changes
+
+After verified handover, the existing qualified platform actors resolve
+changing inputs from versioned project configuration and current authoritative
+state throughout the workflow, not only in a publisher helper. Ordinary next
+units, retries and supported recovery must not depend on recurring manual
+patches, policy/state edits or supervisor dispatch. Root's serialized current
+restoration custody is an execution boundary, not the intended permanent BAU
+mechanism. Existing exception ownership and user-directed service controls stay
+in force; this guidance grants no live action.
+
+Qualify a service upgrade against its exact installed source/configuration and
+retained operation/state contracts. Observe successive normal cycles with
+changed accepted inputs, safe retry/result reuse, partial/unknown recovery under
+original operation IDs and wrong-project refusal. Preserve real schema migration
+checks and stopped-child/lease/resource boundaries. Retain source-only or
+synthetic evidence as such until the authorized owner observes the installed
+behavior; never infer healthy continuous service from documentation, a source
+commit or one manually repaired unit.
+
+Original operation pins and explicit OffMenu/CircularQuay authority boundaries
+remain required data. Recovery does not silently adopt a newer source or turn a
+read-only assessment into publication. Report any actual residual fixed binding,
+unsupported upgrade or genuine missing authority to its existing owner, with
+the next supported transition; keep unrelated eligible work moving. No new
+queue, controller, routine operator workflow or blanket audit follows.
+Supported read-only/no-op reconciliation does not start, stop, publish or advance
+an unresolved operation. Report the original evidence and any remaining hold;
+source tooling and tests alone do not prove installed recovery or live adoption.

@@ -146,3 +146,35 @@ reviewed source and permitted documentation may follow the publication route;
 credentials, private operational records, household/customer information,
 restricted raw datasets and unapproved source bodies remain out of Git and public
 reports. Public source grants no production deployment or main/tag permission.
+
+## Durable behavior across workflow components
+
+The dynamic, durable requirement applies to every workflow component and fix:
+intake and classification, configuration and source selection, admission,
+execution and validation, review, publication, contract-impact processing,
+refill, observation and recovery. Resolve changing inputs through the existing
+verified, versioned project configuration and authoritative state. Routine work
+must not require issue-, project- or revision-specific mechanism edits, repeated
+manual dispatch or reconstruction of state by the supervisor. This is a required
+behavior, not a claim that all current adapters already qualify it.
+
+Exact project/repository/role security boundaries and immutable operation pins
+remain mandatory data. A successor may select newly accepted source or policy
+through its qualified configuration; an in-flight or unknown operation retains
+its original source, inputs, authority, effect identity and evidence. Do not
+replace a protected allowlist with task-supplied identity or weaken a schema
+check in the name of dynamism. Adding another project, profile or schema version
+requires its genuine compatibility, rights and migration qualification.
+
+Acceptance is scoped to the changed path and affected project contracts. Show a
+first ordinary cycle and a warranted successor using changed configuration or
+accepted source, plus supported upgrade, retry/idempotency, partial/unknown
+reconciliation and wrong-project refusal evidence. Keep source tests, synthetic
+checks, installed behavior and real effects distinct. OffMenu evidence does not
+qualify CircularQuay; the CQ coordinator retains its units and handover. This
+adds no controller, queue, broad audit or gate on unaffected eligible work.
+Read-only or no-op reconciliation must remain available within the supported
+boundary: report original state and unknown effects without manufacturing a new
+operation or claiming an external change. This guidance does not qualify a
+generic implementation, its tests or live adoption; concurrent source work and
+future composed artifacts retain their own review and adoption evidence.

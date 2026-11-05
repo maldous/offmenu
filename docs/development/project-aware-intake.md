@@ -348,3 +348,33 @@ manual scheduling or per-unit policy/state/publisher intervention. Their normal
 user interface is [service start, stop and report](stokowski-current-service.md#supervisory-interface-after-verified-handover).
 Existing change control and current authorized migration still apply; this adds
 no blanket pause or another approval before every already-admitted unit.
+
+## Versioned selection and immutable operation snapshots
+
+Read changing project inputs from the existing protected configuration and
+authoritative project state through the qualified reader. Derive selected
+repository/source, role, toolchain/profile and permitted outcome from that
+versioned binding; an issue description cannot supply protected context. Bind
+project/team/repository identity, configuration/schema version, accepted
+head/tree, authority/policy/input witnesses and admission/lease facts when the
+operation is admitted. Task IDs, original revisions and concrete path hashes in
+that snapshot are evidence, not a reusable mechanism's hardcoded defaults.
+
+A later ordinary unit may resolve a newer accepted binding without a source
+edit or manual rewrite per issue. Existing or unknown units keep their original
+snapshot and operation identity for reconciliation. Never refresh an unresolved
+unit onto current source, silently reinterpret assessment as coding/publication,
+or borrow OffMenu permissions for CircularQuay. New bindings remain limited to
+the supported project, role, toolchain and owner-reviewed outcome.
+
+Verify selection with successive eligible units whose source/configuration
+changes, cross-project and wrong-role refusal, duplicate intake/retry and restart
+from partial/unknown state. Genuine schema upgrades need explicit old/new reader
+compatibility or a reviewed migration with retained prior-state custody. A new
+version is not permission to discard old fields, waive schema validation or
+reissue an uncertain operation under a fresh ID. Current legacy fixed routing
+and finite assessment boundaries described above remain scoped restrictions
+until their own reviewed replacement is qualified.
+An authorized read-only/no-op reconciliation uses the original snapshot and
+reports unresolved facts without editing it, allocating a new attempt or
+expanding the selected project role.
