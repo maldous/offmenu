@@ -1601,7 +1601,7 @@ class OriginalSourcePurposeTests(unittest.TestCase):
         body=save('intake-identity-body.json',{'selection':{'project_id':'ce60c1ab-a732-4a71-8471-14c9dc393886'},'generation':'a'*64})
         identity=save('intake-identity.json',dict(version=1,kind='native-adoption-unit-identity-v1',
             category='retained-intake',fingerprint=settings.fp(settings.load(body)),evidence=body,
-            reader='stokowski_prepare.owner_policy_web_intake'))
+            reader='stokowski_prepare.owner_policy_qualification_record'))
         qual=save('qualification-snapshot.json',{'original':'source-only-spec'})
         attempt=save('attempt-snapshot.json',{'original':'stopped-result'})
         unit=dict(identifier='UIF-150',generation='a'*64,identityRef=identity,sourceRef=save('task7.json',selected),

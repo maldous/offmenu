@@ -1339,7 +1339,7 @@ def qualify_original_source(graph,original_unit,selected,*,current=None):
     if identity['category']=='native-unit':
         return observe_original_native_metadata(current,selected,unit,graph)
     need(identity['category']=='retained-intake'
-         and identity['reader']=='stokowski_prepare.owner_policy_web_intake'
+         and identity['reader']=='stokowski_prepare.owner_policy_qualification_record'
          and type(unit['generation']) is str and re.fullmatch('[0-9a-f]{64}',unit['generation']),
          'original_intake_source_reader')
     body=root_record(identity['evidence']);need(fp(body)==identity['fingerprint'],'original_intake_source_identity')
