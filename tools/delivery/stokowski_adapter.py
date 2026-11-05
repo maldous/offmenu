@@ -3484,8 +3484,45 @@ class CurrentWork:
         for identifier in references:
             if not isinstance(identifier, str) or not re.fullmatch(r'UIF-[1-9][0-9]*', identifier):
                 raise AdmissionError('native_harness_issue')
-            # Optional metadata holds cannot invalidate the primary owner config.
-            self._native_harness_selection(identifier,primary=True)
+            # Retained selections remain pinned inputs even when their original
+            # admission is held. Current-unit semantics belong to selected use.
+            self._native_harness_reference_integrity(references[identifier])
+
+    def _native_harness_reference_integrity(self, reference):
+        """Check closed reference syntax and original bytes, without admission."""
+        selection = self._private_pin(reference)
+        if (not isinstance(selection, dict) or set(selection) != {'binding', 'packet', 'context'}
+            or not isinstance(selection['binding'], dict)):
+            raise AdmissionError('native_harness_selection')
+        binding = selection['binding']
+        if (set(binding) != {'issue_id', 'project_id', 'owner', 'packet_sha256',
+                             'operation_id', 'phase', 'unit_sha256'}
+            or not isinstance(binding['owner'], str) or not binding['owner'].strip()
+            or binding['phase'] not in ('linear', 'integration', 'release')
+            or any(not isinstance(binding[k], str) or not re.fullmatch('[0-9a-f]{64}', binding[k])
+                   for k in ('packet_sha256', 'operation_id', 'unit_sha256'))):
+            raise AdmissionError('native_harness_binding')
+        try:
+            if any(str(UUID(binding[k])) != binding[k] or not UUID(binding[k]).int
+                   for k in ('issue_id', 'project_id')):
+                raise ValueError()
+        except (ValueError, TypeError, AttributeError):
+            raise AdmissionError('native_harness_binding') from None
+        self._private_pin(selection['packet'])
+        context = selection['context']
+        if not isinstance(context, dict) or set(context) - {
+                'engine_root', 'engine_task', 'unit_review', 'reviewed_runtime',
+                'native_runtime', 'pending_unit_review', 'publisher_invocation',
+                'publisher_continuation'}:
+            raise AdmissionError('native_harness_context')
+        for name in ('engine_root', 'reviewed_runtime', 'native_runtime'):
+            if name in context and (not isinstance(context[name], str)
+                    or not self.private(context[name]).is_dir()):
+                raise AdmissionError('native_harness_context')
+        for name in ('engine_task', 'unit_review'):
+            if name in context:
+                self._private_pin(context[name])
+        return selection
 
     def _native_harness_selection(self, identifier, *, primary=False):
         if not self.owner_custody:

@@ -1383,22 +1383,56 @@ class CurrentDispatchTests(unittest.TestCase):
         self.assertEqual(f.step.call_count,1)
 
     def test_native_harness_context_and_binding_are_closed_owner_inputs(self):
+        unrelated, _, _, _ = self.bound_gate(389)
         f = self.native_harness_fixture()
         selection = json.loads(f.selected.read_text())
-        for section, name, value in (('binding','owner','foreign-owner'),
-                                     ('binding','phase','execute-arbitrary'),
-                                     ('binding','unit_sha256','invalid'),
-                                     ('context','engine_root',str(self.temp)),
-                                     ('context','callback','issue-selected-function')):
+        unrelated_gate = self.current.gate_binding(unrelated,observation=True)
+
+        def select(section, name, value):
             changed = json.loads(json.dumps(selection))
             changed[section][name] = value
-            self.write(f.selected,changed)
-            config = json.loads(f.sealed.read_text())
-            config['native_harness_boundaries'][f.issue.identifier]['sha256'] = adapter.file_sha(f.selected)
-            self.write(f.sealed,config)
-            with self.assertRaises(AdmissionError):
-                adapter.CurrentWork(self.runtime,read_only=True)
+            # The fixture's existing current_config seam supplies synthetic OS
+            # custody of this sealed file. Sync its state pin too, so owner-header
+            # drift cannot satisfy a boundary-validation assertion accidentally.
+            self.reseal_native_harness_selection(f,changed)
+            state = json.loads(self.current.state_path.read_text())
+            self.assertEqual(state['config_sha256'],adapter.file_sha(f.sealed))
+            self.assertEqual(json.loads(f.sealed.read_text())['native_harness_boundaries'][
+                f.issue.identifier]['sha256'],adapter.file_sha(f.selected))
+
+        for section, name, value, reason in (
+                ('binding','phase','execute-arbitrary','native_harness_binding'),
+                ('binding','unit_sha256','invalid','native_harness_binding'),
+                ('context','engine_root',str(self.temp),'noncanonical_current_runtime'),
+                ('context','callback','issue-selected-function','native_harness_context'),
+                ('packet','sha256','0'*64,'intake_reference_drift')):
+            with self.subTest(layer='global',field=section+'.'+name):
+                select(section,name,value)
+                before = self.current.state_path.read_bytes()
+                with self.assertRaisesRegex(AdmissionError,'^'+reason+'$'):
+                    adapter.CurrentWork(self.runtime,read_only=True)
+                self.assertEqual(self.current.state_path.read_bytes(),before)
+
+        for name, value in (('owner','foreign-owner'),
+                            ('project_id','00000000-0000-4000-8000-000000000999')):
+            with self.subTest(layer='selected',field=name):
+                select('binding',name,value)
+                before = self.current.state_path.read_bytes()
+                reader = adapter.CurrentWork(self.runtime,read_only=True)
+                self.assertIs(reader._native_harness_module(),f.module)
+                self.assertEqual(reader.gate_binding(unrelated,observation=True),unrelated_gate)
+                with self.assertRaisesRegex(AdmissionError,'^native_harness_binding$'):
+                    reader._native_harness_selection(f.issue.identifier,primary=True)
+                self.assertEqual(self.current.state_path.read_bytes(),before)
+                self.current = adapter.CurrentWork(self.runtime)
+                asyncio.run(self.current.continue_native_harness(f.factory))
+                held = self.current.state['tasks'][f.issue.identifier]['native_harness']
+                self.assertEqual(held['status'],'held')
+                self.assertEqual(held['reason'],'native_harness_binding')
+                f.factory.assert_not_called()
+                f.step.assert_not_called()
         f.factory.assert_not_called()
+        f.step.assert_not_called()
 
     def test_native_harness_different_unit_and_permission_loss_never_step(self):
         f = self.native_harness_fixture()

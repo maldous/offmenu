@@ -238,6 +238,87 @@ class CanonicalInvocationGraphTests(unittest.TestCase):
 
 
 
+class CanonicalScopedBoundaryStartupTests(unittest.TestCase):
+    def fixture(self):
+        from test_native_harness_runtime import SealedCurrentFactoryTests
+        fixture=SealedCurrentFactoryTests(methodName='runTest')
+        self.addCleanup(fixture.doCleanups);fixture.setUp()
+        current=fixture.current;path=current.runtime/'retained-102-selection.json'
+        fixture.original_gate=current.gate_binding(fixture.f.issue,observation=True)
+        bound=copy.deepcopy(fixture.selection['binding'])
+        bound.update(phase='integration',operation_id='a'*64,issue_id='00000000-0000-4000-8000-000000000102')
+        selection={'binding':bound,'packet':copy.deepcopy(fixture.selection['packet']),
+            'context':{'native_runtime':str(fixture.f.task_runtime),
+                'pending_unit_review':{'runtime':str(current.runtime),'issue':'UIF-102','actor_uid':1000,
+                    'source_head':'5b8ca36e3a212d60db7b74bb8ccb37e3993bb01e','source_sha256':{'original.py':'b'*64},
+                    'publisher_review_binding':{'version':2,'publication':{'original':'preserved'}}},
+                'publisher_invocation':{'version':1,'closure_sha256':'c'*64,'host_confirmation_sha256':'d'*64}}}
+        fixture.f.fixture.write(path,selection)
+        config=json.loads((fixture.protected/'current.json').read_bytes())
+        config['native_harness_boundaries']['UIF-102']={'path':str(path),'sha256':fixture.native.file_sha(path)}
+        fixture.f.fixture.write(fixture.protected/'current.json',config)
+        custody=json.loads((fixture.protected/'binding.json').read_bytes())
+        custody['config_sha256']=fixture.native.file_sha(fixture.protected/'current.json')
+        fixture.f.fixture.write(fixture.protected/'binding.json',custody)
+        state=json.loads(current.state_path.read_bytes());state['config_sha256']=custody['config_sha256']
+        state[fixture.module.INVOCATIONS]={'a'*64:{'version':2,'binding':bound,'invocations':[
+            {'status':'unknown','envelope':{'invocation_id':'original-unknown-uuid'},'result':None}]}}
+        fixture.f.fixture.write(current.state_path,state)
+        return fixture,path,selection,state
+
+    def test_startup_keeps_retained_source_hold_scoped_and_unrelated_admission_usable(self):
+        fixture,path,selection,state=self.fixture();before=path.read_bytes();state_bytes=fixture.current.state_path.read_bytes()
+        reader=fixture.native.CurrentWork(fixture.current.runtime,read_only=True)
+        self.assertEqual(reader.state,state)
+        self.assertEqual(fixture.current.state_path.read_bytes(),state_bytes)
+        # The genuinely admitted unrelated native unit still passes its actual
+        # CurrentWork admission/receipt reader. No model/provider is dispatched.
+        issue=fixture.f.issue
+        self.assertEqual(reader.gate_binding(issue,observation=True),fixture.original_gate)
+        self.assertEqual(reader._native_harness_selection(issue.identifier,primary=True),fixture.selection)
+        reader._native_harness_module()
+        with patch.object(fixture.module,'fixed_invocation_wire',side_effect=AssertionError('RPC')):
+            with self.assertRaisesRegex(AdmissionError,'native_harness_pending_unit_context'):
+                reader._native_harness_selection('UIF-102',primary=True)
+        writer=fixture.native.CurrentWork(fixture.current.runtime)
+        self.assertEqual(writer.state[fixture.module.INVOCATIONS],state[fixture.module.INVOCATIONS])
+        self.assertEqual(path.read_bytes(),before)
+        self.assertEqual(json.loads(path.read_bytes()),selection)
+
+    def test_global_reference_source_custody_and_raw_pin_corruption_still_refuse(self):
+        fixture,path,_,_=self.fixture()
+        for target in (path,Path(fixture.selection['packet']['path']),fixture.protected/'binding.json',
+                       fixture.f.fixture.source/'tools/delivery/stokowski_worker.py'):
+            raw=target.read_bytes()
+            with self.subTest(target=target.name):
+                target.write_bytes(raw+b'\n# corrupt')
+                try:
+                    with self.assertRaises((ValueError,RuntimeError)):
+                        fixture.native.CurrentWork(fixture.current.runtime,read_only=True)
+                finally:target.write_bytes(raw)
+
+    def test_foreign_selected_owner_and_project_remain_scoped_admission_holds(self):
+        fixture,path,selection,_=self.fixture()
+        for field,value in (('owner','foreign-owner'),
+                            ('project_id','00000000-0000-4000-8000-000000000999')):
+            changed=copy.deepcopy(selection);changed['binding'][field]=value
+            fixture.f.fixture.write(path,changed)
+            config=json.loads((fixture.protected/'current.json').read_bytes())
+            config['native_harness_boundaries']['UIF-102']['sha256']=fixture.native.file_sha(path)
+            fixture.f.fixture.write(fixture.protected/'current.json',config)
+            custody=json.loads((fixture.protected/'binding.json').read_bytes())
+            custody['config_sha256']=fixture.native.file_sha(fixture.protected/'current.json')
+            fixture.f.fixture.write(fixture.protected/'binding.json',custody)
+            state=json.loads(fixture.current.state_path.read_bytes());state['config_sha256']=custody['config_sha256']
+            fixture.f.fixture.write(fixture.current.state_path,state)
+            with self.subTest(field=field):
+                reader=fixture.native.CurrentWork(fixture.current.runtime,read_only=True)
+                with patch.object(fixture.module,'fixed_invocation_wire',side_effect=AssertionError('RPC')):
+                    with self.assertRaisesRegex(AdmissionError,'native_harness_binding'):
+                        reader._native_harness_selection('UIF-102',primary=True)
+                self.assertEqual(reader.gate_binding(fixture.f.issue,observation=True),fixture.original_gate)
+
+
 class CanonicalReadOnlySnapshotTests(unittest.TestCase):
     def test_actual_readonly_constructor_preserves_saved_snapshot_and_writer_bookkeeping(self):
         from test_native_harness_runtime import SealedCurrentFactoryTests
