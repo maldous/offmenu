@@ -792,3 +792,20 @@ and baseline run the fixed actual selection, context and unit readers. Full
 state, selections, original UUIDs, history and raw fingerprints remain intact.
 The raw witness stays in `selection_measurements`, reached through the existing
 runtime/readback evidence chain. No new proof slot or runtime mode is added.
+
+## State expectations across a quiescent cut
+
+The consumer resolves its expected state through the shared
+`resolve_runtime_state(graph, stage)` before opening the runtime observation.
+It checks the resolved Ref, complete body and semantic fingerprint, then
+requires the raw runtime sample to use that exact Ref and stage. The shared
+`state_stage_declarations(graph, stage)` supplies the same independently derived
+expectation in settings. Only state-header recovery `whole_state_sha256` may
+change with a validated cut; other axes and `selected_readback` remain strict.
+
+Initial baseline F and prepared T0 stay immutable. Post-stop baseline Q and
+installed TQ require the same validated operation-bound cut and qualified finite
+lifecycle relation. The original intake proof remains anchored to its original
+F readback. The private Root adoption attempt is opaque provenance to the SDK;
+the consumer adds no attempt-body reader or alternate cut parser. This is
+distinct from the original terminal Pool result used by original-intake checks.

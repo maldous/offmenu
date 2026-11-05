@@ -207,12 +207,21 @@ def _named_checks(graph, sample, current, capture, publisher, boundaries):
 
 
 def _measured(graph, stage):
+    # Resolve sealed expected inputs BEFORE opening an observed runtime sample.
+    # The shared resolver owns cut purpose/authority and Q/TQ derivation.
+    resolved = settings.resolve_runtime_state(graph, stage)
+    expected_state = settings.root_record(resolved['reference'])
+    need(expected_state == resolved['value'] and fp(expected_state) == resolved['fingerprint'],
+         'resolved_state_body_fingerprint')
     runtime = settings.checked_record(graph['phase']['proofs']['runtime'], 'runtimeProof', graph)
+    need(runtime['stage'] == stage, 'resolved_runtime_stage')
     readback, original = settings.runtime_readback(graph, runtime)
+    need(original['full_state'] == resolved['reference'], 'resolved_runtime_state_reference')
     sample, current = settings.measure_runtime(graph, stage, graph['operation_ref'])
     # The new actual measurement may have a new clock, never new facts/pins.
     keys = set(original) - {'observed_at'}
     need(set(sample) == set(original) and all(sample[k] == original[k] for k in keys), 'actual_runtime_sample_drift')
+    need(sample['full_state'] == resolved['reference'], 'resolved_runtime_state_reference')
     return runtime, readback, sample, current
 
 
@@ -281,6 +290,8 @@ def _selected_units(graph, sample, current, prepare, policy):
 
 def _semantic(graph, value):
     stage = value['stage']
+    declarations = settings.state_stage_declarations(graph, stage)
+    need(value['semantic_consumers'] == declarations, 'exact_state_stage_declarations')
     runtime, readback, sample, current = _measured(graph, stage)
     capture = _inputs(graph, stage)
     capture['state'] = settings.root_record(sample['full_state'])
