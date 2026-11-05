@@ -3,6 +3,7 @@ import copy
 import importlib.util
 import json
 import os
+import stat
 from pathlib import Path
 import subprocess
 import sys
@@ -29,6 +30,34 @@ class SealerTests(unittest.TestCase):
                           'tools/delivery/helper.py':b'# initial\n'}
             self.epochs = []
             self.commit()
+            self.evidence_tmp=tempfile.TemporaryDirectory(prefix='sealer-evidence-',dir='/tmp')
+            self.addCleanup(self.evidence_tmp.cleanup)
+            self.evidence=Path(self.evidence_tmp.name)
+            self.evidence_number=0
+            actual_fstat=os.fstat
+            # Explicit physical-metadata model ONLY for the separate /tmp
+            # evidence namespace and its ancestors. Source /home ancestry is
+            # never made Root. Real no-follow opens, ACL probes, file modes,
+            # nlink, config bytes, objects and Git commands remain exercised.
+            self.custody_overrides={}
+            def evidence_info(fd):
+                info=actual_fstat(fd);path=Path(os.readlink('/proc/self/fd/'+str(fd)))
+                if path==self.evidence or self.evidence in path.parents or path in self.evidence.parents:
+                    attrs={k:getattr(info,k) for k in dir(info) if k.startswith('st_')}
+                    attrs['st_uid']=0
+                    if path==Path('/tmp'):attrs['st_mode'] &= ~0o022
+                    attrs.update(self.custody_overrides.get(str(path),{}))
+                    return types.SimpleNamespace(**attrs)
+                return info
+            self.addCleanup(patch.stopall)
+            patch.object(m.os,'fstat',side_effect=evidence_info).start()
+
+    def evidence_clone(self,source=None):
+            self.evidence_number+=1;repo=self.evidence/str(self.evidence_number)
+            subprocess.run(['/usr/bin/git','clone','-q','--no-hardlinks',str(source or self.repo),str(repo)],check=True)
+            for path in [repo,*repo.rglob('*')]:
+                path.chmod(stat.S_IMODE(path.stat().st_mode)&~0o022)
+            return repo
 
     def run_git(self,*args):
             return subprocess.check_output(['/usr/bin/git','-C',str(self.repo),*args],stderr=subprocess.DEVNULL).decode().strip()
@@ -48,7 +77,7 @@ class SealerTests(unittest.TestCase):
             index=dict(**epoch,source_root=str(self.repo),files={
                 name:dict(path=str(self.repo/name),sha256=m.sha(self.files[name])) for name in selected})
             return m.source_bytes(index,{name:ref['sha256'] for name,ref in index['files'].items()},
-                                  epoch['head'],epoch['tree'])
+                                  epoch['head'],epoch['tree'],repository=str(self.evidence_clone()))
 
     def test_python_relative_alias_complete_and_omitted_namespace_dependency(self):
             self.files['tools/delivery/worker.py']=b'from . import helper\n'
@@ -137,8 +166,10 @@ class SealerTests(unittest.TestCase):
             self.files['tools/delivery/worker.py']=b'import helper\nimport support\n'
             self.files['tools/delivery/support.py']=b'# closure grows\n'
         after=self.commit();prefix=after['head']+'/'
-        repo=self.base/('git-'+after['head'])
-        subprocess.run(['/usr/bin/git','clone','-q','--local',str(self.repo),str(repo)],check=True)
+        observed_source=self.base/('observed-'+after['head']);observed_source.mkdir()
+        for name,raw in self.files.items():
+            path=observed_source/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
+        repo=self.evidence_clone()
         pins={n:m.sha((repo/n).read_bytes()) for n in self.files}
         target=str(self.base/('sealed-'+after['head'][:12]))
         locations={'prepared_source_root':target+'/source','installed_source_root':'/opt/fixture/source',
@@ -146,7 +177,7 @@ class SealerTests(unittest.TestCase):
             'publisher_sibling_directory':target+'/publisher','consumer_sibling_directory':target+'/consumer','root_directory':target+'/root'}
         static=put(prefix+'static',rec('native-adoption-static-manifest-v1',source=after,files=pins))
         imports=put(prefix+'imports',rec('native-adoption-import-closure-v1',source=after,files=pins))
-        git=put(prefix+'git',rec('native-adoption-git-evidence-v1',source=after,repository=str(repo),source_root=str(repo)))
+        git=put(prefix+'git',rec('native-adoption-git-evidence-v1',source=after,repository=str(repo),source_root=str(observed_source)))
         index={}
         for n,pin in pins.items():
             entry=subprocess.check_output(['/usr/bin/git','-C',str(repo),'ls-tree',after['head'],'--',n]).split()
@@ -264,10 +295,10 @@ class SealerTests(unittest.TestCase):
             mechanism_pins=mechanisms,artifact_namespace={'root':str(self.base),'operation_directory':'sealed-'+after['head'][:12]})
         operation_ref=put(prefix+'operation',op)
         expected={}
-        for name,pin in pins.items():expected['source/'+name]={'path':str(repo/name),'sha256':pin}
+        for name,pin in pins.items():expected['source/'+name]={'path':str(observed_source/name),'sha256':pin}
         for key,name in m.FIXED_SIBLINGS.items():
             folder='publisher' if key in ('assets','publisher_observer') else ('root' if key=='operator' else 'consumer')
-            expected[folder+'/'+name]={'path':str(repo/'tools/delivery'/name),'sha256':pins['tools/delivery/'+name]}
+            expected[folder+'/'+name]={'path':str(observed_source/'tools/delivery'/name),'sha256':pins['tools/delivery/'+name]}
         for key in (*m.RECORD_KINDS,'impact','alignment'):expected['metadata/'+key+'.json']=op[key]
         expected['metadata/operation.json']=operation_ref
         expected['runtime/selections/UNIT-1.json']=newrecord
@@ -275,7 +306,7 @@ class SealerTests(unittest.TestCase):
         for dest,ref in expected.items():
             rows.append({'source':dict(ref,bytes=len(m.read_ref(ref)),uid=0 if dest.startswith(('metadata/','runtime/')) else os.getuid()),
                 'destination_relative':dest,'destination_uid':0,'destination_gid':0,'destination_mode':0o444,'authority':ev})
-        cr=put(prefix+'copy-readset',rec('native-adoption-copy-readset-v1',operation=operation_ref,source_namespace=str(repo),
+        cr=put(prefix+'copy-readset',rec('native-adoption-copy-readset-v1',operation=operation_ref,source_namespace=str(observed_source),
             target_namespace=target,authority=ev,static_manifest=static,git_index=gi,import_closure=imports,rows=rows,
             limits={'max_files':128,'max_file_bytes':m.LIMIT,'max_total_bytes':16*m.LIMIT,'authority':ev}))
         phase_ref=put(prefix+'seal-phase',rec('native-adoption-phase-v1',operation=operation_ref,phase='seal',proofs={'copy_readset':cr}))
@@ -471,14 +502,152 @@ class SealerTests(unittest.TestCase):
         for name,raw in self.files.items():
             p=prepared/name;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(raw)
             refs[name]={'path':str(p),'sha256':m.sha(raw)}
+        repository=self.evidence_clone()
         self.run_git('checkout','-q',baseline['head'])
         index=dict(**target,source_root=str(prepared),files=refs);pins={n:r['sha256'] for n,r in refs.items()}
         self.assertFalse((prepared/'.git').exists())
         self.assertEqual(self.run_git('rev-parse','HEAD'),baseline['head'])
-        self.assertEqual(len(m.source_bytes(index,pins,target['head'],target['tree'],repository=str(self.repo))),2)
-        with self.assertRaises(m.Refused):m.source_bytes(index,pins,target['head'],baseline['tree'],repository=str(self.repo))
+        self.assertEqual(len(m.source_bytes(index,pins,target['head'],target['tree'],repository=str(repository))),2)
+        with self.assertRaises(m.Refused):m.source_bytes(index,pins,target['head'],baseline['tree'],repository=str(repository))
         Path(refs['tools/delivery/helper.py']['path']).write_bytes(b'# wrong physical target bytes\n')
-        with self.assertRaises(m.Refused):m.source_bytes(index,pins,target['head'],target['tree'],repository=str(self.repo))
+        with self.assertRaises(m.Refused):m.source_bytes(index,pins,target['head'],target['tree'],repository=str(repository))
+
+    def split_source(self):
+        epoch=self.epochs[-1];repo=self.evidence_clone()
+        index=dict(**epoch,source_root=str(self.repo),files={
+            name:dict(path=str(self.repo/name),sha256=m.sha(raw)) for name,raw in self.files.items()})
+        pins={name:ref['sha256'] for name,ref in index['files'].items()}
+        return index,pins,epoch,repo
+
+    def test_explicit_split_keeps_user_observations_and_real_independent_objects(self):
+        index,pins,epoch,repo=self.split_source()
+        self.assertTrue(str(self.repo).startswith('/home/user/src/'))
+        self.assertFalse(str(repo).startswith('/home/user/'))
+        with patch.object(m,'directory',wraps=m.directory) as opened:
+            outputs=m.source_bytes(index,pins,**epoch,repository=str(repo))
+        self.assertEqual(len(outputs),2)
+        self.assertIn(unittest.mock.call(str(self.repo)),opened.call_args_list)
+        self.assertIn(unittest.mock.call(str(repo),sealed=True),opened.call_args_list)
+        # Every source output still uses observed raw bytes, not an imported
+        # maintained module or a Git checkout assumed to be trusted executable.
+        for name,raw in self.files.items():self.assertEqual(outputs['candidate-source/'+name],raw)
+        with patch.object(m,'read_ref',side_effect=AssertionError('no observed byte read')):
+            self.assertEqual(m.source_bytes(index,pins,**epoch,repository=str(repo),objects_only=True),outputs)
+
+    def test_implicit_same_or_user_ancestor_repository_refuses_before_git(self):
+        index,pins,epoch,repo=self.split_source()
+        for candidate in (None,str(self.repo)):
+            with self.subTest(repository=candidate),patch.object(m.subprocess,'run') as run:
+                with self.assertRaisesRegex(m.Refused,'explicit_independent_repository_required'):
+                    m.source_bytes(index,pins,**epoch,repository=candidate)
+                run.assert_not_called()
+        self.custody_overrides['/tmp']={'st_uid':1000}
+        for objects_only in (False,True):
+            with self.subTest(objects_only=objects_only),patch.object(m.subprocess,'run') as run:
+                with self.assertRaisesRegex(m.Refused,'root_directory_custody'):
+                    m.source_bytes(index,pins,**epoch,repository=str(repo),objects_only=objects_only)
+                run.assert_not_called()
+
+    def test_git_metadata_redirects_custody_and_links_refuse_before_git(self):
+        mutations=[
+            ('commondir',lambda r:(r/'.git/commondir').write_text('/home/user/untrusted\n')),
+            ('alternates',lambda r:(r/'.git/objects/info/alternates').write_text('/home/user/objects\n')),
+            ('http-alternates',lambda r:(r/'.git/objects/info/http-alternates').write_text('https://invalid.example/\n')),
+            ('promisor',lambda r:(r/'.git/objects/pack/fixture.promisor').write_bytes(b'')),
+            ('config-include',lambda r:(r/'.git/config').write_text((r/'.git/config').read_text()+'[include]\n path = /home/user/evil\n')),
+            ('config-command',lambda r:(r/'.git/config').write_text((r/'.git/config').read_text()+'[core]\n sshCommand = evil\n')),
+            ('config-worktree',lambda r:(r/'.git/config').write_text((r/'.git/config').read_text()+'[core]\n worktree = /home/user/escape\n')),
+            ('config-promisor',lambda r:(r/'.git/config').write_text((r/'.git/config').read_text()+'[remote "origin"]\n promisor = true\n')),
+            ('config-objectformat',lambda r:(r/'.git/config').write_text((r/'.git/config').read_text()+'[extensions]\n objectFormat = sha256\n')),
+            ('symlink-config',lambda r:((r/'.git/config').unlink(),(r/'.git/config').symlink_to(self.repo/'.git/config'))),
+            ('symlink-objects',lambda r:((r/'.git/objects').rename(r/'.git/old-objects'),(r/'.git/objects').symlink_to(r/'.git/old-objects',target_is_directory=True))),
+            ('gitfile',lambda r:((r/'.git').rename(r/'old-git'),(r/'.git').write_text('gitdir: '+str(r/'old-git')+'\n'))),
+            ('hardlink-object',lambda r:os.link(next(p for p in (r/'.git/objects').rglob('*') if p.is_file()),r/'.git/hardlinked-object')),
+        ]
+        for name,mutate in mutations:
+            with self.subTest(mutation=name):
+                repo=self.evidence_clone();mutate(repo)
+                with patch.object(m.subprocess,'run') as run:
+                    with self.assertRaises((m.Refused,OSError)):m.git(str(repo),'rev-parse','HEAD')
+                    run.assert_not_called()
+        repo=self.evidence_clone()
+        for path,attrs in [(repo/'.git/config',{'st_uid':1000}),
+                           (repo/'.git/objects',{'st_uid':1000}),
+                           (repo/'.git/config',{'st_mode':stat.S_IFREG|0o664})]:
+            with self.subTest(path=path,attrs=attrs):
+                self.custody_overrides[str(path)]=attrs
+                with patch.object(m.subprocess,'run') as run:
+                    with self.assertRaises(m.Refused):m.git(str(repo),'rev-parse','HEAD')
+                    run.assert_not_called()
+                self.custody_overrides.clear()
+        actual=os.listxattr
+        with patch.object(m.os,'listxattr',side_effect=lambda fd: ['system.posix_acl_access']
+                          if Path(os.readlink('/proc/self/fd/'+str(fd)))==repo/'.git/config' else actual(fd)), \
+             patch.object(m.subprocess,'run') as run:
+            with self.assertRaisesRegex(m.Refused,'acl_requires_reconcile'):m.git(str(repo),'rev-parse','HEAD')
+            run.assert_not_called()
+
+    def test_missing_objects_and_raw_tree_oid_drift_fail_without_network(self):
+        index,pins,epoch,repo=self.split_source()
+        for head,tree in [('0'*40,epoch['tree']),(epoch['head'],'0'*40)]:
+            changed=dict(index,head=head,tree=tree)
+            with self.subTest(head=head,tree=tree),self.assertRaises(m.Refused):
+                m.source_bytes(changed,pins,head,tree,repository=str(repo))
+        blob=self.run_git('rev-parse',epoch['head']+':tools/delivery/helper.py')
+        (repo/'.git/objects'/blob[:2]/blob[2:]).unlink()
+        for objects_only in (False,True):
+            with self.subTest(objects_only=objects_only),self.assertRaisesRegex(m.Refused,'source_git_evidence'):
+                m.source_bytes(index,pins,**epoch,repository=str(repo),objects_only=objects_only)
+        # Baseline lookups use the identical pre-Git custody and no-fetch helper.
+        with self.assertRaises(m.Refused):m.git(str(repo),'rev-parse','0'*40+'^{tree}')
+        repo=self.evidence_clone()
+        with patch.object(m.subprocess,'run',wraps=subprocess.run) as run:
+            m.git(str(repo),'rev-parse',epoch['head']+'^{tree}')
+        invocation=run.call_args
+        self.assertEqual(invocation.kwargs['env']['GIT_NO_LAZY_FETCH'],'1')
+        self.assertIn('protocol.allow=never',invocation.args[0])
+        self.assertNotIn('GIT_ALTERNATE_OBJECT_DIRECTORIES',invocation.kwargs['env'])
+        Path(index['files']['tools/delivery/helper.py']['path']).write_bytes(b'changed observed bytes\n')
+        with self.assertRaisesRegex(m.Refused,'unstable_or_changed_input'):
+            m.source_bytes(index,pins,**epoch,repository=str(repo))
+        with self.assertRaises(m.Refused):m.pin_map({'private/corpus.py':'0'*64})
+        outside=dict(index,source_root='/opt/observed')
+        with self.assertRaisesRegex(m.Refused,'source_root_scope'):
+            m.source_bytes(outside,pins,**epoch,repository=str(repo),objects_only=True)
+
+    def test_real_missing_baseline_and_target_commit_objects_fail_closed(self):
+        baseline=self.epochs[-1]
+        self.files['tools/delivery/helper.py']+=b'# target\n';target=self.commit()
+        repo=self.evidence_clone()
+        oid=baseline['head'];(repo/'.git/objects'/oid[:2]/oid[2:]).unlink()
+        self.assertEqual(m.git(str(repo),'rev-parse',target['head']+'^{tree}').decode().strip(),target['tree'])
+        with self.assertRaisesRegex(m.Refused,'source_git_evidence'):
+            m.git(str(repo),'rev-parse',baseline['head']+'^{tree}')
+        with self.assertRaisesRegex(m.Refused,'source_git_evidence'):
+            m.git(str(repo),'merge-base','--is-ancestor',baseline['head'],target['head'])
+        repo=self.evidence_clone();oid=target['head']
+        (repo/'.git/objects'/oid[:2]/oid[2:]).unlink()
+        with self.assertRaisesRegex(m.Refused,'source_git_evidence'):
+            m.git(str(repo),'rev-parse',target['head']+'^{tree}')
+        alias=self.evidence/'alias';alias.symlink_to(repo,target_is_directory=True)
+        with patch.object(m.subprocess,'run') as run:
+            with self.assertRaises(OSError):m.git(str(alias),'rev-parse','HEAD')
+            run.assert_not_called()
+
+    def test_package_repository_index_mismatch_and_objects_only_custody(self):
+        ref,ph,op,_,_=self.v1_fixture();read=m.read_ref
+        package=m.obj(read(op['source_package']));evidence=m.obj(read(package['git_evidence']))
+        index=m.obj(read(package['git_index']));index['repository']=str(self.repo)
+        with patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)), \
+             patch.object(m,'load_root',side_effect=lambda r:index if r==package['git_index'] else m.obj(read(r))):
+            with self.assertRaisesRegex(m.Refused,'source_package_git_index'):
+                m.package_sources(package,op['target'],'fixture/control')
+        self.custody_overrides[str(Path(evidence['repository'])/'.git/objects')]={'st_uid':1000}
+        with patch.object(m,'read_ref',side_effect=lambda r,**kw:read(r)), \
+             patch.object(m.subprocess,'run') as run:
+            with self.assertRaisesRegex(m.Refused,'root_git_file_custody'):
+                m.package_sources(package,op['target'],'fixture/control',objects_only=True)
+            run.assert_not_called()
 
     def test_create_only_v1_completed_reconcile_is_readonly_partial_unknown_no_replay(self):
         ref,ph,op,_,_=self.v1_fixture();_,_,target,outputs=self.prepare_v1(ref,ph)

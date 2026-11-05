@@ -645,13 +645,97 @@ def pin_map(value):
     return value
 
 
+def evidence_repository(root):
+    """Qualify a self-contained Root evidence store before invoking Git.
+
+    The user source tree supplies observations only. Git may read configuration,
+    refs and objects, so custody covers the physical metadata tree as well as
+    the declared working directory. Linked worktrees and external stores are
+    deliberately not evidence repositories for this purpose.
+    """
+    path_parts(root)
+    fd=directory(root,sealed=True)
+    try:
+        metadata=os.open('.git',os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW,dir_fd=fd)
+    finally:os.close(fd)
+    count=0
+    def inspect(parent,relative=''):
+        nonlocal count
+        info=os.fstat(parent)
+        need(info.st_uid==0 and not info.st_mode&0o022,'root_git_directory_custody');no_acl(parent)
+        with os.scandir(parent) as entries:
+            names=sorted(entry.name for entry in entries)
+        for name in names:
+            count+=1;need(count<=100000,'git_metadata_bound')
+            path=relative+'/'+name if relative else name
+            need(path not in ('commondir','gitdir','shallow','config.worktree','info/grafts',
+                             'objects/info/alternates','objects/info/http-alternates')
+                 and not name.endswith('.promisor'),'independent_git_store_required')
+            child=os.open(name,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=parent)
+            try:
+                before=os.fstat(child)
+                need(before.st_uid==0 and not before.st_mode&0o022,'root_git_file_custody');no_acl(child)
+                if stat.S_ISDIR(before.st_mode):inspect(child,path)
+                else:
+                    need(stat.S_ISREG(before.st_mode) and before.st_nlink==1,'git_regular_single_link')
+                    if path=='config':
+                        need(before.st_size<=LIMIT,'git_config_bound')
+                        raw=b''
+                        while len(raw)<=before.st_size:
+                            chunk=os.read(child,min(1048576,before.st_size+1-len(raw)))
+                            if not chunk:break
+                            raw+=chunk
+                        after=os.fstat(child)
+                        need(len(raw)==before.st_size and all(getattr(before,k)==getattr(after,k) for k in
+                            ('st_dev','st_ino','st_mode','st_uid','st_gid','st_nlink','st_size','st_mtime_ns','st_ctime_ns')),
+                            'unstable_git_config')
+                        evidence_git_config(raw)
+            finally:os.close(child)
+        if not relative:
+            need({'HEAD','config','objects','refs'}<=set(names),'standard_git_repository_required')
+    try:inspect(metadata)
+    finally:os.close(metadata)
+
+
+def evidence_git_config(raw):
+    # Parse only the inert standard working-repository subset, without asking
+    # Git to interpret includes, extensions, worktree pointers or helpers first.
+    try:text=raw.decode('utf-8')
+    except UnicodeError:raise Refused('git_config_subset') from None
+    section=None;values={}
+    for line in text.splitlines():
+        line=line.strip()
+        if not line or line.startswith(('#',';')):continue
+        need('\\' not in line and not any(ord(c)<32 and c!='\t' for c in line),'git_config_subset')
+        if line.startswith('['):
+            need(line in ('[core]','[user]') or re.fullmatch(r'\[(?:remote|branch) "[A-Za-z0-9_./-]+"\]',line),
+                 'git_config_subset')
+            section=line;continue
+        match=re.fullmatch(r'([A-Za-z][A-Za-z0-9]*)\s*=\s*(.*)',line)
+        need(match is not None and section is not None,'git_config_subset')
+        key,value=match.groups();key=key.lower()
+        allowed={'[core]':{'repositoryformatversion','filemode','bare','logallrefupdates'},
+                 '[user]':{'name','email'}}.get(section,
+                 {'url','fetch'} if section.startswith('[remote ') else {'remote','merge'})
+        need(key in allowed and (section,key) not in values,'git_config_subset')
+        values[section,key]=value
+        if section=='[core]':
+            allowed_values={'repositoryformatversion':('0',),'bare':('false',),
+                            'filemode':('true','false'),'logallrefupdates':('true','false')}
+            need(value in allowed_values[key],'git_config_subset')
+    need(values.get(('[core]','repositoryformatversion'))=='0'
+         and values.get(('[core]','bare'))=='false','standard_git_repository_required')
+
+
 def git(root,*args):
-    # No shell, filters, hooks, user config, pager, fsmonitor or replace objects.
+    evidence_repository(root)
+    # No shell, filters, hooks, user config, pager, replace objects or network.
     result=subprocess.run(['/usr/bin/git','--no-pager','--no-replace-objects',
         '-c','safe.directory='+root,'-c','core.fsmonitor=false',
-        '-c','core.hooksPath=/dev/null','-C',root,*args],
+        '-c','core.hooksPath=/dev/null','-c','protocol.allow=never','-C',root,*args],
         env={'PATH':'/usr/bin:/bin','HOME':'/nonexistent','GIT_CONFIG_NOSYSTEM':'1',
-             'GIT_CONFIG_GLOBAL':'/dev/null','GIT_TERMINAL_PROMPT':'0'},
+             'GIT_CONFIG_GLOBAL':'/dev/null','GIT_TERMINAL_PROMPT':'0','GIT_NO_LAZY_FETCH':'1',
+             'GIT_OPTIONAL_LOCKS':'0','GIT_ATTR_NOSYSTEM':'1'},
         stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=30,check=False)
     need(result.returncode==0 and len(result.stdout)<=LIMIT,'source_git_evidence')
     return result.stdout
@@ -664,10 +748,8 @@ def source_bytes(index, expected, head, tree, *, repository=None, objects_only=F
     need(root.startswith('/home/user/src/') and '/.git' not in root.split('/src/',1)[1], 'source_root_scope')
     if not objects_only:
         fd=directory(root);os.close(fd)
-    repository=root if repository is None else repository
+    need(repository is not None and repository!=root,'explicit_independent_repository_required')
     path_parts(repository)
-    need(repository.startswith('/home/user/src/') and '/.git' not in repository.split('/src/',1)[1],'source_repository_scope')
-    fd=directory(repository);os.close(fd)
     need(git(repository,'rev-parse','--show-toplevel').decode().strip()==repository
          and git(repository,'rev-parse',head+'^{tree}').decode().strip()==tree,'actual_source_epoch')
     need(type(index['files']) is dict and set(index['files'])==set(expected),'closed_source_closure')
