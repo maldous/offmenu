@@ -2898,10 +2898,15 @@
           "format": "date-time"
         },
         "apis": {
-          "const": [
-            "stokowski_prepare.owner_policy_web_origin_ref",
-            "stokowski_prepare.owner_policy_web_intake(require_admission=False)"
-          ]
+          "type": "array",
+          "items": {
+            "enum": [
+              "stokowski_prepare.owner_policy_qualification_record",
+              "stokowski_prepare.owner_policy_web_intake(require_admission=False)",
+              "stokowski_web_intake.derive_contract"
+            ]
+          },
+          "uniqueItems": true
         },
         "read_only": {
           "const": true
@@ -2944,7 +2949,52 @@
             }
           }
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "stage": {
+                "const": "baseline"
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "apis": {
+                "const": [
+                  "stokowski_prepare.owner_policy_qualification_record",
+                  "stokowski_prepare.owner_policy_web_intake(require_admission=False)"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "stage": {
+                "const": "installed"
+              }
+            },
+            "required": [
+              "stage"
+            ]
+          },
+          "then": {
+            "properties": {
+              "apis": {
+                "const": [
+                  "stokowski_web_intake.derive_contract"
+                ]
+              }
+            }
+          }
+        }
+      ]
     },
     "sevenConsumerProof": {
       "type": "object",
@@ -4371,7 +4421,7 @@
     "Source files are approved code/data members of immutable source package, never a package descriptor containing its own raw SHA. Copy-readset references the stable Root-approved operation outside create-only target; copy record itself is phase evidence, not a mandatory operation input.",
     "Unused generic configuration/policy/state/grant projection envelopes are excluded: no wrapper decoder or retained_fields extraction into service files exists in this contract. Actual runtime objects keep their known fields and current consumer semantics. Existing full runtime state/selections are preserved, not relabeled into an adoption envelope.",
     "Every actual observation is fresh against currentFacts.proof_freshness bound to Root-authorized policy, including future-clock skew; no caller-selected looser default or historical capture freshness is assumed. Missing valid policy/observation holds. Current observations are direct, not converted historical receipts.",
-    "OriginalIntakeProof original_qualification/finished_pool/original_origin are pinned ORIGINAL evidence records, never renamed V1/current admissions. Actual named readers recompute identity/source/generation/record and original completed Pool proof; current_admission is readback-only, no new claim, replay, input/attempt/result rewrite. Missing/unknown original proof remains unknown and holds only affected use.",
+    "OriginalIntakeProof keeps actual immutable original qualification/attempt/generation/origin/source references. Baseline APIs are actual original-source owner_policy_qualification_record and owner_policy_web_intake(require_admission=False), with real original read-only Pool/intent/result verification. Never claim absent origin_ref or run original source against new configuration. Installed source reopens the independent sealed baseline proof and six-part original facts, then evaluates current web role through current pure derive_contract, never old origin policy through a new active validator. Current admission remains original-readback-only/false/no-new-claim. Missing source, permission, proof link or failed current role is a scoped hold, not a positive installed proof or new job.",
     "Root kernel proof is actual UID0 observation under the three existing locks before/after effects, independent of publisher/consumer assertions. No caller JSON or capability object substitutes for kernel/ownership proof. Copy readset limits come from exact Root-authorized bounds; compare actual count/length/total before byte copies, with no fixed target member count.",
     "CurrentFacts configuration/policy/review_template/state/selection each resolve runtimeFacts of matching payload_type. Its observed reference binds fresh full installed raw bytes as evidence, not canonical readiness; authorised_payload is a full typed current V1 fact declaration directly authorized by requirements and current grant facts, not a parser translation or a file to install. Root independently binds both semantic fingerprints and authority. Only targetProposal actual payload refs identify files eligible for write. No retained_fields extraction, wrapper decode, numeric version retag or old prepared payload reading is allowed.",
     "For baseline actual CurrentWork observation the existing installed source reads its actual installed payloads; the new adoption actor records only directly obtained observations. Do not feed an authorized fact declaration into the installed engine or substitute it for actual observed config/state. Prepared/installed target checks use the actual canonical V1 target bytes and aligned target readers. This is an observation boundary, not an active dual-version adoption reader.",
@@ -4389,7 +4439,10 @@
     "Invocation aggregate is ONE CLOSED native-publisher-invocation-state-v1 shape with binding (actual seven-field OwnerBinding, NOT publisher integration binding), selection_sha256, capability, invocations, history, continuation,recovery_observation. Fresh history=[],continuation=null,recovery_observation=null; all future epochs use same shape. History contains only exact canonical V1 prior snapshots/refs with original capability/receipts, no cycles or converted historical bodies. Existing NPI per-call result/receipt validation remains owned validate_result; its privileged intent/terminal receipt keeps native-publisher-invocation-record-v1 unchanged. The aggregate uses ONLY distinct native-publisher-invocation-state-v1, not a second alias/reader. No receipt conversion or new per-call protocol is authorized.",
     "Continuation requires actual explicit Root-sealed SAME-operation grant and known terminal/stopped calls, matching original owner claim/selection/capability/record/receipts. Narrow pre-admission refusal recovery observes SAME original UUID and proves actual not-found with null receipt/response under original capability. Pending/running/unknown means observe/hold same UUID, no new invocation/rebinding/replay. Historical minimal1/version2 aggregate graphs keep original bytes/UUID/capability/unknown holds, effect selection returns historical-operation-reconciliation-required; no continuation construction/conversion or fresh same-unit attempt to bypass existing INVOCATIONS entry.",
     "Resource ceiling uses actual symphony_capacity.resource_values: positive integer cpu_millis/memory_bytes, nonnegative integer output_bytes, finite io_slots in exact positive eighths >=0.125 (integer slots positive). Actual reader remains mandatory for Python primitive type/nonfinite enforcement; JSON Schema mathematical integer permits 1.0. Preserve exact declared values, no rounding, higher ceiling, or retained reservation relabeling.",
-    "Publisher sample ACTUALLY MEASURES publisher_project_ids and owner_python_sha256 from actual selected validated native_policy, never operation.project_scope expectations or UID1000 Python proof. publisher_policy_provenance source_ref/phase/source_role/mode binds baseline to actual Root-sealed current policy/before; prepared to actual candidate pinned approved public spec/target validated by candidate code; installed to actual Root-sealed current policy/target. Parent source and module/dependency pins bind actual reader code. Final Root observation copies these exact measured fields/provenance from sample and verifies equality, never manufactures actor facts. Prepared facts are explicitly not installed observations. Existing seven semantic axes remain meaningful; per-unit snapshot.native_runtime six-field domain is separate, never a fake adoption-stage unit placeholder."
+    "Publisher sample ACTUALLY MEASURES publisher_project_ids and owner_python_sha256 from actual selected validated native_policy, never operation.project_scope expectations or UID1000 Python proof. publisher_policy_provenance source_ref/phase/source_role/mode binds baseline to actual Root-sealed current policy/before; prepared to actual candidate pinned approved public spec/target validated by candidate code; installed to actual Root-sealed current policy/target. Parent source and module/dependency pins bind actual reader code. Final Root observation copies these exact measured fields/provenance from sample and verifies equality, never manufactures actor facts. Prepared facts are explicitly not installed observations. Existing seven semantic axes remain meaningful; per-unit snapshot.native_runtime six-field domain is separate, never a fake adoption-stage unit placeholder.",
+    "The finite UID1000 consumer --capture-original uses the same canonical two-Ref stdin and an intake phase/settings whose stage is baseline. It returns ONLY the existing raw six-part _owner_qualification_proof result {spec,authority,intent,result,output,pool}, no new wrapper/kind. It qualifies actual original baseline source/runtime/Python/custody and exact selected original unit, calls actual original APIs, preserves all original bytes/state/selections and refuses prepared/installed/unknown/mismatched context. Root parent verifies actual UID/source/closure/transport/input/output pins BEFORE sealing raw data and constructing an independent baseline originalIntakeProof; Root never imports application code or trusts unqualified stdout.",
+    "For baseline/installed intake validation, existing phase.proofs.original_intake is the prior independent Root-sealed BASELINE originalIntakeProof for SAME operation and exact selected unit; its evidence is the exact raw original six-part observation. Baseline consumer reruns actual original reads and compares full snapshot equality; installed consumer reopens original evidence, qualifies actual NEW runtime via existing runtimeProof.evidence/currentWorkReadback, and calls only current pure role evaluation. No returned proof self-reference or operation-to-future-proof hash edge. No phase.proofs.current_work slot exists.",
+    "originalIntakeProof.configuration/current_work are outer-stage actual configuration/currentWorkReadback; original source/code/Python provenance belongs to the sealed baseline current_work/raw observations and original immutable refs. Installed originalIntakeProof.evidence reopens that baseline proof, while baseline evidence reopens the raw six-part observation. finished_pool is the original immutable terminal result Ref correlated by the actual original-source Pool/intent/result reader, NOT a fabricated Pool-row file. Original evidence may remain historical and true without current admission; current runtime evidence remains freshly qualified."
   ],
   "x-reference-targets": {
     "currentFacts.configuration": "runtimeFacts[payload_type=configuration]",
@@ -4421,7 +4474,7 @@
     "runtimeConfiguration.owner_intake_policy": "runtimePolicy",
     "runtimeConfiguration.native_review_template": "runtimeReviewTemplate",
     "phasePayload.proofs.kernel_before/kernel_after": "kernelProof",
-    "phasePayload.proofs.original_intake": "originalIntakeProof",
+    "phasePayload.proofs.original_intake": "originalIntakeProof (prior independent baseline observation as intake-validation input; later phase results retain their actual stage)",
     "phasePayload.proofs.installed_seven": "sevenConsumerProof",
     "phasePayload.proofs.activation": "activation",
     "runtimeProof.configuration": "runtimeConfiguration",
@@ -4439,6 +4492,7 @@
     "publisherUnitConfiguration.binding": "nativeIntegrationBinding",
     "invocationRecord.binding": "invocationOwnerBinding",
     "publisherNativeRuntime.source": "nativeTaskSource (same actual delivery-handoff V1 seven-field source)",
-    "publisherSample.publisher_policy_provenance.source_ref": "actual selected Root-sealed current native_policy (baseline/installed) or candidate approved public spec (prepared), not private publisher config body"
+    "publisherSample.publisher_policy_provenance.source_ref": "actual selected Root-sealed current native_policy (baseline/installed) or candidate approved public spec (prepared), not private publisher config body",
+    "originalIntakeProof.evidence": "baseline: raw original six-part qualification observation; installed: independent baseline originalIntakeProof"
   }
 }
