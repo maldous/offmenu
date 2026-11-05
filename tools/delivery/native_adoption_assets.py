@@ -383,7 +383,7 @@ class Reader:
                  and identity['kind']=='native-adoption-unit-identity-v1'
                  and type(identity['fingerprint']) is str and re.fullmatch('[0-9a-f]{64}',identity['fingerprint'])
                  and (identity['category'],identity['reader']) in (('native-unit','CurrentWork.gate_binding'),
-                     ('retained-intake','stokowski_prepare.owner_policy_web_intake')),'original_unit_identity')
+                     ('retained-intake','stokowski_prepare.owner_policy_qualification_record')),'original_unit_identity')
             need((unit['generation'] is None if identity['category']=='native-unit' else
                  type(unit['generation']) is str and re.fullmatch('[0-9a-f]{64}',unit['generation'])), 'original_generation_category')
             for ref in (identity['evidence'],unit['sourceRef']):

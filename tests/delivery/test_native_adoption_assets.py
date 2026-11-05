@@ -112,6 +112,17 @@ class AssetsTests(unittest.TestCase):
         self.phase['phase']='prepare'
         self.prepare_phase_ref=original_ref('prepare-phase',fixtures.m.wire(self.phase))
         self.observed={str(p):p.read_bytes() for p in self.fixture.base.rglob('*') if p.is_file() and '.git' not in p.parts}
+        # The sealer also stores synthetic witnesses in its separate evidence root.
+        # Supply only declared current observations, with their exact pinned bytes.
+        roots=[self.fixture.base.resolve()]
+        if hasattr(self.fixture,'evidence'):roots.append(self.fixture.evidence.resolve())
+        for ref in self.facts['provenance']['current_observations']:
+            if ref['path'] in self.observed:continue
+            path=Path(ref['path'])
+            self.assertTrue(any(path.resolve().is_relative_to(root) for root in roots))
+            raw=path.read_bytes()
+            self.assertEqual(a.sha(raw),ref['sha256'])
+            self.observed[ref['path']]=raw
         for unit in self.facts['original_units']:
             for name in ('original_qualification','original_attempt'):
                 self.observed.pop(unit[name]['path'],None)
@@ -228,6 +239,36 @@ class AssetsTests(unittest.TestCase):
             header['required']['recovery']['selected_readback']['installed']['UNIT-1'])
         with self.assertRaisesRegex(a.Refused,'boundary_expectation_agreement'):
             reader.selection_purposes(current,self.op,list(selections),selections,selections)
+
+    def test_retained_identity_requires_original_qualification_record_reader(self):
+        for reader_name in ('stokowski_prepare.owner_policy_qualification_record',
+                            'stokowski_prepare.owner_policy_web_intake'):
+            with self.subTest(reader=reader_name):
+                current=copy.deepcopy(self.facts);proposal=copy.deepcopy(self.proposal)
+                observed=dict(self.observed);unit=current['original_units'][0]
+                original_identity=unit['identityRef'];identity=self.read(original_identity)
+                identity.update(category='retained-intake',reader=reader_name)
+                raw=a.wire(identity);path=str(self.fixture.base/'retained-identity')
+                observed[path]=raw;unit['identityRef']=dict(path=path,sha256=a.sha(raw))
+                unit['generation']='d'*64
+                def bind_identity(value):
+                    if isinstance(value,dict):
+                        for key,child in value.items():
+                            if key=='original_identity' and child==original_identity:value[key]=unit['identityRef']
+                            else:bind_identity(child)
+                    elif isinstance(value,list):
+                        for child in value:bind_identity(child)
+                bind_identity(current['semantic_consumers'])
+                header=self.read(proposal['selected_header'])
+                header['rows'][0]['invariant_generation']=unit['generation']
+                raw=a.wire(header);path=str(self.fixture.base/'retained-header')
+                observed[path]=raw;proposal['selected_header']=dict(path=path,sha256=a.sha(raw))
+                reader=a.Reader(observed,self.package)
+                if reader_name=='stokowski_prepare.owner_policy_qualification_record':
+                    reader.typed_inputs(self.op,current,proposal)
+                else:
+                    with self.assertRaisesRegex(a.Refused,'original_unit_identity'):
+                        reader.typed_inputs(self.op,current,proposal)
 
     def test_original_refs_stay_mutable_data_and_are_never_read_by_either_reader(self):
         originals=[unit[name] for unit in self.facts['original_units']
