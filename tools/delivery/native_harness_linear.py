@@ -117,32 +117,29 @@ def _work_acceptance(value):
 def validate_new_work_policy(value):
     """Pure optional owner-policy field validator; grants never come from a packet."""
     require(type(value) is dict and set(value) == {'version', 'grants'}
-            and type(value['version']) is int and value['version'] in (1, 2)
+            and type(value['version']) is int and value['version'] == 1
             and type(value['grants']) is list and 1 <= len(value['grants']) <= 32,
             'new_work_not_delegated')
     identities = {}
-    selector = 'parent_id' if value['version'] == 1 else 'parent_role'
     for grant in value['grants']:
         extra = {'web_role', 'initial_state'} if type(grant) is dict and 'web_role' in grant else set()
-        require(type(grant) is dict and set(grant) == {selector, 'project_id', 'team_id',
+        require(type(grant) is dict and set(grant) == {'parent_role', 'project_id', 'team_id',
                     'producer', 'scope', 'rights', 'acceptance'} | extra, 'new_work_grant_shape')
         if extra:
-            require(value['version'] == 2 and type(grant['web_role']) is str
+            require(type(grant['web_role']) is str
                     and re.fullmatch('[a-z][a-z0-9-]{0,63}', grant['web_role'])
                     and type(grant['scope']) is list and len(grant['scope']) <= 6, 'new_work_web_role')
             _work_initial_state(grant['initial_state'])
-        for key in (('parent_id', 'project_id', 'team_id') if value['version'] == 1
-                    else ('project_id', 'team_id')):
+        for key in ('project_id', 'team_id'):
             uuid(grant[key])
-        if value['version'] == 2:
-            require(grant['parent_role'] == 'native-coding-v1', 'new_work_parent_role')
+        require(grant['parent_role'] == 'native-coding-v1', 'new_work_parent_role')
         _work_paths(grant['scope']); _work_acceptance(grant['acceptance'])
         producer = grant['producer']
         require(type(producer) is dict and set(producer) == {'kind', 'source_path', 'source_sha256'}
                 and producer['kind'] in ('agent', 'code-test', 'windmill', 'service'), 'new_work_producer')
         _work_paths([producer['source_path']]); _sha(producer['source_sha256'])
         require(grant['rights'] == 'source-only-synthetic', 'new_work_rights_or_acceptance')
-        identity = fingerprint({k: grant[k] for k in (selector, 'project_id', 'team_id', 'producer')})
+        identity = fingerprint({k: grant[k] for k in ('parent_role', 'project_id', 'team_id', 'producer')})
         for previous in identities.get(identity, []):
             require(('web_role' in grant or 'web_role' in previous)
                     and not set(grant['scope']) & set(previous['scope']), 'new_work_grant_scope')
@@ -173,7 +170,7 @@ def _work_web_grant(policy, grant, proposal):
 
 
 def _admitted_native_parent(current, binding, handoff):
-    """Version2 derives role from the original native admission, never ancestry.
+    """Canonical V1 derives role from actual native admission, never ancestry.
 
     Planning may precede durable child selection. The adapter additionally
     rechecks the exact selected packet/binding before any provider read/write.
@@ -246,12 +243,10 @@ def _new_work_action(current, binding, packet):
             and current.config['source_sha256'].get(producer['source_path']) == producer['source_sha256'],
             'new_work_producer_pin')
     _sha(producer['source_sha256'])
-    role = (_admitted_native_parent(current, binding, handoff)
-            if delegation['version'] == 2 else None)
+    role = _admitted_native_parent(current, binding, handoff)
     matches = []
     for grant in delegation['grants']:
-        selected = (grant['parent_id'] == proposal['parent_id'] if delegation['version'] == 1 else
-                    grant['parent_role'] == role and grant['project_id'] == binding.project_id)
+        selected = grant['parent_role'] == role and grant['project_id'] == binding.project_id
         if selected and all(grant[k] == proposal[k] for k in ('project_id', 'team_id', 'producer')):
             matches.append(grant)
     if len(matches) > 1:
@@ -274,7 +269,8 @@ def plan_native_linear(current, binding, packet):
     """Existing planner plus one optional warranted-work action; no execution.
 
     Both normal graph planning and its Linear adapter selection use this entry.
-    Old packets retain the original planner and exact action identities.
+    Packets without new-work retain their planner and exact action identities.
+    Current warranted-work policies use only canonical V1 admitted-role grants.
     """
     from linear_delivery import plan_delivery
     request = {k: v for k, v in packet['linear'].items() if k != 'new_work'}

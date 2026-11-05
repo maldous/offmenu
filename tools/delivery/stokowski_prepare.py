@@ -1809,7 +1809,7 @@ def owner_policy_delivery_preflight(current, policy, identifier, contract=None, 
         'Install the reviewed '+profile+' producer, command and terminal reader.')
     reference=config.get('native_review_template')
     need(reference is not None,'review','Root/independent-review',
-        'Seal a native-review-template-v2 for this owner/control and an independent reviewer.')
+        'Seal a native-review-template-v1 for this owner/control and an independent reviewer.')
     try:
         current.private(reference['path']);template=worker.pinned_record(reference)
     except (AdmissionError,OSError,KeyError,TypeError,ValueError) as error:
@@ -1817,7 +1817,7 @@ def owner_policy_delivery_preflight(current, policy, identifier, contract=None, 
     static={'schema','owner','reviewer_owner','project_id','source_head','source_sha256','installation_sha256',
         'source_root','validation_receipt_name','provider','model','effort','resources','acceptance',
         'timeout_seconds','require_stopped_child','role','producer'}
-    need(type(template) is dict and set(template)==static and template['schema']=='native-review-template-v2'
+    need(type(template) is dict and set(template)==static and template['schema']=='native-review-template-v1'
         and template['role']=='native-review-read-only'
         and all(template[k]==config[k] for k in ('owner','source_head','source_sha256','installation_sha256'))
         and all(template[k]=='derived' for k in ('project_id','source_root','resources','acceptance')),
