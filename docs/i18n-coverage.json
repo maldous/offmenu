@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4092,
+  "messages": 4100,
   "arabicTranslated": 643,
-  "arabicMissing": 3449,
+  "arabicMissing": 3457,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -1281,6 +1281,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "./achievement-eligibility.js": {
+      "sources": [
+        "apps/web/src/checkout-award-contract.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "./admin-mcp.mjs": {
       "sources": [
         "apps/web/server/handler.mjs",
@@ -1399,6 +1406,13 @@
       "sources": [
         "apps/web/server/handler.mjs",
         "apps/web/server/integrations.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./checkout-award-contract.js": {
+      "sources": [
+        "apps/web/src/private-award-ledger-port.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -8263,6 +8277,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Earned trophies": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Eaten (%) · optional": {
       "sources": [
         "apps/web/assets/index.html",
@@ -14860,6 +14881,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "No trophies earned yet. Pick a milestone below to get started.": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "No updates yet.": {
       "sources": [
@@ -23947,6 +23975,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "These kitchen trophies stay private. They do not appear on your public profile.": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "These tools accept measured or private inputs. Sign in through My kitchen before using an action that stores information.": {
       "sources": [
         "apps/web/assets/data-workspace.html",
@@ -24340,6 +24375,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Trophies to earn": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Trust, privacy & support": {
@@ -26074,6 +26116,13 @@
     "You choose the values. No calorie or weight-loss targets are prescribed. Incomplete logs cannot establish whether a goal was met.": {
       "sources": [
         "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "You have earned all the kitchen trophies shown here.": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -29039,6 +29088,13 @@
     "tree nuts": {
       "sources": [
         "apps/web/src/ingredients.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "trophy-cabinet trophy-list": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
