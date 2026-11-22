@@ -48,6 +48,7 @@ export function mountHelp(d=globalThis.document,w=globalThis.window) {
   }
   function route(focus){
     const id=getId(), topic=articles.find(t=>t.id===id);
+    if(id==='matches'){showListing();if(focus)list.focus();return;}
     if(!topic){const unknown=!!id&&id!=='topics';if(unknown){query.value='';previouslyOpened=null;}showListing({focus,unknown});return;}
     previouslyOpened=id;list.hidden=true;back.hidden=false;body.hidden=false;
     for(const t of articles)t.el.hidden=t!==topic;
@@ -61,6 +62,7 @@ export function mountHelp(d=globalThis.document,w=globalThis.window) {
   clear.addEventListener('click',()=>{query.value='';search();query.focus();});
   // Native anchors support copying and reload; search words never enter history or the URL.
   w.addEventListener('hashchange',()=>route(true));
+  d.querySelector('a.skip[href="#topics"]')?.setAttribute('href','#matches');
   finder.hidden=false;route(false);
   const initialId=getId(), initialTopic=articles.find(topic=>topic.id===initialId);
   const navigation=w.performance?.getEntriesByType?.('navigation')?.[0];
