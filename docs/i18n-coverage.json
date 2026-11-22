@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
+  "messages": 4038,
   "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "arabicMissing": 3463,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -2741,6 +2741,13 @@
       "classification": "heuristic-candidate"
     },
     "A served batch cannot be undone. Correct its servings instead.": {
+      "sources": [
+        "apps/web/src/cooking-model.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "A serving cannot be before the cooking date.": {
       "sources": [
         "apps/web/src/cooking-model.js"
       ],
