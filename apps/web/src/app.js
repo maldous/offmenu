@@ -133,8 +133,9 @@ function download(filename,data){const blob=new Blob([JSON.stringify(data,null,2
 const PANTRY_BACKUP_MAX_BYTES=20_000_000;
 $('export').onclick=()=>{try{const backup=createPantryBackup({inventory:lots,profile,products,recipes,selections},{accountId:user?.id});if(new Blob([JSON.stringify(backup,null,2)]).size>PANTRY_BACKUP_MAX_BYTES)throw Error(t('Pantry backup exceeds 20 MB.'));download('offmenu-pantry.json',backup);}catch(e){msg(e.message);}};
 async function readJSON(input,maxBytes=2_000_000){const f=input.files[0];if(!f)return null;if(f.size>maxBytes)throw Error(maxBytes===PANTRY_BACKUP_MAX_BYTES?t('Pantry backup exceeds 20 MB.'):t('File must be under 2 MB.'));return JSON.parse(await f.text());}
-$('restore').onchange=async()=>{const started=requestIdentity;try{
- const v=await readJSON($('restore'),PANTRY_BACKUP_MAX_BYTES);if(!v)return;
+let restoreSelectionGeneration=0;
+$('restore').onchange=async()=>{const started=requestIdentity,generation=++restoreSelectionGeneration;try{
+ const v=await readJSON($('restore'),PANTRY_BACKUP_MAX_BYTES);if(!v||generation!==restoreSelectionGeneration)return;
  if(requestIdentity!==started)throw Error(t('Account changed. Retry from your current account.'));
  const {inventory:next,state}=restorePantryBackup(v,{accountId:user?.id});
  if(lots.length&&!confirm(t('Replace your pantry with this backup?')))return;
@@ -146,7 +147,8 @@ $('restore').onchange=async()=>{const started=requestIdentity;try{
  catch(error){let rollbackFailed=false;for(const [key,,previous]of written.reverse()){try{if(previous===null)localStorage.removeItem(key);else localStorage.setItem(key,previous);}catch{rollbackFailed=true;}}if(rollbackFailed)throw Error(t('Backup restore failed and browser storage could not be fully restored. Keep your backup and reload before making changes.'));throw error;}
  lots=next;profile=nextProfile;if(state){products=state.products;recipes=state.recipes;selections=state.selections;}
  markDirty();if(state)loadProfile();pantry();findMeals();msg(t('Backup restored in this browser. Save to cloud to back it up.'));
-}catch(e){msg(e.message);}finally{$('restore').value='';}};
+}catch(e){if(generation===restoreSelectionGeneration)msg(requestIdentity===started?e.message:t('Account changed. Retry from your current account.'));}
+finally{if(generation===restoreSelectionGeneration&&requestIdentity===started)$('restore').value='';}};
 $('recipe-import').onchange=async()=>{try{const v=await readJSON($('recipe-import'));if(!v)return;const imported=validateRecipes(v);const next=[...new Map([...recipes,...imported].map(r=>[r.id,r])).values()];localStorage.setItem(RECIPES,JSON.stringify(next));recipes=next;markDirty();findMeals();msg(t('Recipes imported.'));}catch(e){msg(e.message);}finally{$('recipe-import').value='';}};
 function connectivity(){setLocalizedText($('connection'),demoMode?t('Demo kitchen · separate sample data.'):navigator.onLine?user?t('Signed in · automatic cloud saves; local copy available offline.'):t('Guest pantry · saved in this browser.'):t('Offline · Pantry and downloaded recipes work. New product and shop lookups need internet.'));}window.addEventListener('online',connectivity);window.addEventListener('offline',connectivity);
 let applicationDefaults={country:'',units:'metric',servings:2};
