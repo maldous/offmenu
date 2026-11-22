@@ -7,10 +7,10 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
  const panel=$('recipe-copies'),controls=$('recipe-copy-controls'),preview=$('recipe-copy-preview');
  const file=$('recipe-copy-import'),dialog=$('account-dialog'),requests=previewRequests(identity);
  const status=$('recipe-copy-status'),inbox=$('recipe-copy-inbox');
- let generation=0,activeMessage=null,refreshId=0;
+ let generation=0,activeMessage=null,refreshId=0,portablePreview=false;
  const element=(tag,label)=>{const node=document.createElement(tag);node.textContent=label;return node;};
  const button=(label,click)=>{const node=element('button',label);node.type='button';node.className='outline';node.onclick=click;return node;};
- function cancel(){requests.cancel();activeMessage=null;preview.replaceChildren();file.value='';}
+ function cancel(){requests.cancel();activeMessage=null;portablePreview=false;preview.replaceChildren();file.value='';}
  function closePortable(){
   const active=document.activeElement;
   const ownsFocus=active===file||preview.contains(active);
@@ -40,11 +40,21 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
    }catch(e){if(valid(revision)){close();status.textContent=e.message;}}
   }),button(t('Cancel'),close));
  }
+ // An inline portable preview owns Escape only while its own controls have focus.
+ preview.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||
+     event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||
+     !portablePreview||!dialog.open||!panel.open||file.disabled||!available()||
+     !preview.contains(event.target)||!preview.contains(document.activeElement))return;
+  event.preventDefault();
+  event.stopPropagation();
+  closePortable();
+ });
  file.oncancel=closePortable;
  file.onchange=async()=>{
   if(!available()||!dialog.open||!panel.open)return;
   const revision=file.files[0];if(!revision){cancel();return;}
-  const valid=requests.start(revision);activeMessage=null;
+  const valid=requests.start(revision);activeMessage=null;portablePreview=true;
   preview.replaceChildren(button(t('Cancel'),closePortable));
   try{
    const data=await readFile(file);
@@ -68,7 +78,7 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
    if(m.recipient===owner){
     inbox.append(button(t('Preview recipe copy')+' · '+m.sender,async()=>{
      if(!current())return;
-     const valid=requests.start(m.revision);activeMessage=m;
+     const valid=requests.start(m.revision);activeMessage=m;portablePreview=false;
      preview.replaceChildren(button(t('Cancel'),cancel));
      const live=async()=>{
       const list=await api('/messages');

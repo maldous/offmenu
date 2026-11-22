@@ -106,3 +106,30 @@ test('late portable error preserves focus in private flow and both cancels save 
  assert.equal(document.activeElement,f.at('recipe-copy-import'));
  assert.deepEqual([f.privateConfirms.length,f.portableConfirms.length],[0,0]);
 });
+
+test('Escape dismisses only the portable preview that owns focus, not its picker or other form',async t=>{
+ const f=review(t);
+ await f.choose('recipe-import',privateFile);
+ const pending=Promise.withResolvers();
+ const reading=f.choose('recipe-copy-import',{size:16,text:()=>pending.promise});
+ const preview=f.at('recipe-copy-preview');
+ let prevented=0,stopped=0;
+ function escape(target,extra={}){
+  preview.dispatchEvent({type:'keydown',key:'Escape',target,
+   preventDefault(){prevented++;},stopPropagation(){stopped++;},...extra});
+ }
+ const picker=f.at('recipe-copy-import'),privateInput=f.at('recipe-import');
+ escape(picker);
+ privateInput.focus();escape(privateInput);
+ const cancel=preview.children[0];cancel.focus();escape(cancel,{isComposing:true});
+ assert.deepEqual([prevented,stopped],[0,0]);
+ assert.equal(preview.children.length,1);
+ escape(cancel);
+ assert.deepEqual([prevented,stopped],[1,1]);
+ assert.equal(document.activeElement,picker);
+ assert.equal(preview.children.length,0);
+ pending.resolve(portableFile);await reading;
+ assert.equal(preview.children.length,0);
+ assert.equal(f.at('recipe-import-save').hidden,false);
+ assert.deepEqual([f.privateConfirms.length,f.portableConfirms.length],[0,0]);
+});
