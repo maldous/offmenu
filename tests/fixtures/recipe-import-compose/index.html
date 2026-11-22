@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OffMenu recipe import review</title>
+<style>
+body{font:1rem/1.5 system-ui,sans-serif;max-width:48rem;margin:auto;padding:1rem}
+dialog{position:static;width:auto;margin:0;padding:1rem;border:1px solid #777}
+section,details{border:1px solid #777;border-radius:.5rem;padding:1rem;margin:1rem 0}
+label,input,button{display:block;margin:.5rem 0}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+</style>
+<script type="module" src="./review.mjs"></script>
+</head>
+<body>
+<h1 id="review-title">Review two recipe import paths</h1>
+<p id="review-note">Local fixture only. Choose synthetic recipes to see the previews. Confirmation saves nothing.</p>
+<dialog id="account-dialog" open aria-labelledby="review-title" aria-describedby="review-note">
+<section aria-labelledby="private-heading">
+<h2 id="private-heading">Private recipe import</h2>
+<p id="private-help">Use your own OffMenu recipe JSON array. This is not a shared recipe copy file.</p>
+<label for="recipe-import">Choose private recipe JSON</label>
+<input id="recipe-import" type="file" accept="application/json,.json" aria-describedby="private-help">
+<div id="recipe-import-preview"><ul id="recipe-import-titles"></ul>
+<button id="recipe-import-save" type="button" hidden>Review private import confirmation</button>
+<button id="recipe-import-cancel" type="button" hidden>Cancel private import</button></div>
+<p id="recipe-import-status" role="status" aria-atomic="true"></p>
+</section>
+<details id="recipe-copies" open>
+<summary>Shared recipe copy import</summary>
+<p id="portable-help">Use a versioned OffMenu shared recipe file. Only recipe fields are carried over.</p>
+<label for="recipe-copy-import">Choose a shared recipe copy file</label>
+<input id="recipe-copy-import" type="file" accept="application/json,.json" aria-describedby="portable-help">
+<div id="recipe-copy-controls"></div><div id="recipe-copy-inbox"></div>
+<div id="recipe-copy-preview"></div>
+<p id="recipe-copy-status" role="status" aria-atomic="true"></p>
+</details>
+</dialog>
+</body>
+</html>

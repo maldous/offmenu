@@ -2,7 +2,7 @@ import {t} from './i18n.js';
 import {recipeCopy,previewRequests,addIndependentCopies} from './recipe-copy.js';
 const PORTABLE_COPY_SCHEMA = 'offmenu.recipe-copy/1';
 
-export function setupRecipeCopies({identity,available,onlineAccount,recipes,save,download,readFile,request}){
+export function setupRecipeCopies({identity,available,onlineAccount,recipes,save,download,readFile,request,receiveOnly=false}){
  const $=id=>document.getElementById(id);
  const panel=$('recipe-copies'),controls=$('recipe-copy-controls'),preview=$('recipe-copy-preview');
  const file=$('recipe-copy-import'),dialog=$('account-dialog'),requests=previewRequests(identity);
@@ -19,7 +19,7 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
  }
  function reset(){file.disabled=true;generation++;refreshId++;cancel();controls.replaceChildren();inbox.replaceChildren();status.textContent='';}
  const pref=()=> 'offmenu-recipe-notices-'+(onlineAccount()||'local');
- const notify=message=>{if(localStorage.getItem(pref())!=='off')status.textContent=message;};
+ const notify=message=>{if(receiveOnly||localStorage.getItem(pref())!=='off')status.textContent=message;};
  async function api(path,method='GET',body){
   const response=await request('/api/kitchens'+path,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
   if(!response.ok)throw Error(t('Kitchen access unavailable'));
@@ -93,6 +93,7 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
   reset();if(!dialog.open||!panel.open)return;
   if(!available()){status.textContent=t('Return to my private kitchen');return;}
   file.disabled=false;
+  if(receiveOnly)return;
   const scope=generation,owner=onlineAccount(),current=()=>scope===generation&&available()&&dialog.open&&panel.open;
   const picker=element('select','');picker.multiple=true;picker.setAttribute('aria-label',t('Recipes to copy'));
   for(const r of recipes())picker.add(new Option(r.title,r.id));
@@ -150,7 +151,7 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
  const open=()=>{const pending=render(),scope=generation;pending.catch(e=>{if(scope===generation)status.textContent=e.message;});};
  panel.addEventListener('toggle',open);dialog.addEventListener('close',reset);
  dialog.addEventListener('toggle',()=>{if(dialog.open&&panel.open)open();});
- setInterval(()=>{if(dialog.open&&panel.open&&available()&&onlineAccount()&&!document.hidden){
+ if(!receiveOnly)setInterval(()=>{if(dialog.open&&panel.open&&available()&&onlineAccount()&&!document.hidden){
   const scope=generation;void refreshInbox(scope).catch(e=>{if(scope===generation){cancel();status.textContent=e.message;}});
  }},15000);
  return {reset};
