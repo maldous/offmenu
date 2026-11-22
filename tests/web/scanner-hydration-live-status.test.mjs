@@ -18,6 +18,7 @@ test('deferred lookup reconciles once on visible return or receipt close, preser
   let release, speech=0;const deferred=new Promise(r=>release=r),current={items:[],mode:'shelf'};
   let seq=0;
   const context={$:el,KEY:'fictional',requestIdentity:{},editingId:null,session:current,
+   requestAnimationFrame:()=>1,
    document:{querySelector(){return el('finish-dialog').open?el('finish-dialog'):null},querySelectorAll(){return []}},
    canEditCheckout:()=>true,scannerScopeMatches:()=>true,scannerHandoffOperations:[],scannerHandoffReceipts:{},
    makeAutoLot:(code,p)=>({id:String(++seq),barcode:code,name:p?.name||'Pending'}),mappedIngredient:()=>null,trustedIngredient:()=>false,
