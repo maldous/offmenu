@@ -381,7 +381,10 @@ def _off_nutrient_projection(row, permitted_fields):
                       value.lower() in ('tr', 'trace') else 'invalid-numeric-amount')
         if reason is None and number is None:
             reason = 'missing-or-empty-amount'
-        if reason is None and number < 0:
+        # Underflow can round a negative to zero. The significand determines
+        # its true sign even when the source exponent exceeds Decimal's range.
+        if reason is None and (number < 0 or
+                (number == 0 and Decimal(str(value).lower().partition('e')[0]) < 0)):
             reason = 'negative-nutrient-amount'
         if reason is None and basis is None:
             reason = 'source-basis-unknown-or-unsupported'
