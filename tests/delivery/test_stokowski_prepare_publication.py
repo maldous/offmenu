@@ -129,7 +129,8 @@ class PublicationTests(unittest.TestCase):
                               ('request', 'request.json'), ('provider_requirements', 'provider.json')]:
             self.packet[key] = self.ref(self.qualified / filename)
         paths = [self.qualified / n for n in ('config.json', 'manifest.json', 'request.json',
-                                             'provider.json', 'observation.json', 'catalog.json')]
+                                             'provider.json', 'observation.json')]
+        paths += [self.catalog]
         paths += [self.root / 'installation.json', self.source / 'tools/delivery/capacity-policy.json',
                   Path(self.config['repository_claim']['path']), Path(self.config['repository_claim']['binding_path'])]
         self.packet['inputs'] = {str(p): self.sha(p) for p in paths}
@@ -141,6 +142,66 @@ class PublicationTests(unittest.TestCase):
         self.write(self.handoff_path, self.handoff)
         self.handoff_sha = self.sha(self.handoff_path)
 
+    def bind_successor(self, current, review, outcome=None):
+        """Retarget only temporary fixture records to an existing terminal unit."""
+        from stokowski_adapter import file_sha
+        from symphony_capacity import digest
+        self.source = prepare.SOURCE
+        self.root = current.root
+        self.qualified = self.root/'successor-qualified'
+        self.runtime = self.root/'successor-task'
+        self.coordinator = current.runtime
+        self.catalog = current.catalog
+        self.catalog_before = self.catalog.read_bytes()
+        self.owner = current.config['owner']
+        self.base = current.config['source_head']
+        self.branch = 'feature/test-current'
+        self.issue = dict(identifier='UIF-231', uuid='00000000-0000-4000-8000-000000000231',
+                          project_id=prepare.PROJECT)
+        if outcome is not None:
+            self.issue = outcome
+        self.scope = ['tests/successor231.py']
+        task = self.manifest['tasks'].pop('UIF-106')
+        task.update(issue_id=self.issue['uuid'], owner=self.owner, allowed_paths=self.scope)
+        self.manifest.update(branch=self.branch, base_revision=self.base, project_id=self.issue['project_id'], tasks={self.issue['identifier']:task})
+        self.write(self.qualified/'manifest.json', self.manifest)
+        self.write(self.qualified/'request.json', dict(prompt='Explicit synthetic successor',timeout_seconds=60))
+        self.write(self.qualified/'provider.json', dict(requested_model='gpt-6.1-sol',requested_effort='medium',
+            route='codex-chatgpt',session_ceiling=8,max_age_seconds=300,checked_at_max_future_skew_seconds=5))
+        self.write(self.qualified/'observation.json', dict(id='123',login='synthetic'))
+        claim_path = self.qualified/'repository-claim.json'
+        binding_path = self.qualified/'bound/selected-binding.json'
+        binding = dict(owner=self.owner,repository='synthetic/offmenu',issue_id=self.issue['uuid'])
+        self.write(binding_path,binding)
+        self.write(claim_path,dict(owner=self.owner,directory=str(binding_path.parent),binding_sha256=digest(binding)))
+        selected = dict(runtime_root=str(self.root),task_runtime=str(self.runtime),
+            coordinator_runtime=str(self.coordinator),catalog_path=str(self.catalog))
+        self.config.update(owner=self.owner,selected_current=selected,
+            caller_association=dict(self.caller,authenticated_observation=self.ref(self.qualified/'observation.json')),
+            repository_claim=dict(self.ref(claim_path),binding_path=str(binding_path),
+                binding_sha256=file_sha(binding_path),binding_identity_sha256=digest(binding)))
+        entry = current.state['references'][review['issue']]
+        self.packet.update(origin='qualified-successor-v1', expires_at=time.time()+600, owner=self.owner,scope=self.scope,
+            execution_outcome=self.issue,selected_current=selected,
+            trigger=dict(issue=review['issue'],entry=entry,unit_binding=review['unit_binding'],review_sha256=digest(review)),
+            source=dict(repository='synthetic/offmenu',source_checkout=str(self.source),base=self.base,branch=self.branch),
+            installation=dict(manifest_path=str(self.root/'installation.json'),
+                manifest_sha256=file_sha(self.root/'installation.json'),source_revision=current.config['source_head'],
+                installed_files_verified_statically=len(current.config['source_sha256'])))
+        # The real fixture's installation has its own immutable source identity.
+        installation = json.loads((self.root/'installation.json').read_text())
+        self.packet['installation'].update(source_revision=installation['source_revision'],
+            installed_files_verified_statically=len(installation['installed_source_sha256']))
+        self.handoff.update(directory=str(self.qualified),execution_outcome=self.issue,source_base=self.base)
+        self.repin()
+        config = dict(current.config,qualified_successor=self.ref(self.handoff_path))
+        self.write(self.coordinator/'current.json',config)
+        current.config = config
+        current.config_sha = file_sha(self.coordinator/'current.json')
+        current.state['config_sha256'] = current.config_sha
+        current.save()
+        current.refresh()
+
     def publish(self, **overrides):
         arguments = dict(handoff_sha256=self.handoff_sha, authenticated_caller=self.authenticated,
                          provider_proof=self.provider)
@@ -150,6 +211,30 @@ class PublicationTests(unittest.TestCase):
     def assert_unexposed(self):
         self.assertEqual(self.catalog.read_bytes(), self.catalog_before)
         self.assertEqual(self.snapshot(self.coordinator), self.original_coordinator)
+
+    def test_legacy_unrelated_scope_still_has_original_refusal(self):
+        task = self.manifest['tasks']['UIF-106']
+        task['allowed_paths'] = ['tools/delivery/stokowski_adapter.py']
+        self.packet['scope'] = task['allowed_paths']
+        self.write(self.qualified/'manifest.json', self.manifest)
+        self.repin()
+        with self.assertRaisesRegex(AdmissionError, 'publication_task_binding'):
+            self.publish()
+        self.provider.assert_not_called()
+        self.assert_unexposed()
+
+    def test_typed_scope_requires_owner_binding_before_any_publication(self):
+        task = self.manifest['tasks']['UIF-106']
+        task.update(stage='validation', allowed_paths=[], input_paths=['tools/delivery/stokowski_adapter.py'],
+                    stage_binding=dict(entry={}, identity='0'*64, inputs={}))
+        self.packet.update(stage='validation', scope=task['input_paths'])
+        self.write(self.qualified/'manifest.json', self.manifest)
+        self.repin()
+        with self.assertRaisesRegex(AdmissionError, 'publication_stage_owner_binding'):
+            self.publish()
+        self.provider.assert_not_called()
+        self.assert_unexposed()
+        self.assertFalse(self.runtime.exists())
 
     def test_publish_then_duplicate_is_immutable_and_preserves_existing_owner(self):
         self.assertEqual(self.publish()['status'], 'published')
@@ -170,6 +255,41 @@ class PublicationTests(unittest.TestCase):
         self.assertEqual(set(json.loads((self.runtime / 'current-admission.json').read_bytes())),
             {'version', 'owner', 'issue', 'issue_id', 'source', 'manifest_sha256', 'request_sha256',
              'policy_sha256', 'installation_sha256', 'inputs'})
+
+    def test_publication_pins_controller_claim_after_active_owner_changes(self):
+        from offmenu.delivery.integration import Controller
+        from offmenu.delivery.engine import atomic
+        claim_root = self.source/'.delivery/integration'
+        binding = dict(version=1,repository='maldous/offmenu',pr_number=172,
+            issue_id=self.issue['uuid'],owner=self.owner,head_branch=self.branch,
+            head='a'*40,base='b'*40,tree='c'*40,policy_sha256='d'*64,
+            capacity_policy_sha256='e'*64,validation_operation_key='f'*64,
+            outputs={'tests/fixture.py':'1'*64})
+        # Bootstrap from the preexisting legacy fixture; it remains immutable.
+        self.write(claim_root/'bound/binding.json',json.loads((claim_root/'bound/selected-binding.json').read_text()))
+        self.write(claim_root/'bound/state.json',dict(status='prepared'))
+        controller = Controller(claim_root/'published',binding,claim_root)
+        with controller.ownership():
+            atomic(controller.directory/'state.json',dict(status='prepared'))
+        evidence = controller.directory/'repository-claim.json'
+        binding_path = controller.directory/'binding.json'
+        self.config['repository'] = binding['repository']
+        self.packet['source']['repository'] = binding['repository']
+        self.config['repository_claim'] = dict(self.ref(evidence),binding_path=str(binding_path),
+            binding_sha256=self.sha(binding_path),binding_identity_sha256=digest(binding))
+        self.repin()
+        frozen = {p:p.read_bytes() for p in (evidence,binding_path,claim_root/'repository-claim.json')}
+        successor = Controller(claim_root/'successor',dict(binding,head='9'*40),claim_root)
+        with successor.ownership():
+            atomic(successor.directory/'state.json',dict(status='prepared'))
+        self.assertEqual(self.publish()['status'],'published')
+        published = self.snapshot(self.root)
+        with successor.ownership():
+            pass
+        self.assertEqual(self.publish()['status'],'duplicate')
+        self.assertEqual(self.snapshot(self.root),published)
+        for path, raw in frozen.items():
+            self.assertEqual(path.read_bytes(),raw)
 
     def test_saved_json_uid_and_owner_strings_cannot_authenticate(self):
         for value in (None, self.caller, self.owner, 1000):
@@ -255,10 +375,16 @@ class PublicationTests(unittest.TestCase):
         self.assert_unexposed()
 
     def test_overlapping_catalog_scope_is_refused(self):
+        self.overlapping_catalog_scope()
+
+    def test_fake_approved_metadata_cannot_release_catalog_scope(self):
+        self.overlapping_catalog_scope(fake_approved=True)
+
+    def overlapping_catalog_scope(self, fake_approved=False):
         other = self.root / 'other'
         self.write(other / 'manifest.json', self.manifest)
         self.write(other / 'current-admission.json',
-                   dict(manifest_sha256=self.sha(other / 'manifest.json')))
+                   dict(manifest_sha256=self.sha(other / 'manifest.json'), approved=fake_approved))
         entry = dict(issue='UIF-107', issue_id='synthetic-other', runtime=str(other),
                      admission_sha256=self.sha(other / 'current-admission.json'))
         self.write(self.catalog, dict(version=1, entries=[entry]))

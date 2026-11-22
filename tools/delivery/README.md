@@ -16,7 +16,10 @@ python3.12 scripts/bootstrap_delivery.py --check
 .venv-delivery/bin/python -m offmenu.delivery discover
 .venv-delivery/bin/python -m offmenu.delivery check
 .venv-delivery/bin/python scripts/check_final_layout.py
-.venv-delivery/bin/python -m unittest discover -s tests/delivery -v
+GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=gc.auto GIT_CONFIG_VALUE_0=0 \
+  GIT_CONFIG_KEY_1=maintenance.auto GIT_CONFIG_VALUE_1=false \
+  PYTHONPATH="$PWD/src:$PWD/tools/delivery" \
+  .venv-delivery/bin/python -m unittest discover -s tests/delivery -v
 ```
 
 Bootstrap creates only the ignored project-local `.venv-delivery/`. `--check` checks all locked versions without network; installation is repeatable from a clean checkout and never mutates system Python.
@@ -27,6 +30,21 @@ inference is configured. LangGraph owns the finite graph and SQLite checkpoints;
 LangChain core is its integration dependency, not a second autonomous manager.
 LangSmith is installed transitively but tracing is disabled in graph execution
 and child commands, even if a developer's shell enables it.
+
+## Standalone and optional executor validation
+
+The OffMenu package and pinned delivery bootstrap do not depend on the external
+Stokowski package or a UIF checkout. Run the commands above in this checkout.
+The delivery suite includes optional Stokowski executor integration tests; when
+that executor is absent, those tests explicitly skip before installing fixtures.
+The test invocation disables Git background maintenance only in its child
+processes: process-supervision tests become subreapers, so detached maintenance
+children would otherwise contaminate later process-budget assertions. It does
+not change saved Git settings or relax any execution resource limits.
+Report skipped integration coverage separately from passing standalone checks.
+A standalone pass does not qualify the optional executor, its publisher, or a
+merge. Its existing pinned validation profiles still require their dependencies
+and positive, unskipped tests. Do not install Stokowski merely to build OffMenu.
 
 ## Reviewed task contract
 
@@ -141,8 +159,20 @@ continuation APIs. A 403 is a refusal, not evidence of a pending approval.
 
 ## Existing Windmill bridge and separate execution identity
 
-The verified deployed entrypoint is `u/admin/foo_jobs_20261027` in workspace
-`offmenu`. It runs reviewed commands through the existing `offmenu-wm` SSH jail,
+The current connected Foo Workspace account exposes only workspace `foo`;
+supported connector calls use `workspace_id="foo"`. See the
+[current workspace binding and adapter mismatch](../../docs/development/execution-protocols.md#connected-windmill-workspace).
+The typed dispatcher and checkpoint adapters still hardcode `offmenu`, so their
+dependent execution remains held pending UIF-owned alignment and qualification.
+Do not pass the old workspace to this connector, infer a grant from a script
+name, or change a fixed wrapper's arguments to bypass its contract.
+
+The bridge procedure below records the historically verified
+`u/admin/foo_jobs_20261027` route in workspace `offmenu`; it is not current
+connector admission or proof that a deployed wrapper has switched namespaces.
+Retain existing operation identities and verify the actual owner, target and
+binding through supported controls before any later authorized execution.
+The historical route runs reviewed commands through the existing `offmenu-wm` SSH jail,
 where the source is `/offmenu`. Use `mode=write` for graph checkpoint creation,
 even when checks read source. Its service account cannot write the developer's
 private `.delivery/`; do not loosen that directory's permissions.
@@ -176,6 +206,44 @@ owned by their execution identity; never reuse another actor's private task root
 or clear permissions/markers to force admission.
 
 Checkpoints predating exact branch/output evidence remain retained historical records. They are not silently upgraded into new verification evidence; the runner refuses to reuse their incomplete binding. Reconcile their recorded outcome and prepare a reviewed task on the fixed source.
+
+### Execution identities and privilege boundary
+
+The deployed route observed on 2026-11-10 is
+`u/admin/offmenu_delivery_dispatch` -> `u/admin/foo_jobs_20261027` in workspace
+`offmenu`. The dispatcher uses Windmill's logical `admin` identity and SDK;
+the bridge connects to Foo as `offmenu-wm` through the `offmenu-exec-v1` SSH
+protocol and invokes `python3 /offmenu/tools/delivery/windmill_runner.py`.
+Neither deployed adapter invokes sudo directly.
+
+Keep these identities distinct: the inspected Windmill worker containers used
+UID/GID 1000:1000, while the host SSH account `offmenu-wm` was UID 985,
+GID 977, with only its own group. Container IDs do not establish host access.
+The developer account's grants are separate and cannot be attributed to
+service jobs.
+
+On that date, administrator-side and service-account-side sudo policy listings
+both reported exactly `(root) NOPASSWD: /usr/local/libexec/uif-foo-root-exec ""`
+for `offmenu-wm`. The empty argument string permits no command-line arguments.
+This is passwordless eligibility for one helper, not authorization for arbitrary
+operations or input, proof of root execution, or verification of the helper's
+internal confinement. Protected shell source and helper internals were not
+audited; do not infer their behavior from this listing.
+
+Normal reviewed validation and status work needs no additional sudo grant.
+Use the existing typed route, reviewed command/source bindings, resource
+admission and original job identities; reconcile uncertain outcomes before
+retrying. The bridge's `read` mode is a scheduling declaration, not a read-only
+filesystem boundary. Use the existing execution identity and project interpreter
+rather than adding sudo to Python, shell, Git, Docker or service-management
+commands.
+
+Continue already-authorized operations within their existing scope. These
+observations introduce no new approval or delivery gate and do not expand
+permissions. Any security change, including sudoers, privileged helpers or SSH
+confinement, requires its concrete scope and mandatory action-time confirmation.
+Recheck effective policy when a task depends on it; documentation alone is not
+runtime enforcement or permission to bypass a denial.
 
 ## Alternate checkout mounts
 
@@ -230,6 +298,116 @@ no independently configured GitHub API grant. Loss of that context pauses source
 publication with durable evidence intact. Do not describe that as an installed
 unattended local publisher or silently transfer cloud credentials into Foo.
 
+## Completed validation and standalone unit review
+
+For an already-completed reviewed-source validation, use the existing
+`standalone-validation-review-v1` decision through the fixed v2
+[unit-review transport](stokowski_unit_review.py). This route binds the original
+unit separately from the repository claim's actual identity, including when a
+different PR already integrated its source. Preserve the existing repository
+binding and immutable claim; do not invent a pending merge intent, Controller
+history or a replacement claim to make the old source appear unmerged.
+[PR172](https://github.com/maldous/offmenu/pull/172),
+[PR173](https://github.com/maldous/offmenu/pull/173) and
+[PR174](https://github.com/maldous/offmenu/pull/174) contain the adopted contracts.
+
+The authenticated sole publisher supplies the exact owner-qualified inputs:
+
+1. Select the original operation, source head/base/tree/outputs and its retained
+   successful validation receipt. Keep the original Journal identity and receipt
+   digest; pin a regular original receipt artifact inside the selected origin
+   runtime for `validation_receipt_source`. A copied status string is not proof.
+2. Retain the exact admitted prior independent review. Its separate, dated
+   provenance supplement must already be pinned in the stage inputs and match
+   reviewer, source, outputs, authors and evidence ID. `provenance_source` names
+   that supplement; `qualification_source` alone cannot establish its authority.
+   Preserve the prior review bytes. Requested model/provider and observed
+   resolution are distinct: record genuinely unavailable fields as unknown,
+   with `resolved_model:null` and `resolution_status:"unknown"` for unknown
+   resolution. Do not infer the reviewer's model from an author's coding receipt.
+3. Retain the original typed qualification packet under the coordinator runtime
+   and pin it as `qualification_source`. Its decision is
+   `standalone-validation-qualified`, with `action:null` and
+   `merge_effect:"not-applicable"`. It is not a merge-controller decision.
+4. Use the existing fixed transport's status/write reconciliation and duplicate
+   checks. The normal coordinator consumes the retained review at its next
+   refresh. Unit approval remains `accepted_delivery:false`; it neither merges
+   source nor closes the parent issue or establishes deployment/BAU acceptance.
+
+The exact checks are in
+[`CurrentWork._check_prior_review_provenance`, `_check_unit_review` and
+`_check_reviewed_terminal`](stokowski_adapter.py). Historical executor hashes
+may be reused only for an exact completed success with matching accepted outputs
+and acceptance identity, an original owner-pinned receipt matching job, command,
+runner and policy, stopped children, and no pending cancellation/observation or
+reconciliation. Source must still qualify presently. This exception never runs
+historical executor code or authorizes replay; fresh execution remains strict.
+
+### Completed native coding with retained Engine validation
+
+A completed native unit may have valid Engine/Windmill acceptance and an already
+merged integration candidate, with a different integration branch/base from the
+immutable coding admission. Those are separate facts. Never manufacture a
+native-v1 Journal, change the manifest, invent a pending merge, or replay checks
+just to satisfy the historical consumer.
+
+The authenticated integration owner may select an exact private evidence ref in
+`current.json.completed_native_validations[issue]`. The typed
+`completed-native-validation-v1` consumer requires the unchanged native gate,
+finished successful lease, exact native output bytes, admitted coding identity,
+and explicit integration ancestry with no changes to those output paths between
+bases. Candidate delta/output hashes and verified merge parents/tree must match.
+It also requires the original owner-approved Engine task/request and terminal
+Windmill result/receipt, command/request/runner/policy hashes, independent review,
+and the original Controller binding, claim, terminal checkpoint and observation.
+The executed command must match the recognized source-selection/Engine wrapper;
+its literal embedded task must equal the pinned task and require an accepted
+`Engine.run()` result. Successful unrelated commands never qualify.
+Private byte-identical copies may provide receipt custody; provenance remains the
+original records. The current authenticated owner claim remains separate from
+that completed Controller's claim. Neither stdin nor a shared UID is authentication.
+
+The fixed v2 review transport consumes that evidence using
+`completed_native_source`, equal to the owner-selected ref. The finite
+`reviewCompletedNativeValidation` gateway writes only the exact unit review;
+it never invokes Controller steps, merge, Linear completion, Engine/Journal
+submission or coding. The normal coordinator records completed validation and
+consumes the unit review at refresh. Approval remains `accepted_delivery:false`.
+Unknown reviewer model/provider fields remain explicitly unavailable in the
+retained independent artifact, independent of the coding model request.
+
+For an original compact review with `accepted-real-native-result-and-exact-source-patch`
+disposition, the owner may additionally pin `historical_association` in that same
+completed evidence. Its `retained-native-source-review-v1` record binds the unit,
+integration binding, original checkpoint and raw review hashes; references the
+original result metadata and patch; and records the raw reviewer identity and
+native-session author with explicitly unobserved model/provider metadata. The
+consumer verifies those original byte pins, native receipt/session/lease/output
+bindings and the patch against the committed source delta. It accepts only the
+original checkpoint's exact compact head/base/independent/evidence-id/verdict/findings
+shape, preserving its observation and qualification digest. This is an association
+of retained acceptance, not a replacement independent review.
+
+The association's `runner_source: {commit,sha256}` must identify the original
+admitted coding base and its committed `tools/delivery/windmill_runner.py` blob.
+That blob must also match the candidate's runner and the original terminal
+receipt. Only this owner-selected completed record may use that historical hash;
+the active runner pin and all fresh execution requirements remain unchanged.
+Absent an association, the existing typed-review/current-runner contract applies.
+
+Adopt only independently reviewed source and exact owner-qualified configuration
+through the existing service owner. Historical v1 and standalone contracts remain
+unchanged. A source merge is not live adoption or proof of unattended continuity.
+See [ADR 0007](../../docs/adr/0007-completed-native-validation-consumption.md).
+
+For a submitted reviewed-source operation, supported local source/admission
+drift does not create new submission authority. The existing
+[Journal recovery/cancellation path](stokowski_operations.py) observes and
+reconciles the same bound operation/job identity; new submission and acceptance
+remain separately qualified. Do not rename unknown effects, clear their holds
+or rerun completed work to repair metadata. These source contracts do not prove
+a live transport, automatic refill, native SSH route or continuous supervision.
+
 ## Reviewed extraction origin (2.3.0 proposal)
 
 A source-only extraction uses a separate typed admission and fixed mapping/import
@@ -263,3 +441,62 @@ identity. The existing phase boundary records a provisional ready-refill
 observation; final admission is still required and no work is started by that
 record. Missing/stale provider proof, overlap and unresolved effects defer work.
 This is not cloud voice/approval intake, an always-on supervisor or a new scheduler.
+
+Source-only native privilege confinement and its runtime adoption hold are in the
+[coding child confinement handoff](../../docs/development/coding-child-confinement.md).
+
+## Adopted conditional validation
+
+ADR 0011 defines the version 4 existing-PR binding for the connector-owner lane.
+PR #217 integrated the owner-adopted `integration-policy-v2-candidate.json` bytes
+in `integration-policy.json` into `develop`. PR #216 subsequently used this
+accepted policy for independent cloud validation.
+Do not use candidate source to approve its own policy or relabel an old receipt.
+The explicitly authorized one-time initial adoption uses independent review and
+cloud validation under ADR 0011, with original approval, review and validation
+evidence pinned by the owner. It is distinct from prior-policy verification and
+cannot be reused for future policy bytes. Owner adoption is complete for the
+reviewed policy source identified in ADR 0011. Exact-head review, validation and
+normal merge/readback completed for that source activation; future candidates
+still require their own bound review, validation and integration.
+
+The owner supplies `integration_policy`,
+`policy_adoption` and `accepted_policy_at_base_sha256` from accepted policy state,
+not the coding worker. The binding's `validation_contract` pins the route,
+complete implementation/provenance actor set, sorted exact `source_paths`, original receipt hash, adoption
+hash and (for cloud only) independent scope-review hash. The owner obtains
+`changed_paths` from the canonical base/head diff, including both names of a
+rename and deletions, and compares it with the bound list. No path allowlist or
+cloud label establishes independence.
+
+The original receipt binds repository, branch, base/head/tree, policy, capacity,
+operation, source paths, accepted output hashes, accepted-base validator revision,
+actual executor identity, environment/dependency hashes and command/log/results.
+Required checks must pass without skips. Optional skipped coverage remains
+explicit and cannot satisfy required checks. Review binds the receipt and scope
+hashes to the exact candidate. A changed source, base, policy, receipt or review
+requires a fresh binding. Retain runtime evidence privately under `.delivery/`.
+
+Version 4 is intentionally limited to an existing PR and the existing
+`advanceIntegration` gateway. Its action has the same exact-head/base normal
+merge contract; claims, protection, cancellation, reconciliation and canonical
+readback are unchanged. Version 2 pre-publication, source projection, installed
+Foo publishers, completed validation and release bindings are not migrated.
+
+### Merge-only amendment candidate
+
+[ADR 0013](../../docs/adr/0013-merge-only-existing-pr.md) proposes an explicit
+v4 shape with `integration_mode: "merge-only"` and `issue_id: null`. This is a
+candidate contract until separately authorized bootstrap, reviewed integration
+and canonical readback establish adoption; accepted old control code rejects it.
+The issue key cannot be omitted, and project/full-issue acceptance fields are
+forbidden. Observations must omit `linear` and `full_issue_acceptance`; no Linear
+adapter or Done effect belongs to this mode. Canonical readback ends at
+`merge-verified`. Existing issue-bound bindings and fingerprints are unchanged.
+
+The authenticated caller derives `integrationMode` from the immutable binding
+and passes `integrationMode: "merge-only"` to `advanceIntegration`. Its controller
+adapter maps `step` to the pinned Python `Controller.run` and `outcome` to
+`record_api_outcome`, using the same existing claim root/lock. The gateway also
+refuses unexpected Linear actions. Never select a new root or run this candidate
+controller to bootstrap itself without the concrete finite exception authority.

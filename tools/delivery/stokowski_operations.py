@@ -21,6 +21,10 @@ BRIDGE = 'u/admin/foo_jobs_20261027'
 BASE_URL = 'https://windmill.aldous.info'
 POLICY = Path(__file__).with_name('capacity-policy.json')
 PROFILES = {'delivery-suite':['.venv-delivery/bin/python','-m','unittest','discover','-s','tests/delivery','-q']}
+ENRICHMENT_PROFILE = 'enrichment-resilience-focused'
+ENRICHMENT_TEST = 'tests/web/enrichment-resilience.test.mjs'
+ENRICHMENT_COMMAND = ('/bin/node', '--test', '--test-concurrency=1', '--test-reporter=tap', ENRICHMENT_TEST)
+PROFILES[ENRICHMENT_PROFILE] = list(ENRICHMENT_COMMAND)
 TERMINAL = {'succeeded','failed','cancelled','refused','quarantined'}
 # The reviewed computation timeout is 180s; allow 30s for wrapper completion.
 # This only admits a status observation, never replacement computation.
@@ -97,6 +101,8 @@ def observation_matches(remote, job_id, expected):
 def validated(spec):
     fields = {'version','issue_id','issue','stage','head','base','owner','policy_sha256',
               'acceptance_sha256','outputs','profile','runner_sha256','executor_sha256'}
+    if isinstance(spec, dict) and type(spec.get('version')) is int and spec['version'] == 3:
+        return validated_v3(spec)
     if isinstance(spec, dict) and type(spec.get('version')) is int and spec['version'] == 2:
         return validated_v2(spec)
     if not isinstance(spec,dict) or set(spec) not in (fields,fields|{'branch'}) or type(spec['version']) is not int or spec['version'] != 1:
@@ -117,11 +123,14 @@ def validated(spec):
         raise OperationError('Unreviewed validation profile')
     if not isinstance(spec['outputs'],dict) or not 1 <= len(spec['outputs']) <= 64:
         raise OperationError('Missing accepted outputs')
+    if spec['profile'] == ENRICHMENT_PROFILE and set(spec['outputs']) != {ENRICHMENT_TEST}:
+        raise OperationError('Enrichment profile requires its sole reviewed test output')
     for name,value in spec['outputs'].items():
         path = PurePosixPath(name)
         if (not name or path.is_absolute() or '\\' in name or str(path) != name
             or any(p in ('','.','..') for p in name.split('/'))
-            or path.parts[0] not in ('src','apps','tests','tools','scripts','docs','contracts','config')
+            or (name not in ('AGENTS.md','repository-standard.json')
+                and path.parts[0] not in ('src','apps','tests','tools','scripts','docs','contracts','config'))
             or not isinstance(value,str) or not re.fullmatch('[0-9a-f]{64}',value)):
             raise OperationError('Invalid output binding')
     return spec
@@ -177,6 +186,229 @@ def validated_v2(spec):
     if spec['acceptance_sha256'] != origin['admission_sha256']:
         raise OperationError('Acceptance must pin extraction admission')
     return spec
+
+
+REVIEWED_PROFILE = 'current-journal-focused'
+REVIEWED_TESTS = ('test_stokowski_operations', 'test_stokowski_current_dispatch')
+PUBLISHER_PROFILE = 'protected-publisher-bootstrap'
+PUBLISHER_TESTS = ('test_protected_owner_install', 'test_github_app_capture',
+                   'test_protected_publisher_install', 'test_stokowski_operations',
+                   'test_stokowski_dispatcher')
+IDENTITY_PROFILE = 'identity-client-focused'
+IDENTITY_TESTS = ('tests/web/offmenu-identity-client.test.mjs',
+                  'tests/edge/handler-auth-dispatch.test.mjs')
+IDENTITY_COMMAND = ('/bin/node', '--test', '--test-isolation=none', '--test-reporter=tap',
+                    *IDENTITY_TESTS)
+
+
+def canonical_derivations(provenance):
+    """v3 review payload: sort by canonical JSON; reject duplicate entries.
+
+    Object keys use sorted compact JSON (UTF-8); list order is lexical by that
+    encoding. Every transformed reference contributes its exact derivation,
+    excluding only review_sha256 so the prior review never hashes itself.
+    """
+    encoded = []
+    for ref in provenance:
+        if ref['derivation'] is not None:
+            payload = {k:v for k,v in ref['derivation'].items() if k != 'review_sha256'}
+            encoded.append(json.dumps(payload,sort_keys=True,separators=(',',':'),ensure_ascii=False))
+    if len(encoded) != len(set(encoded)):
+        raise OperationError('Duplicate contribution derivation')
+    return [json.loads(value) for value in sorted(encoded)]
+
+
+def validated_v3(spec):
+    extra = {'origin','workspace','local_source_root','execution','control_sha256'}
+    legacy = {k:v for k,v in spec.items() if k not in extra}
+    if not extra.issubset(spec) or 'branch' not in legacy or spec.get('profile') not in (REVIEWED_PROFILE, PUBLISHER_PROFILE, IDENTITY_PROFILE):
+        raise OperationError('Invalid reviewed-source profile')
+    validated(dict(legacy, version=1, profile='delivery-suite'))
+    workspace_path(spec['workspace'])
+    root = Path(spec['local_source_root'])
+    if not root.is_absolute() or str(root) != spec['local_source_root']:
+        raise OperationError('Invalid reviewed-source mirror')
+    origin = spec['origin']
+    if (not isinstance(origin,dict) or set(origin) != {'kind','admission_sha256','review_sha256','author','authors','provenance'}
+        or origin['kind'] != 'reviewed-source-v1' or not isinstance(origin['author'],str)
+        or not origin['author'].strip() or not isinstance(origin['authors'],list)
+        or not origin['authors'] or len(set(origin['authors'])) != len(origin['authors'])
+        or origin['author'] not in origin['authors']
+        or not all(isinstance(a,str) and a.strip() for a in origin['authors'])
+        or not isinstance(origin['provenance'],list) or not origin['provenance']):
+        raise OperationError('Invalid reviewed-source origin')
+    for value in (origin['admission_sha256'],origin['review_sha256'],spec['control_sha256']):
+        if not isinstance(value,str) or not re.fullmatch('[0-9a-f]{64}',value):
+            raise OperationError('Invalid reviewed-source pin')
+    for ref in origin['provenance']:
+        if (not isinstance(ref,dict) or set(ref) != {'path','sha256','author','owner','session','source_head','outputs','contribution_head','path_mapping','derivation'}
+            or ref['author'] not in origin['authors'] or ref['author'] != ref['owner'] or not ref['owner'] or not ref['session']
+            or not isinstance(ref['source_head'],str) or not re.fullmatch('[0-9a-f]{40}',ref['source_head'])
+            or not isinstance(ref['contribution_head'],str) or not re.fullmatch('[0-9a-f]{40}',ref['contribution_head'])
+            or not re.fullmatch('[0-9a-f]{64}',ref['sha256'])
+            or not Path(ref['path']).is_absolute() or str(Path(ref['path'])) != ref['path']
+            or not isinstance(ref['outputs'],dict) or not ref['outputs']
+            or any(not isinstance(k,str) or not re.fullmatch('[0-9a-f]{64}',v) for k,v in ref['outputs'].items())):
+            raise OperationError('Invalid manual provenance reference')
+        mapping = ref['path_mapping']
+        if (not isinstance(mapping,dict) or set(mapping) != set(ref['outputs'])
+            or any(not isinstance(v,str) or v not in spec['outputs'] for v in mapping.values())
+            or len(set(mapping.values())) != len(mapping)
+            or any(not k or str(PurePosixPath(k)) != k or PurePosixPath(k).is_absolute()
+                   or '\\' in k or any(p in ('','.','..') for p in k.split('/')) for k in mapping)):
+            raise OperationError('Invalid contribution path mapping')
+        derivation = ref['derivation']
+        transformed = any(value != spec['outputs'][mapping[name]] for name,value in ref['outputs'].items())
+        # Repository ancestry is checked by the fixed executed source oracle.
+        # A same-byte detached contribution also requires reviewed derivation.
+        if transformed or derivation is not None:
+            if (not isinstance(derivation,dict)
+                or set(derivation) != {'owner','contribution_head','path_mapping','head','outputs','review_sha256','reason'}
+                or derivation['owner'] != ref['owner']
+                or derivation['contribution_head'] != ref['contribution_head']
+                or derivation['path_mapping'] != mapping or derivation['head'] != spec['head']
+                or derivation['outputs'] != {v:spec['outputs'][v] for v in mapping.values()}
+                or derivation['review_sha256'] != origin['review_sha256']
+                or not isinstance(derivation['reason'],str) or not derivation['reason'].strip()):
+                raise OperationError('Changed contribution needs exact reviewed derivation')
+        elif derivation is not None:
+            raise OperationError('Unexpected contribution derivation')
+    canonical_derivations(origin['provenance'])
+    if set(a['author'] for a in origin['provenance']) != set(origin['authors']):
+        raise OperationError('Incomplete manual author lineage')
+    if (spec['execution'] != dict(task_fit='deterministic reviewed source validation',
+        requested_model=None,requested_effort=None,provider_route='none',resolved_model=None,
+        resolution_status='not-applicable') or spec['acceptance_sha256'] != origin['admission_sha256']):
+        raise OperationError('Invalid reviewed-source execution/admission')
+    return spec
+
+
+def reviewed_check_code(spec, root):
+    return """import hashlib,json,pathlib,subprocess
+spec=json.loads(SPEC_JSON)
+root=pathlib.Path(SOURCE_ROOT)
+assert root.resolve()==root and not any(p.is_symlink() for p in (root,*root.parents)), 'workspace alias'
+def git(*args): return subprocess.check_output(['git','-C',str(root),*args])
+assert git('rev-parse','--show-toplevel').decode().strip()==str(root)
+assert git('rev-parse','HEAD').decode().strip()==spec['head'], 'head drift'
+assert git('branch','--show-current').decode().strip()==spec['branch'], 'branch drift'
+assert not git('status','--porcelain','--untracked-files=all'), 'dirty source'
+subprocess.run(['git','-C',str(root),'merge-base','--is-ancestor',spec['base'],spec['head']],check=True)
+changed=set(filter(None,git('diff','--no-renames','--name-only','-z',spec['base'],spec['head']).decode().split('\\0')))
+assert changed==set(spec['outputs']), 'reviewed source delta drift'
+def ancestor(before,after):
+ subprocess.run(['git','-C',str(root),'merge-base','--is-ancestor',before,after],check=True)
+def blob(head,name):
+ assert git('ls-tree',head,'--',name).split()[:2] in ([b'100644',b'blob'],[b'100755',b'blob']), 'nonregular contribution'
+ return git('show',head+':'+name)
+for ref in spec['origin']['provenance']:
+ source=ref['source_head']; contribution=ref['contribution_head']
+ assert source!=contribution, 'missing committed contribution'
+ ancestor(spec['base'],source); ancestor(source,contribution)
+ detached=subprocess.run(['git','-C',str(root),'merge-base','--is-ancestor',contribution,spec['head']],capture_output=True)
+ assert detached.returncode in (0,1), 'contribution ancestry unavailable'
+ detached=detached.returncode==1
+ mapping=ref['path_mapping']
+ assert set(mapping)==set(ref['outputs']) and set(mapping.values())<=set(spec['outputs']), 'irrelevant contribution'
+ transformed=any(value!=spec['outputs'][mapping[name]] for name,value in ref['outputs'].items())
+ derivation=ref['derivation']
+ if transformed or detached:
+  assert isinstance(derivation,dict) and derivation==dict(owner=ref['owner'],contribution_head=contribution,path_mapping=mapping,head=spec['head'],outputs={v:spec['outputs'][v] for v in mapping.values()},review_sha256=spec['origin']['review_sha256'],reason=derivation.get('reason')), 'unqualified derivation'
+  assert isinstance(derivation['reason'],str) and derivation['reason'].strip(), 'missing derivation reason'
+ else: assert derivation is None, 'unexpected derivation'
+ delta=set(filter(None,git('diff','--no-renames','--name-only','-z',source,contribution).decode().split('\\0')))
+ assert delta==set(ref['outputs']), 'unrelated contribution delta'
+ for name,expected in ref['outputs'].items():
+  assert hashlib.sha256(blob(contribution,name)).hexdigest()==expected, 'contribution blob drift'
+  target=ref['path_mapping'][name]
+  assert hashlib.sha256(blob(spec['head'],target)).hexdigest()==spec['outputs'][target], 'mapped candidate drift'
+for name,expected in spec['outputs'].items():
+ path=root/name
+ assert not any(p.is_symlink() for p in (path,*path.parents)), 'output alias'
+ assert git('ls-tree',spec['head'],'--',name).split()[:2] in ([b'100644',b'blob'],[b'100755',b'blob'])
+ assert path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest()==expected, 'output drift'
+ assert hashlib.sha256(git('show',spec['head']+':'+name)).hexdigest()==expected, 'committed output drift'
+""".replace('SPEC_JSON',repr(json.dumps(spec,sort_keys=True)),1).replace('SOURCE_ROOT',repr(str(root)),1)
+
+
+def identity_validation_code(spec, root):
+    """Fixed synthetic identity validator; scratch never becomes source output."""
+    return """import hashlib,json,os,pathlib,re,subprocess,sys,tempfile
+root=pathlib.Path(SOURCE_ROOT)
+oracle=SOURCE_ORACLE
+archive=subprocess.check_output(['git','-C',str(root),'archive',SOURCE_BASE,*CONTROL_FILES])
+assert hashlib.sha256(archive).hexdigest()==CONTROL_SHA, 'control source drift'
+exec(compile(oracle,'<reviewed-identity-before>','exec'),{})
+try:
+ with tempfile.TemporaryDirectory(prefix='offmenu-identity-',dir='/tmp') as directory:
+  scratch=pathlib.Path(directory)
+  assert not scratch.resolve().is_relative_to(root), 'scratch inside candidate'
+  env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','HOME':str(scratch),
+       'TMPDIR':str(scratch),'XDG_CONFIG_HOME':str(scratch/'config'),
+       'XDG_CACHE_HOME':str(scratch/'cache'),'XDG_STATE_HOME':str(scratch/'state'),
+       'MINIFLARE_CACHE_DIR':str(scratch/'miniflare'),
+       'CLOUDFLARE_CF_FETCH_ENABLED':'false','WRANGLER_SEND_METRICS':'false'}
+  result=subprocess.run(NODE_COMMAND,cwd=root,env=env,stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=150)
+finally:
+ exec(compile(oracle,'<reviewed-identity-after>','exec'),{})
+sys.stdout.write(result.stdout);sys.stderr.write(result.stderr)
+assert result.returncode==0, 'identity tests failed'
+matches=re.findall(r'^# (tests|suites|pass|fail|cancelled|skipped|todo) ([0-9]+)\\s*$',result.stdout,re.M)
+assert len(matches)==7, 'identity TAP summary missing or duplicated'
+assert {name:int(value) for name,value in matches}=={'tests':14,'suites':0,'pass':14,'fail':0,'cancelled':0,'skipped':0,'todo':0}, 'identity TAP acceptance'
+""".replace('SOURCE_ROOT',repr(str(root)),1).replace(
+        'SOURCE_ORACLE',repr(reviewed_check_code(spec,root)),1).replace(
+        'SOURCE_BASE',repr(spec['base']),1).replace('CONTROL_FILES',repr(IDENTITY_TESTS),1).replace(
+        'CONTROL_SHA',repr(spec['control_sha256']),1).replace('NODE_COMMAND',repr(IDENTITY_COMMAND),1)
+
+
+def reviewed_arguments(spec):
+    root = spec['workspace']
+    if spec['profile'] == IDENTITY_PROFILE:
+        command = '/offmenu/.venv-delivery/bin/python -c '+shlex.quote(identity_validation_code(spec,root))
+        return dict(action='run',job_id='offmenu-'+operation_key(spec)[:48],command=command,
+            mode='read',timeout_seconds=180,resources=dict(workers=1,overhead_processes=8,cpu_millis=1000,
+            memory_bytes=2147483648,io_slots=1,output_bytes=0,read_roots=['/offmenu'],write_roots=[]))
+    # The fixed consumer has no candidate-supplied argv. Missing dependencies or
+    # skipped tests fail proof, even when unittest would otherwise exit zero.
+    code = """import hashlib,io,os,pathlib,subprocess,tarfile,tempfile,unittest,sys
+import stokowski
+root=pathlib.Path(ROOT)
+files=FILES
+archive=subprocess.check_output(['git','-C',str(root),'archive',BASE,*files])
+assert hashlib.sha256(archive).hexdigest()==CONTROL, 'control source drift'
+with tempfile.TemporaryDirectory(prefix='offmenu-reviewed-control-') as directory:
+ control=pathlib.Path(directory)
+ with tarfile.open(fileobj=io.BytesIO(archive)) as bundle:
+  for m in bundle:
+   if m.isdir(): continue
+   assert m.isfile() and m.name in files
+   target=control/m.name; target.parent.mkdir(parents=True,exist_ok=True)
+   target.write_bytes(bundle.extractfile(m).read())
+ for child in root.iterdir():
+  if child.name!='tests': (control/child.name).symlink_to(child)
+ for selected,modules in ((control/'tests/delivery',['test_stokowski_operations.OperationRecoveryTests.test_unknown_missing_remote_job_is_not_blindly_resubmitted','test_stokowski_operations.OperationRecoveryTests.test_second_owner_cannot_create_duplicate_operation','test_stokowski_operations.OperationRecoveryTests.test_cancel_before_submission_does_not_start_a_job']), (root/'tests/delivery',MODULES)):
+  script='import sys,unittest; import stokowski; sys.path[:0]='+repr([str(selected),str(root/'tools/delivery'),str(root/'src')])+'; suite=unittest.TestLoader().loadTestsFromNames('+repr(modules)+'); result=unittest.TextTestRunner().run(suite); assert result.testsRun>0 and result.wasSuccessful() and not result.skipped'
+  subprocess.run([sys.executable,'-c',script],cwd=root,check=True)
+"""
+    modules = ['test_stokowski_current_dispatch.CurrentDispatchTests.'+n for n in ('test_normal_tick_rejects_invalid_validation_before_transport','test_normal_tick_continues_original_intent_and_reopen','test_qualified_prepared_submits_once_and_refusal_retains_identity','test_validation_state_identity_drift_and_cancel_flag_preserved')]
+    if spec['profile'] == PUBLISHER_PROFILE:
+        # Each full candidate module must independently provide passing,
+        # nonempty, unskipped proof. The accepted-base control stays identical.
+        modules = PUBLISHER_TESTS
+        code = code.replace("(root/'tests/delivery',MODULES)",
+                            "*((root/'tests/delivery',(module,)) for module in MODULES)")
+    code = (code.replace('ROOT',repr(root)).replace('FILES',repr(['tests/delivery/'+n+'.py' for n in REVIEWED_TESTS]))
+        .replace('BASE',repr(spec['base'])).replace('CONTROL',repr(spec['control_sha256']))
+        .replace('MODULES',repr(modules)))
+    check = '/offmenu/.venv-delivery/bin/python -c '+shlex.quote(reviewed_check_code(spec,root))
+    commands = ['cd '+shlex.quote(root),
+        'export PYTHONDONTWRITEBYTECODE=1 GIT_OPTIONAL_LOCKS=0 PYTHONPATH='+shlex.quote(root+'/tools/delivery:'+root+'/src:/offmenu/.delivery/stokowski/venv/lib/python3.12/site-packages'),
+        check, '/offmenu/.venv-delivery/bin/python -c '+shlex.quote(code), check]
+    return dict(action='run',job_id='offmenu-'+operation_key(spec)[:48],command=' && '.join(commands),
+        mode='read',timeout_seconds=180,resources=dict(workers=1,overhead_processes=8,cpu_millis=1000,
+        memory_bytes=2147483648,io_slots=1,output_bytes=0,read_roots=['/offmenu'],write_roots=[]))
 
 
 def candidate_check_code(spec, candidate_root=None):
@@ -276,6 +508,55 @@ with tempfile.TemporaryDirectory(prefix='offmenu-accepted-validation-') as direc
     return 'python3 -c '+shlex.quote(code)
 
 
+def enrichment_workspace(spec):
+    """One private candidate root inside the existing /offmenu read boundary."""
+    if not isinstance(spec.get('head'),str) or not re.fullmatch('[0-9a-f]{40}',spec['head']):
+        raise OperationError('Invalid enrichment candidate head')
+    return str(WORKSPACES/('enrichment-'+spec['head']))
+
+
+def enrichment_validation_code(spec, root=None):
+    """Fixed native-v1 consumer check; no inherited test context or credentials."""
+    root = enrichment_workspace(spec) if root is None else root
+    return """import hashlib,json,os,pathlib,re,subprocess,sys,tempfile
+spec=json.loads(SPEC_JSON)
+root=pathlib.Path(ROOT)
+def verify():
+ assert root.resolve()==root and not any(p.is_symlink() for p in (root,*root.parents)), 'workspace alias'
+ def git(*args): return subprocess.check_output(['git','-C',str(root),*args])
+ assert git('rev-parse','HEAD').decode().strip()==spec['head'], 'head drift'
+ assert git('branch','--show-current').decode().strip()==spec['branch'], 'branch drift'
+ assert git('rev-list','--parents','-n','1',spec['head']).decode().split()==[spec['head'],spec['base']], 'contribution parent drift'
+ assert not git('status','--porcelain','--untracked-files=all'), 'dirty candidate'
+ subprocess.run(['git','-C',str(root),'merge-base','--is-ancestor',spec['base'],spec['head']],check=True)
+ changed=set(filter(None,git('diff','--no-renames','--name-only','-z',spec['base'],spec['head']).decode().split('\\0')))
+ assert changed==set(spec['outputs']), 'candidate delta drift'
+ for name,expected in spec['outputs'].items():
+  path=root/name
+  assert not any(p.is_symlink() for p in (path,*path.parents)), 'output alias'
+  assert git('ls-tree',spec['head'],'--',name).split()[:2] in ([b'100644',b'blob'],[b'100755',b'blob']), 'nonregular output'
+  assert hashlib.sha256(path.read_bytes()).hexdigest()==expected, 'output drift'
+  assert hashlib.sha256(git('show',spec['head']+':'+name)).hexdigest()==expected, 'committed output drift'
+verify()
+try:
+ with tempfile.TemporaryDirectory(prefix='offmenu-enrichment-',dir='/tmp') as directory:
+  scratch=pathlib.Path(directory)
+  assert not scratch.resolve().is_relative_to(root), 'scratch inside candidate'
+  env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','HOME':str(scratch),'TMPDIR':str(scratch),
+       'XDG_CONFIG_HOME':str(scratch/'config'),'XDG_CACHE_HOME':str(scratch/'cache')}
+  result=subprocess.run(NODE_COMMAND,cwd=root,env=env,stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=150)
+finally:
+ verify()
+sys.stdout.write(result.stdout);sys.stderr.write(result.stderr)
+assert result.returncode==0, 'enrichment tests failed'
+matches=re.findall(r'^# (tests|suites|pass|fail|cancelled|skipped|todo) ([0-9]+)\\s*$',result.stdout,re.M)
+assert len(matches)==7, 'enrichment TAP summary missing or duplicated'
+assert {name:int(value) for name,value in matches}=={'tests':4,'suites':0,'pass':4,'fail':0,'cancelled':0,'skipped':0,'todo':0}, 'enrichment TAP acceptance'
+""".replace('SPEC_JSON',repr(json.dumps(spec,sort_keys=True)),1).replace(
+        'ROOT',repr(str(root)),1).replace('NODE_COMMAND',repr(ENRICHMENT_COMMAND),1)
+
+
 def bridge_arguments(spec, action='run'):
     key = operation_key(spec)
     logical_id = 'offmenu-'+key[:48]
@@ -283,8 +564,17 @@ def bridge_arguments(spec, action='run'):
         if action not in ('status','cancel'):
             raise OperationError('Invalid bridge action')
         return {'action':action,'job_id':logical_id}
+    if spec['version'] == 3:
+        return reviewed_arguments(spec)
     if spec['version'] == 2:
         return extraction_arguments(spec)
+    if spec['profile'] == ENRICHMENT_PROFILE:
+        return dict(action='run',job_id=logical_id,
+            command='/offmenu/.venv-delivery/bin/python -c '+shlex.quote(enrichment_validation_code(spec)),
+            mode='read',timeout_seconds=180,
+            resources=dict(workers=1,overhead_processes=8,cpu_millis=1000,
+                memory_bytes=2147483648,io_slots=1,output_bytes=0,
+                read_roots=['/offmenu'],write_roots=[]))
     output_code = ("import hashlib,json,pathlib; expected=json.loads("+repr(json.dumps(spec['outputs'],sort_keys=True))+
         "); root=pathlib.Path('/offmenu'); "
         "assert all(not any(x.is_symlink() for x in [root/p,*(root/p).parents]) "
@@ -388,10 +678,68 @@ class Journal:
                 state['cancel_requested'] = True
                 self.save(key,state,'cancellation-requested')
 
+    def retain_reviewed_receipt(self, receipt):
+        """Keep the original observed body, never rebuild it from Journal state."""
+        import tempfile
+        path = self.root.parent/'validation-receipt.json'
+        raw = json.dumps(receipt,sort_keys=True,separators=(',', ':')).encode()
+        if path.exists():
+            if path.is_symlink() or path.read_bytes() != raw:
+                raise OperationError('Conflicting original validation receipt')
+            return
+        fd, temporary = tempfile.mkstemp(prefix='.validation-receipt-',dir=path.parent)
+        try:
+            os.fchmod(fd,0o600)
+            with os.fdopen(fd,'wb') as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(temporary,path)
+            except FileExistsError:
+                if path.is_symlink() or path.read_bytes() != raw:
+                    raise OperationError('Conflicting original validation receipt')
+            directory = os.open(path.parent,os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            os.unlink(temporary)
+
     async def tick(self,key,transport):
         with self.claim(key):
             spec,state = self.read(key)
+            if spec['version'] == 3:
+                from stokowski_stage import qualify_reviewed_source
+                bindings = json.loads((self.root.parent/'validation-bindings.json').read_text())
+                if bindings != dict(version=1,issues=bindings.get('issues'),history=[]) or set(bindings['issues']) != {spec['issue']}:
+                    raise OperationError('Reviewed operation selection conflict')
+                selected = bindings['issues'][spec['issue']]
+                # The key commits to the semantic spec (owner changes cannot
+                # mint a replacement key). The original remote command also
+                # binds the owner before cancellation or receipt consumption.
+                # Mutable state is never authority for any job identity.
+                validated(spec)
+                with self.db() as db:
+                    canonical = db.execute('SELECT spec FROM operations WHERE key=?',(key,)).fetchone()[0]
+                if (canonical != json.dumps(spec,sort_keys=True) or operation_key(spec) != key
+                    or selected != dict(operation_key=key,source_head=spec['head'],origin='reviewed-source-v1',
+                        admission_path=selected['admission_path'],admission_sha256=spec['origin']['admission_sha256'],
+                        local_source_root=spec['local_source_root'],workspace=spec['workspace'])
+                    or state.get('windmill_job_id') != str(uuid5(NAMESPACE_URL,'offmenu:run:'+key))
+                    or state.get('cancel_job_id') != str(uuid5(NAMESPACE_URL,'offmenu:cancel:'+key))
+                    or state.get('logical_job_id') != bridge_arguments(spec)['job_id']
+                    or type(state.get('cancel_requested')) is not bool
+                    or hashlib.sha256(Path(__file__).with_name('windmill_runner.py').read_bytes()).hexdigest() != spec['runner_sha256']):
+                    raise OperationError('Reviewed operation binding conflict')
             if state['status'] in TERMINAL:
+                if spec['version'] == 3 and state['status'] == 'succeeded':
+                    try:
+                        qualify_reviewed_source(spec,selected['admission_path'])
+                    except OperationError:
+                        state.update(status='quarantined',accepted_output_sha256={})
+                        self.save(key,state,'accepted-source-drift')
                 return state
             if (hashlib.sha256(POLICY.read_bytes()).hexdigest() != spec['policy_sha256']
                 or hashlib.sha256(Path(__file__).read_bytes()).hexdigest() != spec['executor_sha256']):
@@ -409,6 +757,14 @@ class Journal:
                         state['status'] = 'cancelled'
                         self.save(key,state,'cancelled-before-submission')
                         return state
+                    if spec['version'] == 3:
+                        try:
+                            qualify_reviewed_source(spec,selected['admission_path'])
+                        except Exception as error:
+                            # No submission intent or network mutation exists.
+                            # Repairing local inputs may resume this same key.
+                            self.diagnose(key,state,'prepared-source-qualification-deferred',error)
+                            return dict(state,deferred='source-qualification')
                     # Persist before network mutation. Even a crash or lost API
                     # response leaves the exact UUID available for inspection.
                     state['status'] = 'submit-intent'
@@ -442,13 +798,11 @@ class Journal:
                     state['status'] = ('cancel-requested' if state['cancel_requested'] else
                                        ('running' if remote.get('running') else 'queued'))
                     now = time.time()
-                    if not remote.get('running'):
-                        state.pop('wrapper_observed_at', None)
-                    since = state.setdefault('wrapper_observed_at', now) if remote.get('running') else now
+                    since = state.setdefault('wrapper_observed_at', now)
                     self.save(key,state,'observed-'+state['status'])
                     # Queued work has not necessarily started. A grace expiry
                     # is not proof of failure, completion or permission to retry.
-                    if not remote.get('running') or now - since < WRAPPER_GRACE_SECONDS:
+                    if now - since < WRAPPER_GRACE_SECONDS:
                         return state
                     state['wrapper_stale'] = True
                     self.save(key,state,'stale-wrapper-backend-observation')
@@ -482,6 +836,13 @@ class Journal:
                     and receipt.get('reconcile_required') is False
                     and receipt.get('capacity_policy_sha256') == spec['policy_sha256']):
                     state['status'] = 'cancelled' if state['cancel_requested'] else 'succeeded'
+                    if spec['version'] == 3 and state['status'] == 'succeeded':
+                        try:
+                            qualify_reviewed_source(spec,selected['admission_path'])
+                        except OperationError:
+                            # The terminal receipt reconciles stopped work, but
+                            # drift cannot become accepted candidate output.
+                            state['status'] = 'quarantined'
                 elif status in ('failed','cancelled','timed_out') and bound and receipt.get('child_tree_gone') is True:
                     state['status'] = 'failed' if status == 'timed_out' else status
                 else:
@@ -494,6 +855,13 @@ class Journal:
                     self.diagnose(key,state,'observed-unknown',error)
                 else:
                     self.save(key,state,'observed-'+state['status'])
+                    if spec['version'] == 3 and state['status'] == 'succeeded':
+                        try:
+                            self.retain_reviewed_receipt(receipt)
+                        except (OSError,OperationError) as error:
+                            # Preserve terminal business identity even if local
+                            # custody fails. The unit consumer holds; no replay.
+                            self.diagnose(key,state,'terminal-receipt-custody-held',error)
                 return state
             except TransportUnavailable as error:
                 # An observation outage changes no operation identity or intent.

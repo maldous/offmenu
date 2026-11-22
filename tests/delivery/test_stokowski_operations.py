@@ -1,14 +1,20 @@
 """Operation crash/restart tests with actual durable SQLite and faulted API edges."""
 import asyncio
+import ast
 import copy
+from contextlib import redirect_stderr
 import hashlib
+import io
 import json
 from pathlib import Path
 import sys
 import tempfile
+import tarfile
 import subprocess
 import shlex
 import unittest
+import venv
+from types import ModuleType
 from unittest.mock import patch
 
 TOOLS = Path(__file__).resolve().parents[2]/'tools/delivery'
@@ -86,8 +92,9 @@ class OperationRecoveryTests(unittest.TestCase):
         base=subprocess.check_output(['git','-C',str(root),'rev-parse','HEAD'],text=True).strip()
         validator.write_text('import unittest\nclass Weakened(unittest.TestCase):\n def test_empty(self): pass\n')
         (root/'src/target.py').write_text('answer=0\n')
-        (root/'.venv-delivery/bin').mkdir(parents=True)
-        (root/'.venv-delivery/bin/python').symlink_to(sys.executable)
+        # A bare symlink loses relocatable Python's stdlib prefix. Preserve the
+        # interpreter configuration without installing packages or using network.
+        venv.EnvBuilder(with_pip=False, symlinks=True).create(root/'.venv-delivery')
         command=operations.trusted_validation_command(dict(self.spec,base=base))
         argv=shlex.split(command);argv[2]=argv[2].replace("pathlib.Path('/offmenu')",'pathlib.Path('+repr(str(root))+')')
         result=subprocess.run(argv,text=True,capture_output=True,timeout=20)
@@ -189,16 +196,17 @@ class OperationRecoveryTests(unittest.TestCase):
         self.assertEqual(self.tick()['status'],'failed')
         self.assertEqual(len([a for _,a in self.remote.submissions if a['action']=='run']),1)
 
-    def stale_observer(self):
+    def stale_observer(self, running=True):
         self.now = 1000
         self.clock = patch.object(operations.time, 'time', side_effect=lambda:self.now)
         self.clock.start()
         self.addCleanup(self.clock.stop)
         state = self.tick()
-        self.tick()  # First actual running observation starts the durable grace.
+        self.remote.jobs[state['windmill_job_id']]['running'] = running
+        self.tick()  # First wrapper observation starts the durable grace.
         self.now += operations.WRAPPER_GRACE_SECONDS + 1
         stale = self.tick()
-        self.assertTrue(stale['wrapper_stale'])
+        self.assertTrue(stale.get('wrapper_stale'), 'stale wrapper must reach backend observation')
         observer_id,args = self.remote.submissions[-1]
         self.assertEqual(args, operations.bridge_arguments(self.spec,'status'))
         self.assertEqual(stale['windmill_job_id'], state['windmill_job_id'])
@@ -218,6 +226,52 @@ class OperationRecoveryTests(unittest.TestCase):
         self.assertEqual(self.tick(), recovered)
         self.assertEqual(self.remote.submissions,before)
 
+    def test_stale_queued_wrapper_recovers_same_terminal_backend_without_replay(self):
+        original,observer = self.stale_observer(running=False)
+        self.remote.complete(observer,self.spec)
+        recovered = self.tick()
+        self.assertEqual(recovered['status'],'succeeded')
+        self.assertEqual(recovered['windmill_job_id'],original)
+        self.assertEqual(recovered['logical_job_id'],operations.bridge_arguments(self.spec)['job_id'])
+        self.assertEqual(recovered['accepted_output_sha256'],self.spec['outputs'])
+        self.assertEqual(recovered['receipt_sha256'],operations.digest(
+            self.remote.jobs[observer]['result']['receipt']))
+        self.assertEqual(self.remote.jobs[original]['type'],'QueuedJob')
+        self.assertFalse(self.remote.jobs[original]['running'])
+        before = copy.deepcopy(self.remote.submissions)
+        self.assertEqual([a['action'] for _,a in before],['run','status'])
+        self.assertEqual(self.tick(),recovered)
+        self.assertEqual(self.remote.submissions,before)
+
+    def test_stale_queued_wrapper_queued_backend_rearms_bounded_observation(self):
+        _,observer = self.stale_observer(running=False)
+        self.remote.complete(observer,self.spec)
+        self.remote.jobs[observer]['result']['receipt']['status'] = 'queued'
+        state = self.tick()
+        self.assertEqual(state['status'],'queued')
+        self.assertFalse(state.get('accepted_output_sha256'))
+        before = copy.deepcopy(self.remote.submissions)
+        self.now += operations.WRAPPER_GRACE_SECONDS - 1
+        self.tick()
+        self.assertEqual(self.remote.submissions,before)
+        self.now += 1
+        self.tick()
+        self.assertEqual([a['action'] for _,a in self.remote.submissions],['run','status','status'])
+        self.assertNotEqual(self.remote.submissions[-1][0],observer)
+        self.assertEqual(self.remote.submissions[-1][1],operations.bridge_arguments(self.spec,'status'))
+
+    def test_stale_queued_wrapper_unknown_backend_never_completes_or_replays(self):
+        _,observer = self.stale_observer(running=False)
+        self.remote.complete(observer,self.spec)
+        self.remote.jobs[observer]['result']['receipt']['status'] = 'unknown'
+        before = copy.deepcopy(self.remote.submissions)
+        for _ in range(2):
+            state = self.tick()
+            self.assertEqual(state['status'],'unknown')
+            self.assertEqual(state['accepted_output_sha256'],{})
+            self.now += operations.WRAPPER_GRACE_SECONDS + 1
+        self.assertEqual(self.remote.submissions,before)
+
     def test_grace_and_queue_never_authorize_early_backend_observation(self):
         state = self.tick()
         with patch.object(operations.time,'time',return_value=1000):
@@ -225,7 +279,7 @@ class OperationRecoveryTests(unittest.TestCase):
         with patch.object(operations.time,'time',return_value=1000+operations.WRAPPER_GRACE_SECONDS-1):
             self.assertEqual(self.tick()['status'],'running')
         self.remote.jobs[state['windmill_job_id']]['running'] = False
-        with patch.object(operations.time,'time',return_value=10000):
+        with patch.object(operations.time,'time',return_value=1000+operations.WRAPPER_GRACE_SECONDS-1):
             self.assertEqual(self.tick()['status'],'queued')
         self.assertEqual(len(self.remote.submissions),1)
 
@@ -521,6 +575,290 @@ class OperationRecoveryTests(unittest.TestCase):
             self.assertNotIn('SECRET',json.dumps(saved)+events)
             self.assertNotIn('SecretError',json.dumps(saved)+events)
         self.assertEqual(self.remote.submissions,[])
+
+
+class PublisherProfileTests(unittest.TestCase):
+    def spec(self, **changes):
+        outputs = {'tools/delivery/example.py':'a'*64}
+        spec = dict(version=3,issue='UIF-119',
+            issue_id='00000000-0000-5000-8000-000000000119',stage='validate',
+            owner='synthetic-owner',branch='feature/synthetic-reviewed',
+            head='b'*40,base='c'*40,policy_sha256='d'*64,
+            acceptance_sha256='e'*64,runner_sha256='f'*64,executor_sha256='1'*64,
+            control_sha256='2'*64,profile='protected-publisher-bootstrap',outputs=outputs,
+            workspace='/offmenu/data/.offmenu-platform/workspaces/synthetic-reviewed-source',
+            local_source_root='/synthetic/source',
+            execution=dict(task_fit='deterministic reviewed source validation',
+                requested_model=None,requested_effort=None,provider_route='none',
+                resolved_model=None,resolution_status='not-applicable'),
+            origin=dict(kind='reviewed-source-v1',admission_sha256='e'*64,
+                review_sha256='3'*64,author='synthetic-author',authors=['synthetic-author'],
+                provenance=[dict(path='/synthetic/provenance.json',sha256='4'*64,
+                    author='synthetic-author',owner='synthetic-author',session='synthetic-session',
+                    source_head='5'*40,contribution_head='6'*40,outputs=outputs,
+                    path_mapping={name:name for name in outputs},derivation=None)]))
+        return dict(spec,**changes)
+
+    def oracle(self, spec):
+        return shlex.split(operations.bridge_arguments(operations.validated(spec))['command'])[14]
+
+    def test_fixed_enum_binds_identity_and_rejects_candidate_overrides(self):
+        spec = self.spec()
+        self.assertIs(operations.validated(spec),spec)
+        current = dict(spec,profile='current-journal-focused')
+        self.assertNotEqual(operations.operation_key(spec),operations.operation_key(current))
+        self.assertNotEqual(operations.bridge_arguments(spec)['job_id'],
+                            operations.bridge_arguments(current)['job_id'])
+        for changes in ({'profile':'protected-publisher-bootstrap-other'},
+                        {'profile':'protected-publisher-bootstrap.test_one'},
+                        {'argv':['arbitrary']}, {'modules':['arbitrary']},
+                        {'test_selectors':['test_protected_owner_install']},
+                        {'environment':{'PYTHONPATH':'/tmp'}}):
+            with self.subTest(changes=changes),self.assertRaises(operations.OperationError):
+                operations.validated(dict(spec,**changes))
+
+    def test_repaired_current_oracle_requires_new_executor_pin_for_new_operation(self):
+        # Synthetic identities retain the spec-derived key, but the stricter
+        # ancestry oracle changes command bytes. Real admission must bind the
+        # updated executor hash; it may never reuse a historical operation.
+        spec = self.spec(profile='current-journal-focused')
+        self.assertEqual(operations.operation_key(spec),
+                         '9c7dadcf419fae6ef68cf47ef0f64ab93445722fa3488f7aedfe05ccc662d4c8')
+        self.assertEqual(hashlib.sha256(operations.bridge_arguments(spec)['command'].encode()).hexdigest(),
+                         '4d7f1ffe68f20efea8d0a9793053873ece7ef124c3c4aa18c37c8b38b5cca8ab')
+        changed = dict(spec,executor_sha256='9'*64)
+        self.assertNotEqual(operations.operation_key(spec),operations.operation_key(changed))
+
+    def test_control_archive_and_three_baseline_tests_are_identical(self):
+        spec = self.spec()
+        current = self.oracle(dict(spec,profile='current-journal-focused'))
+        publisher = self.oracle(spec)
+        # All archive selection, hash verification and materialization bytes
+        # precede this loop and must remain exactly the current v3 contract.
+        self.assertEqual(current.split(' for selected,modules in ')[0],
+                         publisher.split(' for selected,modules in ')[0])
+        loops = [next(node for node in ast.walk(ast.parse(body))
+                      if isinstance(node,ast.For) and isinstance(node.target,ast.Tuple))
+                 for body in (current,publisher)]
+        baseline = [ast.literal_eval(loop.iter.elts[0].elts[1]) for loop in loops]
+        expected = ['test_stokowski_operations.OperationRecoveryTests.'+name for name in (
+            'test_unknown_missing_remote_job_is_not_blindly_resubmitted',
+            'test_second_owner_cannot_create_duplicate_operation',
+            'test_cancel_before_submission_does_not_start_a_job')]
+        self.assertEqual(baseline,[expected,expected])
+        candidate = loops[1].iter.elts[1].value
+        self.assertEqual(ast.literal_eval(candidate.generators[0].iter),(
+            'test_protected_owner_install','test_github_app_capture',
+            'test_protected_publisher_install','test_stokowski_operations',
+            'test_stokowski_dispatcher'))
+
+    def test_each_candidate_suite_requires_positive_successful_unskipped_tests(self):
+        # Execute only the generated oracle with synthetic tar/suite fixtures.
+        # No candidate helper imports, actual validation job or transport runs.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            archive = io.BytesIO()
+            with tarfile.open(fileobj=archive,mode='w') as bundle:
+                for module in operations.REVIEWED_TESTS:
+                    member = tarfile.TarInfo('tests/delivery/'+module+'.py')
+                    member.size = 0
+                    bundle.addfile(member,io.BytesIO())
+            archive = archive.getvalue()
+            body = self.oracle(self.spec(workspace='/offmenu/data/.offmenu-platform/workspaces/synthetic-reviewed-source',
+                control_sha256=hashlib.sha256(archive).hexdigest()))
+            body = body.replace("root=pathlib.Path("+repr(self.spec()['workspace'])+")",
+                                'root=pathlib.Path('+repr(str(root))+')')
+
+            def passing(): pass
+            def failing(): raise AssertionError('synthetic failure')
+            def skipped(): raise unittest.SkipTest('synthetic skip')
+
+            for bad_index,kind in [(None,'pass')]+[(index,kind) for index in range(1,6)
+                                                  for kind in ('empty','failure','skip')]:
+                loaded = []
+                def load(names):
+                    loaded.append(names)
+                    selected = kind if len(loaded)-1 == bad_index else 'pass'
+                    return unittest.TestSuite([] if selected == 'empty' else [
+                        unittest.FunctionTestCase({'pass':passing,'failure':failing,'skip':skipped}[selected])])
+                def run(argv, **kwargs):
+                    self.assertEqual(argv[:2],[sys.executable,'-c'])
+                    self.assertEqual(kwargs,dict(cwd=root,check=True))
+                    previous = sys.path[:]
+                    try:
+                        exec(compile(argv[2],'<synthetic-suite>','exec'),{})
+                    finally:
+                        sys.path[:] = previous
+                with self.subTest(bad_index=bad_index,kind=kind), \
+                     patch.dict(sys.modules, {'stokowski': ModuleType('stokowski')}), \
+                     patch('subprocess.check_output',return_value=archive) as control, \
+                     patch('subprocess.run',side_effect=run), \
+                     patch.object(unittest.TestLoader,'loadTestsFromNames',side_effect=load), \
+                     redirect_stderr(io.StringIO()):
+                    if bad_index is None:
+                        exec(compile(body,'<synthetic-oracle>','exec'),{})
+                        self.assertEqual(loaded[1:],[(name,) for name in operations.PUBLISHER_TESTS])
+                    else:
+                        with self.assertRaises(AssertionError):
+                            exec(compile(body,'<synthetic-oracle>','exec'),{})
+                        self.assertEqual(len(loaded),bad_index+1)
+                    self.assertEqual(control.call_args.args[0],['git','-C',str(root),'archive',
+                        'c'*40,'tests/delivery/test_stokowski_operations.py',
+                        'tests/delivery/test_stokowski_current_dispatch.py'])
+
+
+class DetachedContributionTests(unittest.TestCase):
+    spec = PublisherProfileTests.spec
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        def git(*args):
+            return subprocess.check_output(['git','-C',str(self.root),
+                '-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid',
+                *args],stderr=subprocess.PIPE).decode().strip()
+        self.git = git
+        git('init','-b','feature/synthetic-reviewed')
+        (self.root/'README').write_text('synthetic baseline\n')
+        git('add','README'); git('commit','-m','base')
+        self.base = git('rev-parse','HEAD')
+        self.name = 'tools/delivery/example.py'
+        path = self.root/self.name
+        path.parent.mkdir(parents=True)
+        path.write_text('value = 1\n')
+        git('add',self.name); git('commit','-m','native contribution')
+        self.contribution = git('rev-parse','HEAD')
+        self.output = hashlib.sha256(path.read_bytes()).hexdigest()
+        tree = git('rev-parse','HEAD^{tree}')
+        self.detached = git('commit-tree',tree,'-p',self.base,'-m','reviewed squash')
+
+    def selected(self, detached=True, transformed=False, derivation=True):
+        head = self.detached if detached else self.contribution
+        self.git('update-ref','refs/heads/feature/synthetic-reviewed',head)
+        if transformed:
+            (self.root/self.name).write_text('value = 2\n')
+            self.git('add',self.name); self.git('commit','-m','reviewed correction')
+            head = self.git('rev-parse','HEAD')
+        outputs = {self.name:hashlib.sha256((self.root/self.name).read_bytes()).hexdigest()}
+        spec = self.spec(head=head,base=self.base,outputs=outputs,local_source_root=str(self.root))
+        ref = spec['origin']['provenance'][0]
+        ref.update(source_head=self.base,contribution_head=self.contribution,
+                   outputs={self.name:self.output})
+        if derivation:
+            ref['derivation'] = dict(owner=ref['owner'],contribution_head=self.contribution,
+                path_mapping=ref['path_mapping'],head=head,outputs=outputs,
+                review_sha256=spec['origin']['review_sha256'],reason='Independently reviewed squash or correction')
+        return spec
+
+    def run_check(self, spec, success):
+        operations.validated(spec)
+        result = subprocess.run([sys.executable,'-c',operations.reviewed_check_code(spec,self.root)],
+                                capture_output=True,text=True)
+        self.assertEqual(result.returncode == 0,success,result.stderr)
+
+    def test_detached_identical_bytes_need_exact_derivation(self):
+        self.run_check(self.selected(),True)
+        self.run_check(self.selected(derivation=False),False)
+
+    def test_attached_identical_bytes_reject_unnecessary_derivation(self):
+        self.run_check(self.selected(detached=False,derivation=False),True)
+        self.run_check(self.selected(detached=False),False)
+
+    def test_attached_and_detached_changed_bytes_keep_review_requirement(self):
+        for detached in (False,True):
+            with self.subTest(detached=detached):
+                self.run_check(self.selected(detached=detached,transformed=True),True)
+
+    def test_detached_derivation_fields_are_exact(self):
+        spec = self.selected()
+        ref = spec['origin']['provenance'][0]
+        for field,value in (('owner','other'),('head','1'*40),('contribution_head','1'*40),
+                ('path_mapping',{self.name:'tools/other.py'}),('outputs',{self.name:'1'*64}),
+                ('review_sha256','1'*64),('reason','')):
+            changed = copy.deepcopy(spec)
+            changed['origin']['provenance'][0]['derivation'][field] = value
+            with self.subTest(field=field), self.assertRaises(operations.OperationError):
+                operations.validated(changed)
+        # Even structurally valid claims cannot replace historical source ancestry.
+        ref['source_head'] = self.detached
+        self.run_check(spec,False)
+
+
+
+
+class RootSourceBindingTests(unittest.TestCase):
+    spec = PublisherProfileTests.spec
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name).resolve()
+        def git(*args):
+            return subprocess.check_output(['git','-C',str(self.root),
+                '-c','user.name=Synthetic','-c','user.email=synthetic@example.invalid',
+                *args],stderr=subprocess.PIPE).decode().strip()
+        self.git = git
+        git('init','-b','feature/synthetic-reviewed')
+        (self.root/'README').write_text('synthetic baseline\n')
+        git('add','README'); git('commit','-m','base')
+        self.base = git('rev-parse','HEAD')
+        self.outputs = {}
+        for name in ('AGENTS.md','repository-standard.json'):
+            path = self.root/name
+            path.write_text('synthetic source '+name+'\n')
+            self.outputs[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        git('add',*self.outputs); git('commit','-m','root source contribution')
+        self.head = git('rev-parse','HEAD')
+
+    def selected(self):
+        outputs = dict(self.outputs)
+        spec = self.spec(head=self.head,base=self.base,outputs=outputs,
+                         local_source_root=str(self.root))
+        spec['origin']['provenance'][0].update(source_head=self.base,
+            contribution_head=self.head,outputs=dict(outputs),
+            path_mapping={name:name for name in outputs})
+        return spec
+
+    def check(self, spec, error=None):
+        operations.validated(spec)
+        result = subprocess.run([sys.executable,'-c',operations.reviewed_check_code(spec,self.root)],
+                                capture_output=True,text=True)
+        if error is None:
+            self.assertEqual(result.returncode,0,result.stderr)
+        else:
+            self.assertNotEqual(result.returncode,0)
+            self.assertIn(error,result.stderr)
+
+    def test_exact_root_files_pass_committed_source_oracle(self):
+        self.check(self.selected())
+
+    def test_missing_or_extra_output_cannot_replace_full_delta(self):
+        for outputs in ({'AGENTS.md':self.outputs['AGENTS.md']},
+                        dict(self.outputs, **{'docs/extra.md':'a'*64})):
+            spec = self.selected()
+            spec['outputs'] = outputs
+            spec['origin']['provenance'][0].update(outputs=dict(outputs),
+                path_mapping={name:name for name in outputs})
+            self.check(spec,'reviewed source delta drift')
+
+    def test_wrong_root_blob_hash_is_rejected(self):
+        for name in self.outputs:
+            spec = self.selected()
+            spec['outputs'][name] = '0'*64
+            spec['origin']['provenance'][0]['outputs'][name] = '0'*64
+            self.check(spec,'contribution blob drift')
+
+    def test_root_symlink_is_rejected_even_when_committed(self):
+        path = self.root/'AGENTS.md'
+        path.unlink()
+        path.symlink_to('repository-standard.json')
+        self.git('add','AGENTS.md'); self.git('commit','-m','synthetic alias')
+        self.head = self.git('rev-parse','HEAD')
+        self.check(self.selected(),'nonregular contribution')
+
+    def test_working_root_bytes_cannot_drift_from_commit(self):
+        (self.root/'AGENTS.md').write_text('changed after review\n')
+        self.check(self.selected(),'dirty source')
 
 
 if __name__ == '__main__':
