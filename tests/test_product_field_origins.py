@@ -112,6 +112,28 @@ class ProductFieldOriginsTest(unittest.TestCase):
         self.assertNotIn('PRIVATE', json.dumps(out))
         self.assertEqual(out['provenance']['fieldOrigins']['/data/proofId']['sourceField'], '/proof_id')
 
+    def test_price_location_null_missing_and_verified_zero(self):
+        inputs = self.fixture.prices()
+        base = {'date': '2026-10-12', 'price': 4, 'currency': 'EUR', 'product_code': '00009999'}
+        inputs['prices'] = self.fixture.lines('prices.gz', [
+            {**base, 'id': 1}, {**base, 'id': 2, 'location_id': None},
+            {**base, 'id': 3, 'location_id': 0}])
+        inputs['locations'] = self.fixture.lines('locations.gz', [{'id': 0, 'osm_address_country_code': 'fr'}])
+        emitter, rows = self.prepare('prices', inputs)
+        missing, null, matched = self.assert_covered(emitter, rows)
+        self.assertNotIn('locationId', missing['data'])
+        self.assertIsNone(null['data']['locationId'])
+        self.assertEqual(null['provenance']['fieldOrigins']['/data/locationId']['sourceField'], '/location_id')
+        self.assertEqual(matched['data']['locationId'], 0)
+        join = matched['provenance']['fieldOrigins']['/data/locationId']['inputs']
+        self.assertEqual([(v['inputPath'], v['sourceField']) for v in join],
+                         [('retained/prices.gz', '/location_id'), ('retained/locations.gz', '/id')])
+        self.assertEqual(matched['countries'], ['FR'])
+        for row in rows:
+            self.assertNotIn('externalId', row['data']['retailer'])
+            self.assertEqual((row['data']['observedAt'], row['data']['amount'], row['data']['currency']),
+                             ('2026-10-12', 4, 'EUR'))
+
     def test_prices_no_location_and_invalid_promotion(self):
         e, rows = self.prepare('prices', self.fixture.prices(location_id=None, price_is_discounted='yes'))
         out = self.assert_covered(e, rows)[0]

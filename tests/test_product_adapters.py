@@ -1,5 +1,5 @@
 """Tiny generated fixtures only; never fetch retained bulk source data."""
-from dataclasses import replace
+from dataclasses import asdict, replace
 import csv
 import gzip
 import io
@@ -12,7 +12,7 @@ import unittest
 import zipfile
 
 from offmenu.refresh.core import RefreshError
-from offmenu.refresh.product_adapters import ProductContext, ProductLimits, normalize_products
+from offmenu.refresh.product_adapters import OffNutritionContext, ProductContext, ProductLimits, normalize_products
 
 
 class ProductAdaptersTest(unittest.TestCase):
@@ -70,6 +70,7 @@ class ProductAdaptersTest(unittest.TestCase):
                 'proofs': self.lines('proofs.gz', [{'id': 3, 'image_path': 'PRIVATE IMAGE', 'owner': 'PRIVATE PROOF'}])}
 
     def test_off_deterministic_and_source_values(self):
+        self.context = OffNutritionContext(**asdict(self.context), permitted_nutrient_fields=('sodium_100g', 'proteins_100g'))
         path = self.off()
         first = self.run_off(path)
         second = normalize_products(self.context, {'products': path}, self.root / 'other')
@@ -84,6 +85,7 @@ class ProductAdaptersTest(unittest.TestCase):
         self.assertFalse(first['accepted'])
 
     def test_retry_and_cross_country_share_one_candidate(self):
+        self.context = OffNutritionContext(**asdict(self.context), permitted_nutrient_fields=('sodium_100g', 'proteins_100g'))
         path = self.off()
         first = self.run_off(path)
         # Country selection is intentionally absent from cache/adapter identity.

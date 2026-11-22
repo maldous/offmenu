@@ -22,7 +22,7 @@ class ProductQualificationTest(unittest.TestCase):
         self.source = self.bundle/'data/products.gz'
         with gzip.open(self.source, 'wt') as f:
             f.write(json.dumps({'code': '1234', 'product_name': 'Fixture', 'nutrition_data_per': '100g', 'nutriments': {'proteins_100g': 2}})+'\n')
-        (self.bundle/'rights.txt').write_text('Synthetic fixture permit: retain parse transform; no public export')
+        (self.bundle/'rights.txt').write_text('Synthetic fixture permit: retain parse transform including nutriments.proteins_100g; no public export')
         (self.bundle/'scope.txt').write_text('Exactly product:1234 and nutrientProfile:1234, two output records')
         def asset(name):
             p = self.bundle/name
@@ -45,7 +45,7 @@ class ProductQualificationTest(unittest.TestCase):
         self.contract = SourceContract('off','synthetic','two-fixture-records','2026-10-12T00:00:00Z',
             self.assets, 2, ids_digest(['off:product:1234','off:nutrientProfile:1234']),
             schemas, fingerprint(schemas), semantic, 'c'*64, self.assets[1], self.assets[2],
-            frozenset(('retain','parse','transform')), fixture=True)
+            frozenset(('retain','parse','transform','transform:nutriments.proteins_100g')), fixture=True)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -64,6 +64,20 @@ class ProductQualificationTest(unittest.TestCase):
         self.assertEqual(len(qualification['inputFiles']), 3)
         self.assertEqual(qualification['inputRoleMap'], {'products':'data/products.gz'})
         self.assertEqual(self.run_bridge()['qualification'], result['qualification'])
+
+    def test_field_permission_change_cannot_reuse_cleared_candidate(self):
+        self.run_bridge()
+        restricted = replace(self.contract, permitted_operations=frozenset(('retain', 'parse', 'transform')))
+        with self.assertRaisesRegex(RefreshError, 'retry-contract-mismatch'):
+            self.run_bridge(restricted)
+        result = qualify_product_candidate(restricted, self.bundle, {'products': 'data/products.gz'},
+            self.root/'restricted', license='fixture terms', attribution='fixture source')
+        product, profile = [json.loads(line)[0] for line in result['candidate'].read_text().splitlines()]
+        self.assertEqual(product['data']['rawNutriments'], {'proteins_100g': 2})
+        self.assertEqual(profile['data']['nutrients'], {})
+        self.assertEqual(profile['data']['nutrientDispositions']['proteins_100g']['reason'],
+                         'field-permission-unresolved')
+        self.assertFalse(result['qualification']['qualified'])
 
     def test_changed_evidence_blocks_before_normalization(self):
         (self.bundle/'rights.txt').write_text('changed')

@@ -11,6 +11,8 @@ staging directory. A completed identical contract is checksum-verified and reuse
 from contextlib import closing
 from copy import deepcopy
 from dataclasses import asdict, dataclass
+from decimal import Decimal
+from typing import ClassVar
 import csv
 import gzip
 import hashlib
@@ -31,8 +33,9 @@ from .product_clock import clock_marker, validate_clock
 
 MIN_CACHE_SECONDS = 30 * 86400
 VERSION = 'offmenu-products-offline/2'
+PRICES_VERSION = 'offmenu-prices-offline/3'
 OFF_CATEGORY_FIELD_VERSION = 'offmenu-off-source-category-fields/1'
-OFF_OPTIONAL_PROJECTION_VERSION = 'offmenu-off-optional-nutrition-names/2'
+OFF_OPTIONAL_PROJECTION_VERSION = 'offmenu-off-optional-nutrition-names/3'
 
 # Original source keys, never a translated taxonomy or a composition claim.
 _OFF_CATEGORY_FIELDS = (
@@ -74,6 +77,8 @@ class ProductContext:
     acquisition_clock_status: str = 'known'
     clock_evidence_sha256: str | None = None
 
+    permitted_nutrient_fields: ClassVar[tuple[str, ...]] = ()
+
     def validate(self):
         if self.source_id not in ('off', 'prices', 'usda-files'):
             raise RefreshError('product-unsupported-source')
@@ -89,6 +94,19 @@ class ProductContext:
             raise RefreshError('product-evidence-required')
         if type(self.cache_seconds) is not int or self.cache_seconds < MIN_CACHE_SECONDS:
             raise RefreshError('product-cache-too-short')
+
+
+@dataclass(frozen=True)
+class OffNutritionContext(ProductContext):
+    """Caller-bound fields cleared for private projection under this release and rights receipt."""
+    permitted_nutrient_fields: tuple[str, ...] = ()
+
+    def validate(self):
+        super().validate()
+        fields = self.permitted_nutrient_fields
+        if (self.source_id != 'off' or type(fields) is not tuple
+                or any(type(f) is not str or f not in _OFF_NUTRIENTS for f in fields)):
+            raise RefreshError('off-invalid-permitted-nutrient-fields')
 
 
 def _safe(path):
@@ -286,7 +304,7 @@ def _record(context, kind, key, data, countries=(), source_date=None):
             'license': context.license, 'attribution': context.attribution,
             'rightsEvidenceSha256': context.rights_evidence_sha256,
             'scopeEvidenceSha256': context.scope_evidence_sha256,
-            'transform': VERSION, 'visibility': 'private-candidate',
+            'transform': PRICES_VERSION if context.source_id == 'prices' else VERSION, 'visibility': 'private-candidate',
             'rights': 'Original source terms govern reuse; normalization does not relicense data.'}}
 
 
@@ -321,7 +339,7 @@ def _off_category_fields(row):
     return values, evidence
 
 
-def _off_nutrient_projection(row):
+def _off_nutrient_projection(row, permitted_fields):
     """Optional nutrition failures do not prevent identity/metadata delivery."""
     raw = row.get('nutriments')
     if raw is None:
@@ -351,9 +369,18 @@ def _off_nutrient_projection(row):
             reason = 'negative-nutrient-amount'
         if reason is None and basis is None:
             reason = 'source-basis-unknown-or-unsupported'
+        unit_key = field.removesuffix('_100g') + '_unit'
+        source_unit = raw.get(unit_key, unit)
+        if reason is None and source_unit != unit:
+            reason = 'source-unit-unqualified'
+        if (reason is None and unit == basis['unit'] == 'g'
+                and number >= basis['amount'] and Decimal(str(value)) > basis['amount']):
+            reason = 'amount-exceeds-whole-mass'
+        if reason is None and field not in permitted_fields:
+            reason = 'field-permission-unresolved'
         if reason:
             dispositions[field] = {'state': 'unknown', 'reason': reason,
-                                   'sourceAmount': value, 'sourceUnit': unit,
+                                   'sourceAmount': value, 'sourceUnit': source_unit,
                                    'sourceBasis': per, 'sourceField': field}
         else:
             nutrients[name] = {'value': number, 'unit': unit, 'basis': basis,
@@ -385,7 +412,7 @@ def _off(context, row):
     product['provenance']['offOptionalNutritionProjectionVersion'] = OFF_OPTIONAL_PROJECTION_VERSION
     # Identity, source names and category metadata exist independently of nutrition.
     yield product
-    nutrients, dispositions, basis = _off_nutrient_projection(row)
+    nutrients, dispositions, basis = _off_nutrient_projection(row, context.permitted_nutrient_fields)
     profile = _record(context, 'nutrientProfile', key,
                       {'foodName': name, 'identifiers': identifiers, 'basis': basis,
                        'nutrients': nutrients, 'nutrientDispositions': dispositions,
@@ -395,7 +422,7 @@ def _off(context, row):
 
 
 def _price(context, db, row):
-    location = _get(db, 'locations', row['location_id']) if row.get('location_id') is not None else {}
+    location = _get(db, 'locations', _identity(row['location_id'])) if row.get('location_id') is not None else {}
     if location is None or (row.get('proof_id') is not None and _get(db, 'proofs', row['proof_id']) is None):
         raise RefreshError('product-unresolved-price-reference')
     code = location.get('osm_address_country_code')
@@ -410,7 +437,8 @@ def _price(context, db, row):
         'sourceRegularAmount': row.get('price_without_discount'),
         'promotion': row.get('price_is_discounted') if isinstance(row.get('price_is_discounted'), bool) else None,
         'proofId': row.get('proof_id'), 'duplicateOf': row.get('duplicate_of'),
-        'retailer': {'name': location.get('osm_name'), 'externalId': str(row.get('location_id', '')),
+        **({'locationId': row['location_id']} if 'location_id' in row else {}),
+        'retailer': {'name': location.get('osm_name'),
                      'location': location.get('osm_display_name')},
         'availability': 'unknown', 'priceType': 'dated-observation'}, countries, row.get('date'))
 
@@ -494,9 +522,13 @@ def _product_contract(context, limits, files):
     contract = {'context': asdict(context), 'limits': asdict(limits), 'inputFiles': files,
                 'adapterVersion': VERSION,
                 'clockPolicySha256': hashlib.sha256(Path(product_clock.__file__).read_bytes()).hexdigest()}
+    if isinstance(context, OffNutritionContext):
+        contract['context']['permitted_nutrient_fields'] = list(context.permitted_nutrient_fields)
     if context.source_id == 'off':
         contract['offCategoryFieldProjectionVersion'] = OFF_CATEGORY_FIELD_VERSION
         contract['offOptionalNutritionNamesProjectionVersion'] = OFF_OPTIONAL_PROJECTION_VERSION
+    elif context.source_id == 'prices':
+        contract['adapterVersion'] = PRICES_VERSION
     return contract
 
 
@@ -528,7 +560,7 @@ def normalize_products(context, inputs, destination, *, limits=ProductLimits()):
         if manifest_path.stat().st_size > 1024 * 1024:
             raise RefreshError('product-retry-manifest-limit')
         manifest = strict_json(manifest_path.read_bytes())
-        if manifest.get('contract') != contract:
+        if canonical(manifest.get('contract')) != canonical(contract):
             raise RefreshError('product-retry-contract-mismatch')
         hashes = manifest.get('outputHashes')
         if not isinstance(hashes, dict) or set(hashes) != {'candidate.jsonl', 'source.sqlite'}:

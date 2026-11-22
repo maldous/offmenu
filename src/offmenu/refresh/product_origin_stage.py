@@ -17,7 +17,7 @@ from . import acceptance, field_provenance, product_qualification, product_clock
 from .acceptance import contract_fingerprint, fingerprint, qualify
 from .core import RefreshError, canonical, strict_json
 from .field_provenance import field_origin_errors
-from .product_adapters import ProductContext, ProductLimits, _candidate_stats, _hash, _safe, _zip_metadata
+from .product_adapters import ProductLimits, _candidate_stats, _hash, _safe, _zip_metadata
 from .product_field_origins import ProductOriginEmitter
 from .product_qualification import qualify_product_candidate
 
@@ -82,10 +82,7 @@ def qualify_product_origins(contract, bundle, roles, normalized_destination, des
     assets = {a.path: a for a in contract.inputs}
     pins = {role: {'path': path, 'sha256': assets[path].sha256} for role, path in roles.items()}
     members = _members(paths[roles['archive']], limits) if contract.source_id == 'usda-files' else {}
-    context = ProductContext(contract.source_id, contract.release_id, contract.acquired_at,
-                             license, attribution, contract.rights_evidence.sha256, contract.scope_evidence.sha256,
-                             acquisition_clock_status=contract.acquisition_clock_status,
-                             clock_evidence_sha256=contract.clock_evidence.sha256 if contract.clock_evidence else None)
+    context = product_qualification.product_context(contract, license, attribution)
     db = sqlite3.connect(db_path.as_uri() + '?mode=ro&immutable=1', uri=True)
     pending = None
     authority = ExitStack()

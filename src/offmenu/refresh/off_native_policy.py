@@ -72,8 +72,9 @@ def native_schemas():
         unknown_nutrients['properties'][field]=_object({
             'state':{'const':'unknown'},
             'reason':{'enum':['trace-not-quantified','invalid-numeric-amount','missing-or-empty-amount',
-                              'negative-nutrient-amount','source-basis-unknown-or-unsupported']},
-            'sourceAmount':{'$ref':'#/$defs/json'},'sourceUnit':{'const':unit},
+                              'negative-nutrient-amount','source-basis-unknown-or-unsupported',
+                              'amount-exceeds-whole-mass','source-unit-unqualified','field-permission-unresolved']},
+            'sourceAmount':{'$ref':'#/$defs/json'},'sourceUnit':{'$ref':'#/$defs/json'},
             'sourceBasis':{'$ref':'#/$defs/json'},'sourceField':{'const':field}})
     data={
         'product':_object({'name':{'type':'string','minLength':1},'identifiers':ids,
@@ -127,7 +128,7 @@ def _validators():
 
 
 def _context_errors(context):
-    if type(context) is not adapters.ProductContext:
+    if type(context) not in (adapters.ProductContext, adapters.OffNutritionContext):
         return ['off-native-context-required']
     try:
         context.validate()

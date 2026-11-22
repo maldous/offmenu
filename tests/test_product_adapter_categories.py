@@ -5,14 +5,14 @@ import unittest
 
 from offmenu.refresh.product_adapters import (
     OFF_CATEGORY_FIELD_VERSION, OFF_OPTIONAL_PROJECTION_VERSION,
-    ProductContext, ProductLimits, _off, _product_contract,
+    OffNutritionContext, ProductLimits, _off, _product_contract,
 )
 
 
 class ProductCategoryPreservationTest(unittest.TestCase):
     def setUp(self):
-        self.context = ProductContext('off', 'generated-category-release',
-            '2026-10-25T00:00:00Z', 'synthetic terms', 'synthetic publisher', 'a'*64, 'b'*64)
+        self.context = OffNutritionContext('off', 'generated-category-release',
+            '2026-10-25T00:00:00Z', 'synthetic terms', 'synthetic publisher', 'a'*64, 'b'*64, permitted_nutrient_fields=('proteins_100g',))
 
     def project(self, **fields):
         return list(_off(self.context, {'code': '001234', 'product_name': 'Generated item',

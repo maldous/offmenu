@@ -31,7 +31,7 @@ RELEASE = '2026-04-30'
 SCOPE = 'usda-20260430-private-native-products-v1'
 LICENSE = 'USDA FoodData Central public domain / CC0 (retained declaration)'
 ATTRIBUTION = 'USDA Agricultural Research Service FoodData Central'
-ADAPTER_SHA256 = 'e8f223cb8a9cbe78a13f5630b4cb060a410f4cb4fa42b10875941edab46d1341'
+ADAPTER_SHA256 = '5bcd8f1e051648898a010ed70f8547e2c6d047d6be8720f8e7ec5ea007fb3ba0'
 
 
 def _object(properties):

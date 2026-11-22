@@ -13,7 +13,7 @@ from .core import RefreshError, canonical
 from .field_provenance import datum_pointers, field_origin_errors
 from . import product_adapters as adapters
 
-ADAPTER_SHA256 = 'e8f223cb8a9cbe78a13f5630b4cb060a410f4cb4fa42b10875941edab46d1341'
+ADAPTER_SHA256 = '5bcd8f1e051648898a010ed70f8547e2c6d047d6be8720f8e7ec5ea007fb3ba0'
 
 
 @dataclass(frozen=True)
@@ -135,7 +135,7 @@ class ProductOriginEmitter:
         ids = [{'system': c('barcode', 'identifier-system-barcode'), 'value': d(str(code.value), 'string-barcode', code)}]
         per = r.get('nutrition_data_per')
         source_per = r.tree('nutrition_data_per', None) if 'nutrition_data_per' in r.raw else per
-        numeric, unknowns, raw_basis = adapters._off_nutrient_projection(r.raw)
+        numeric, unknowns, raw_basis = adapters._off_nutrient_projection(r.raw, self.context.permitted_nutrient_fields)
         basis = (d(None, 'off-basis-unestablished', per) if raw_basis is None else
                  {'amount': c(100, 'off-basis-amount'),
                   'unit': d(raw_basis['unit'], 'off-explicit-basis-unit', per),
@@ -171,18 +171,21 @@ class ProductOriginEmitter:
         nutrients, dispositions = {}, {}
         raw_tree = r.tree('nutriments', None) if 'nutriments' in r.raw else c(None, 'missing-source-field:products/nutriments')
         for field, (name_key, unit) in adapters._OFF_NUTRIENTS.items():
+            unit_key = field.removesuffix('_100g') + '_unit'
+            declared = isinstance(raw_tree, dict) and unit_key in raw_tree
+            unit_origin = r.get('nutriments', unit_key) if declared else c(unit, 'off-nutrient-unit:' + field)
             if name_key in numeric:
                 amount = r.get('nutriments', field)
-                nutrients[name_key] = {'value': d(numeric[name_key]['value'], 'finite-nonnegative-number-explicit-basis', amount, per),
-                    'unit': c(unit, 'off-nutrient-unit:' + field), 'basis': basis,
+                nutrients[name_key] = {'value': d(numeric[name_key]['value'], 'finite-nonnegative-number-explicit-basis', amount, per, unit_origin),
+                    'unit': unit_origin, 'basis': basis,
                     'sourceAmount': amount, 'sourceField': c(field, 'off-nutrient-field:' + field),
                     'method': c('source', 'nutrient-method')}
             if field in unknowns:
                 amount = r.get('nutriments', field)
                 dispositions[field] = {
                     'state': c('unknown', 'off-optional-nutrient-unknown'),
-                    'reason': d(unknowns[field]['reason'], 'off-optional-nutrient-disposition', amount, per),
-                    'sourceAmount': raw_tree[field], 'sourceUnit': c(unit, 'off-nutrient-unit:' + field),
+                    'reason': d(unknowns[field]['reason'], 'off-optional-nutrient-disposition', amount, per, unit_origin),
+                    'sourceAmount': raw_tree[field], 'sourceUnit': raw_tree[unit_key] if declared else unit_origin,
                     'sourceBasis': source_per, 'sourceField': c(field, 'off-nutrient-field:' + field)}
         if '$nutriments' in unknowns:
             dispositions['$nutriments'] = {
@@ -202,8 +205,10 @@ class ProductOriginEmitter:
             v = location.get(field) if location else c(None, 'absent-location:' + field)
             return d(v.value, 'price-location-left-join:' + field, *join, v)
         tree = {'identifiers': [{'system': c('barcode', 'identifier-system-barcode'), 'value': d(str(r.raw['product_code']), 'string-barcode', r.get('product_code'))}] if r.raw.get('product_code') else [],
-            'retailer': {'name': loc('osm_name'), 'externalId': d(str(r.raw.get('location_id', '')), 'price-location-id-string', r.get('location_id', default='')), 'location': loc('osm_display_name')},
+            'retailer': {'name': loc('osm_name'), 'location': loc('osm_display_name')},
             'availability': c('unknown', 'price-availability-unknown'), 'priceType': c('dated-observation', 'price-dated-observation')}
+        if 'location_id' in r.raw:
+            tree['locationId'] = d(join[0].value, 'verified-price-location-reference', *join) if location else join[0]
         for target, field in {'amount': 'price', 'unitPrice': 'price_per_unit', 'regularAmount': 'price_without_discount'}.items():
             n = r.get(field)
             tree[target] = d(adapters._number(n.value), 'finite-number-or-null', n)

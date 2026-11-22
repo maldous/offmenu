@@ -11,8 +11,8 @@ from offmenu.refresh.acceptance import canonical, fingerprint
 
 
 def context():
-    return adapters.ProductContext('off',policy.RELEASE,None,policy.LICENSE,policy.ATTRIBUTION,
-        'a'*64,'b'*64,acquisition_clock_status='unknown-retained',clock_evidence_sha256='c'*64)
+    return adapters.OffNutritionContext('off',policy.RELEASE,None,policy.LICENSE,policy.ATTRIBUTION,
+        'a'*64,'b'*64,acquisition_clock_status='unknown-retained',clock_evidence_sha256='c'*64, permitted_nutrient_fields=('proteins_100g', 'energy-kcal_100g', 'sodium_100g'))
 
 
 def source():
@@ -80,6 +80,38 @@ class OffNativePolicyTests(unittest.TestCase):
             self.assertEqual(disposition['reason'], 'missing-or-empty-amount')
             self.assertEqual(disposition['sourceAmount'], self.raw['nutriments'][field])
         self.assertNotIn('unknown/source~key',profile['data']['nutrients'])
+
+    def test_panel_holds_each_unqualified_measurement(self):
+        ctx = replace(self.ctx, permitted_nutrient_fields=('fat_100g', 'fiber_100g', 'proteins_100g'))
+        raw = {'code': '00009999', 'nutrition_data_per': '100g', 'nutriments': {
+            'fat_100g': '101', 'proteins_100g': 4, 'proteins_unit': 'mystery',
+            'fiber_100g': 2, 'salt_100g': 1, 'sugars': 3, 'sodium_prepared_100g': 1}}
+        product, profile = records(raw, ctx=ctx)
+        self.assertEqual(self.errors(profile, raw, ctx=ctx), [])
+        self.assertEqual(self.errors(profile, raw, ctx=replace(ctx, release_id='other')),
+                         ['off-native-context-mismatch'])
+        self.assertEqual(product['data']['rawNutriments'], raw['nutriments'])
+        self.assertEqual(product['data']['identifiers'][0]['value'], '00009999')
+        nutrients = profile['data']['nutrients']
+        self.assertEqual(set(nutrients), {'fibre'})
+        self.assertEqual((nutrients['fibre']['value'], nutrients['fibre']['basis']['state']), (2, 'as-sold'))
+        held = profile['data']['nutrientDispositions']
+        self.assertEqual(held['fat_100g'], {'sourceField': 'fat_100g', 'sourceAmount': '101',
+            'sourceBasis': '100g', 'sourceUnit': 'g', 'state': 'unknown', 'reason': 'amount-exceeds-whole-mass'})
+        self.assertEqual(held['proteins_100g']['sourceUnit'], 'mystery')
+        self.assertEqual(held['proteins_100g']['reason'], 'source-unit-unqualified')
+        self.assertEqual(held['salt_100g']['reason'], 'field-permission-unresolved')
+
+    def test_whole_mass_limit_applies_only_to_comparable_mass(self):
+        ctx = replace(self.ctx, permitted_nutrient_fields=('fat_100g', 'energy-kcal_100g'))
+        for per, amount, allowed in [('100g', 100, True), ('100g', '100.00000000000000001', False),
+                                     ('100ml', 101, True)]:
+            raw = {'code': '00009999', 'nutrition_data_per': per,
+                   'nutriments': {'fat_100g': amount, 'energy-kcal_100g': 201}}
+            _, profile = records(raw, ctx=ctx)
+            self.assertEqual(self.errors(profile, raw, ctx=ctx), [])
+            self.assertEqual('fat' in profile['data']['nutrients'], allowed)
+            self.assertEqual(profile['data']['nutrients']['energy']['value'], 201)
 
     def test_missing_optional_values_fallback_name_and_explicit_null_tags(self):
         for raw in ({'code':'00123'}, {'code':'00123','product_name':'','product_name_en':'Fallback',

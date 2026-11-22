@@ -12,8 +12,8 @@ from offmenu.refresh.field_provenance import field_origin_errors
 
 class QualificationSmoke(unittest.TestCase):
     def context(self):
-        return a.ProductContext('off',policy.RELEASE,None,policy.LICENSE,policy.ATTRIBUTION,
-             '1'*64,'2'*64,acquisition_clock_status='unknown-retained',clock_evidence_sha256='3'*64)
+        return a.OffNutritionContext('off',policy.RELEASE,None,policy.LICENSE,policy.ATTRIBUTION,
+             '1'*64,'2'*64,acquisition_clock_status='unknown-retained',clock_evidence_sha256='3'*64, permitted_nutrient_fields=('proteins_100g',))
 
     def test_observed_numeric_trace_unknown_basis_and_overflow_routes(self):
         context=self.context()
@@ -46,8 +46,7 @@ class QualificationSmoke(unittest.TestCase):
 
 
     def test_complete_origins_preserve_schema_accepted_composite_metadata(self):
-        context=a.ProductContext('off',policy.RELEASE,None,policy.LICENSE,policy.ATTRIBUTION,
-            '1'*64,'2'*64,acquisition_clock_status='unknown-retained',clock_evidence_sha256='3'*64)
+        context=self.context()
         cases=[
             {'nutrition_data_per':['100g']}, {'nutrition_data_per':{'unit':'g'}},
             {'nutrition_data_per':[]}, {'nutrition_data_per':{}},

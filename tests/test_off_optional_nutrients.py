@@ -10,8 +10,8 @@ from offmenu.refresh import product_adapters as a
 
 class OptionalNutritionTests(unittest.TestCase):
     def setUp(self):
-        self.context = a.ProductContext('off','generated-release','2026-10-25T00:00:00Z',
-                                       'generated-only','synthetic','1'*64,'2'*64)
+        self.context = a.OffNutritionContext('off','generated-release','2026-10-25T00:00:00Z',
+                                       'generated-only','synthetic','1'*64,'2'*64, permitted_nutrient_fields=('proteins_100g', 'fat_100g'))
         self.context.validate()
 
     def row(self, nutrients, basis='100g'):

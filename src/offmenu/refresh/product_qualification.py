@@ -8,7 +8,22 @@ from pathlib import Path, PurePosixPath
 import re
 
 from .core import RefreshError, canonical
-from .product_adapters import ProductContext, ProductLimits, _safe, _hash, normalize_products
+from .product_adapters import (OffNutritionContext, ProductContext, ProductLimits,
+                               _OFF_NUTRIENTS, _safe, _hash, normalize_products)
+
+
+def product_context(contract, license, attribution):
+    context = ProductContext(contract.source_id, contract.release_id, contract.acquired_at,
+                             license, attribution, contract.rights_evidence.sha256,
+                             contract.scope_evidence.sha256,
+                             acquisition_clock_status=contract.acquisition_clock_status,
+                             clock_evidence_sha256=contract.clock_evidence.sha256 if contract.clock_evidence else None)
+    if contract.source_id == 'off':
+        fields = tuple(field for field in _OFF_NUTRIENTS
+                       if f'transform:nutriments.{field}' in contract.permitted_operations)
+        if fields:
+            return OffNutritionContext(**asdict(context), permitted_nutrient_fields=fields)
+    return context
 
 
 def qualify_product_candidate(contract, bundle, roles, destination, *, license,
@@ -71,11 +86,7 @@ def qualify_product_candidate(contract, bundle, roles, destination, *, license,
                 raise ValueError('input-pin-mismatch')
         except (ValueError, OSError):
             raise RefreshError('product-input-pin-mismatch') from None
-    context = ProductContext(contract.source_id, contract.release_id, contract.acquired_at,
-                             license, attribution, contract.rights_evidence.sha256,
-                             contract.scope_evidence.sha256,
-                             acquisition_clock_status=contract.acquisition_clock_status,
-                             clock_evidence_sha256=contract.clock_evidence.sha256 if contract.clock_evidence else None)
+    context = product_context(contract, license, attribution)
     destination = _safe(destination)
     for source_root in (root,) if input_root is None else (root, _safe(input_root)):
         if destination == source_root or source_root in destination.parents or destination in source_root.parents:

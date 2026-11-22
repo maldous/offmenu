@@ -102,7 +102,7 @@ PRICE_SELECTORS = {
     '/data/duplicateOf': ('prices', '/duplicate_of', 'identity-or-null'),
     '/data/identifiers/0/system': ('policy', 'barcode', 'constant'),
     '/data/identifiers/0/value': ('prices', '/product_code', 'string-if-present'),
-    '/data/retailer/externalId': ('prices', '/location_id', 'string-or-empty'),
+    '/data/locationId': ('prices', '/location_id', 'identity-after-location-join'),
     '/data/retailer/location': ('locations', '/osm_display_name', 'join-price-location-id'),
     '/data/availability': ('policy', 'unknown', 'constant'),
     '/data/priceType': ('policy', 'dated-observation', 'constant'),
