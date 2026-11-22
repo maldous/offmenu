@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4098,
+  "messages": 4105,
   "arabicTranslated": 646,
-  "arabicMissing": 3452,
+  "arabicMissing": 3459,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -4298,6 +4298,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Backup restored in this browser.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Backup restored in this browser. Save to cloud to back it up.": {
       "sources": [
         "apps/web/src/app.js"
@@ -5478,6 +5485,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Choose a valid JSON file and try again.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Choose a valid remainder action": {
       "sources": [
@@ -7592,6 +7606,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Demo backup restored in this browser.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Demo changes stay separate from your kitchen.": {
       "sources": [
@@ -11082,6 +11103,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Import stopped: recipes with a matching ID contain different details. Existing recipes were kept.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Import unified JSON, OFF or USDA JSON, or map CSV columns. Private to your account; no public redistribution.": {
@@ -14720,6 +14748,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "No matching menus in the recipes saved on this device. The catalogue update was not applied.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "No matching observations in the latest sample. Check the retailer directly.": {
       "sources": [
         "apps/web/src/insights-ui.js"
@@ -14761,6 +14796,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "No new recipes to import.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "No nutrient data for selected day": {
@@ -21637,6 +21679,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Showing recipes saved on this device. The catalogue update was not applied.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Showing the first 100 of {v0} records. Export retains the full batch.": {
       "sources": [
