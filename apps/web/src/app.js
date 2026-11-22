@@ -208,7 +208,17 @@ for(const key of ['sound','vibration','screen','light','speech'])$('feedback-'+k
 $('feedback-test').onclick=async()=>{if(feedback.sound)await enableAudio();scanFeedback('Coconut milk');};
 $('sound-toggle').onclick=async()=>{try{feedback.sound=!feedback.sound;if(feedback.sound&&!await enableAudio())feedback.sound=false;saveFeedback();if(feedback.sound)beep('open');}catch{feedback.sound=false;saveFeedback();}};
 for(const id of ['header-login','workspace-account','me-account'])$(id).onclick=openAccount;
-$('continue-guest').onclick=async()=>{await startup;$('account-dialog').close();openWorkspace();};$('open-pantry').onclick=async()=>{await startup;openWorkspace();};
+$('continue-guest').onclick=async()=>{
+ await startup;
+ const enteringGuest=!user&&!demoMode&&$('workspace').hidden;
+ $('account-dialog').close();
+ openWorkspace();
+ if(enteringGuest){
+  const heading=$('workspace-title');
+  heading.tabIndex=-1;
+  heading.focus({preventScroll:true});
+ }
+};$('open-pantry').onclick=async()=>{await startup;openWorkspace();};
 $('hero-demo').onclick=()=>enterDemo().catch(e=>msg(e.message));$('delivery-demo').onclick=()=>enterDemo('shopping').catch(e=>msg(e.message));
 $('exit-demo').onclick=()=>{demoMode=false;switchAccount(user);location.reload();};
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>$(b.dataset.close).close();
