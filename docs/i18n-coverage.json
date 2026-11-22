@@ -12332,7 +12332,8 @@
     },
     "Invalid serving event": {
       "sources": [
-        "apps/web/src/cooking-model.js"
+        "apps/web/src/cooking-model.js",
+        "apps/web/src/pantry-backup.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
