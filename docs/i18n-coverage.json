@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4077,
+  "messages": 4079,
   "arabicTranslated": 642,
-  "arabicMissing": 3435,
+  "arabicMissing": 3437,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -17185,6 +17185,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Product lookup was unavailable. Review the item before finishing checkout.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Product name": {
       "sources": [
         "apps/web/assets/index.html",
@@ -17203,7 +17210,8 @@
     },
     "Product not found.": {
       "sources": [
-        "apps/web/server/handler.mjs"
+        "apps/web/server/handler.mjs",
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -23825,6 +23833,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "The product source found no match. Review the item before finishing checkout.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "The retained scanner could not open in this tab. Nothing was added to inventory.": {
       "sources": [
         "apps/web/src/app.js"
@@ -24775,7 +24790,6 @@
     },
     "Unknown product kept on your receipt. Keep scanning; review it at the end.": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
