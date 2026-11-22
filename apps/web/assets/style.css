@@ -81,7 +81,7 @@ input[inputmode="numeric"],input[type="email"],input[type="url"],input[type="dat
   .workspace-bar h1{font-size:23px;line-height:1.12}
   .workspace-bar .context-label{font-size:12px;margin-bottom:4px}
   .workspace-tools{min-height:42px}
-  .app-tabs{margin:14px 0 10px;padding-bottom:8px;gap:4px;overflow-x:auto}
+  .app-tabs{display:grid;grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(max-content,1fr);margin:14px 0 10px;padding:3px 3px 8px;gap:4px;overflow-x:auto}
   .app-tabs button{padding:8px 10px;min-height:40px;white-space:nowrap}
   .capture-dock{margin:8px 0 14px;gap:8px}
   .capture-dock button{min-height:42px;padding:9px 11px}
