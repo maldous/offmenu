@@ -133,7 +133,12 @@ function download(filename,data){const blob=new Blob([JSON.stringify(data,null,2
 const PANTRY_BACKUP_MAX_BYTES=20_000_000;
 $('export').onclick=()=>{try{const backup=createPantryBackup({inventory:lots,profile,products,recipes,selections},{accountId:user?.id});if(new Blob([JSON.stringify(backup,null,2)]).size>PANTRY_BACKUP_MAX_BYTES)throw Error(t('Pantry backup exceeds 20 MB.'));download('offmenu-pantry.json',backup);}catch(e){msg(e.message);}};
 async function readJSON(input,maxBytes=2_000_000){const f=input.files[0];if(!f)return null;if(f.size>maxBytes)throw Error(maxBytes===PANTRY_BACKUP_MAX_BYTES?t('Pantry backup exceeds 20 MB.'):t('File must be under 2 MB.'));return JSON.parse(await f.text());}
-$('restore').onchange=async()=>{const started=requestIdentity;try{
+function showAccountFileError(id,error){
+ const message=error instanceof SyntaxError?t('Choose a valid JSON file and try again.'):error.message;
+ if($('account-dialog').open)setLocalizedText($(id+'-error'),message);else msg(message);
+}
+function clearAccountFileErrors(){for(const id of ['restore','recipe-import'])$(id+'-error').textContent='';}
+$('restore').onchange=async()=>{clearAccountFileErrors();const started=requestIdentity;try{
  const v=await readJSON($('restore'),PANTRY_BACKUP_MAX_BYTES);if(!v)return;
  if(requestIdentity!==started)throw Error(t('Account changed. Retry from your current account.'));
  const {inventory:next,state}=restorePantryBackup(v,{accountId:user?.id});
@@ -146,8 +151,8 @@ $('restore').onchange=async()=>{const started=requestIdentity;try{
  catch(error){let rollbackFailed=false;for(const [key,,previous]of written.reverse()){try{if(previous===null)localStorage.removeItem(key);else localStorage.setItem(key,previous);}catch{rollbackFailed=true;}}if(rollbackFailed)throw Error(t('Backup restore failed and browser storage could not be fully restored. Keep your backup and reload before making changes.'));throw error;}
  lots=next;profile=nextProfile;if(state){products=state.products;recipes=state.recipes;selections=state.selections;}
  markDirty();if(state)loadProfile();pantry();findMeals();msg(t('Backup restored in this browser. Save to cloud to back it up.'));
-}catch(e){msg(e.message);}finally{$('restore').value='';}};
-$('recipe-import').onchange=async()=>{try{const v=await readJSON($('recipe-import'));if(!v)return;const imported=validateRecipes(v);const next=[...new Map([...recipes,...imported].map(r=>[r.id,r])).values()];localStorage.setItem(RECIPES,JSON.stringify(next));recipes=next;markDirty();findMeals();msg(t('Recipes imported.'));}catch(e){msg(e.message);}finally{$('recipe-import').value='';}};
+}catch(e){showAccountFileError('restore',e);}finally{$('restore').value='';}};
+$('recipe-import').onchange=async()=>{clearAccountFileErrors();try{const v=await readJSON($('recipe-import'));if(!v)return;const imported=validateRecipes(v);const next=[...new Map([...recipes,...imported].map(r=>[r.id,r])).values()];localStorage.setItem(RECIPES,JSON.stringify(next));recipes=next;markDirty();findMeals();msg(t('Recipes imported.'));}catch(e){showAccountFileError('recipe-import',e);}finally{$('recipe-import').value='';}};
 function connectivity(){setLocalizedText($('connection'),demoMode?t('Demo kitchen · separate sample data.'):navigator.onLine?user?t('Signed in · automatic cloud saves; local copy available offline.'):t('Guest pantry · saved in this browser.'):t('Offline · Pantry and downloaded recipes work. New product and shop lookups need internet.'));}window.addEventListener('online',connectivity);window.addEventListener('offline',connectivity);
 let applicationDefaults={country:'',units:'metric',servings:2};
 async function init(){try{try{const config=await jsonFetch('/api/services');if(config.globalDefaults)applicationDefaults={country:config.globalDefaults.country,units:config.globalDefaults.units,servings:config.globalDefaults.servings};}catch{}await initAuth();loadProfile();lots=JSON.parse(localStorage.getItem(KEY)||'[]').map(validateLot);products=JSON.parse(localStorage.getItem(PRODUCTS)||'{}');const stored=localStorage.getItem(RECIPES);const fresh=await fetchRecipes();recipes=validateRecipes([...new Map([...(stored?JSON.parse(stored):[]),...fresh].map(r=>[r.id,r])).values()]);localStorage.setItem(RECIPES,JSON.stringify(recipes));pantry();findMeals();connectivity();if(!lifecycleFixture&&'serviceWorker'in navigator)await navigator.serviceWorker.register('/sw.js');}catch(e){msg(t("Setup needs attention: {v0}", {v0:(e.message)}));}}
@@ -208,6 +213,7 @@ for(const key of ['sound','vibration','screen','light','speech'])$('feedback-'+k
 $('feedback-test').onclick=async()=>{if(feedback.sound)await enableAudio();scanFeedback('Coconut milk');};
 $('sound-toggle').onclick=async()=>{try{feedback.sound=!feedback.sound;if(feedback.sound&&!await enableAudio())feedback.sound=false;saveFeedback();if(feedback.sound)beep('open');}catch{feedback.sound=false;saveFeedback();}};
 for(const id of ['header-login','workspace-account','me-account'])$(id).onclick=openAccount;
+$('account-dialog').addEventListener('close',clearAccountFileErrors);
 $('continue-guest').onclick=async()=>{await startup;$('account-dialog').close();openWorkspace();};$('open-pantry').onclick=async()=>{await startup;openWorkspace();};
 $('hero-demo').onclick=()=>enterDemo().catch(e=>msg(e.message));$('delivery-demo').onclick=()=>enterDemo('shopping').catch(e=>msg(e.message));
 $('exit-demo').onclick=()=>{demoMode=false;switchAccount(user);location.reload();};
