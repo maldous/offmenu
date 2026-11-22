@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4077,
+  "messages": 4078,
   "arabicTranslated": 642,
-  "arabicMissing": 3435,
+  "arabicMissing": 3436,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -4617,6 +4617,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Browse public sources without signing in. Availability varies by source. Sign in to store your own provider credentials.": {
+      "sources": [
+        "apps/web/src/data-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Browse source ↗": {
       "sources": [
         "apps/web/src/data-ui.js"
@@ -6905,6 +6912,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Coverage details are unavailable.": {
+      "sources": [
+        "apps/web/src/data-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Coverage needs review.": {
       "sources": [
@@ -17654,13 +17668,6 @@
     "Public sources stay available to every profile. Country filtering is optional. Your private provider connections use your own API plans and credentials.": {
       "sources": [
         "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Public sources work without login. Sign in to store your personal provider credentials; the demo never stores real credentials.": {
-      "sources": [
-        "apps/web/src/data-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
