@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4077,
+  "messages": 4079,
   "arabicTranslated": 642,
-  "arabicMissing": 3435,
+  "arabicMissing": 3437,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -6802,6 +6802,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Could not look up this barcode. Item kept for review.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Count": {
       "sources": [
@@ -14551,6 +14558,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "No details returned for this barcode. Item kept for review.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "No entered dates or estimated reminders due today.": {
       "sources": [
         "apps/web/src/freshness-ui.js"
@@ -17203,7 +17217,8 @@
     },
     "Product not found.": {
       "sources": [
-        "apps/web/server/handler.mjs"
+        "apps/web/server/handler.mjs",
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -24775,7 +24790,6 @@
     },
     "Unknown product kept on your receipt. Keep scanning; review it at the end.": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,

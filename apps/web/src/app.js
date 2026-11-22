@@ -65,6 +65,7 @@ function reconcileLookupAnnouncement(speak=false){
  if(!ownsLookupAnnouncement(entry)){settledLookupAnnouncement=null;return;}
  if($('checkout-page').hidden||$('checkout-run').hidden||document.querySelector('dialog[open]'))return;
  settledLookupAnnouncement=null;
+ if(entry.failure){setLocalizedText($('register-status'),t('ITEM ACCEPTED ✓'));msg(entry.failure);return;}
  displayAccepted(entry.row,entry.product,{preserveBarcode:true});
  msg(t('Accepted. Next item, please.'));
  if(speak&&feedback.speech)speakProduct(entry.product);
@@ -78,9 +79,10 @@ function today(){const d=new Date();return `${d.getFullYear()}-${String(d.getMon
 function save(next){profile.batches=reconcileCookedStock(profile.batches||[],next,{date:today()});localStorage.setItem(PROFILE,JSON.stringify(profile));localStorage.setItem(KEY,JSON.stringify(next));lots=next;markDirty();}
 function card(parent,title,details){const a=document.createElement('article'),b=document.createElement('strong'),p=document.createElement('p');setLocalizedText(b,title);setLocalizedText(p,details);a.append(b,p);parent.append(a);return a;}
 function stop(){scanner.stop();}
-async function jsonFetch(url){if(lifecycleFixture){if(url.startsWith('/recipes.json'))return lifecycleFixtureState().recipes;throw Error('External data requests are unavailable in this synthetic fixture.');}const r=await fetch(url,{signal:AbortSignal.timeout(15000)});const v=await r.json();if(!r.ok)throw apiError(v,'Lookup unavailable.');return v;}
+const PRODUCT_SOURCE_NOT_FOUND=Symbol('product-source-not-found');
+async function jsonFetch(url,{productLookup=false}={}){if(lifecycleFixture){if(url.startsWith('/recipes.json'))return lifecycleFixtureState().recipes;throw Error('External data requests are unavailable in this synthetic fixture.');}const r=await fetch(url,{signal:AbortSignal.timeout(15000)});const v=await r.json();if(productLookup&&r.status===404&&v?.error==='Product not found.')throw PRODUCT_SOURCE_NOT_FOUND;if(!r.ok)throw apiError(v,'Lookup unavailable.');return v;}
 function suggest(name){const vocabulary=[...new Set(recipes.flatMap(r=>r.ingredients.map(i=>i.ingredient)))].sort((a,b)=>b.length-a.length);const n=normalize(name);return vocabulary.find(i=>n.includes(i))||'';}
-async function getProduct(code){const store=products,storageKey=PRODUCTS;let p=store[code];if(p)return p;const data=await jsonFetch('/api/product?barcode='+encodeURIComponent(code));if(data.status!==1||!data.product)throw Error(t('Product details unavailable.'));p={name:data.product.product_name_en||data.product.product_name||code,sourceName:data.product.product_name||data.product.product_name_en||code,language:data.product.lang||'und',names:Object.fromEntries(Object.entries(data.product).filter(([key,value])=>/^product_name_[a-z]{2,3}(?:[-_][A-Za-z0-9]+)*$/.test(key)&&typeof value==='string').map(([key,value])=>[key.slice(13).replaceAll('_','-'),value])),quantity:data.product.quantity||'',brand:data.product.brands||'',nutriments:data.product.nutriments||{},nutrition_data_per:data.product.nutrition_data_per||'',ingredients:data.product.ingredients_text||'',allergens:data.product.allergens_tags||[],unifiedRecords:data.offmenu?.records||[],product_quantity:data.product.product_quantity,product_quantity_unit:data.product.product_quantity_unit};store[code]=p;localStorage.setItem(storageKey,JSON.stringify(store));if(products===store)markDirty();return p;}
+async function getProduct(code){const store=products,storageKey=PRODUCTS;let p=store[code];if(p)return p;const data=await jsonFetch('/api/product?barcode='+encodeURIComponent(code),{productLookup:true});if(data.status!==1||!data.product)throw Error(t('Product details unavailable.'));p={name:data.product.product_name_en||data.product.product_name||code,sourceName:data.product.product_name||data.product.product_name_en||code,language:data.product.lang||'und',names:Object.fromEntries(Object.entries(data.product).filter(([key,value])=>/^product_name_[a-z]{2,3}(?:[-_][A-Za-z0-9]+)*$/.test(key)&&typeof value==='string').map(([key,value])=>[key.slice(13).replaceAll('_','-'),value])),quantity:data.product.quantity||'',brand:data.product.brands||'',nutriments:data.product.nutriments||{},nutrition_data_per:data.product.nutrition_data_per||'',ingredients:data.product.ingredients_text||'',allergens:data.product.allergens_tags||[],unifiedRecords:data.offmenu?.records||[],product_quantity:data.product.product_quantity,product_quantity_unit:data.product.product_quantity_unit};store[code]=p;localStorage.setItem(storageKey,JSON.stringify(store));if(products===store)markDirty();return p;}
 function trustedIngredient(p,code){if(p?.retainedSource)return null;return p?.ingredient||lots.find(l=>l.barcode===code&&!l.needsReview)?.ingredient;}
 function mappedIngredient(p,code){if(p?.retainedSource)return 'unmapped';return p?.ingredient||lots.find(l=>l.barcode===code&&!l.needsReview)?.ingredient||suggest(p?.name||'')||'unmapped';}
 function autoAccept(code,p=null,operationId=null,operationReceipt=null){
@@ -99,7 +101,17 @@ function autoAccept(code,p=null,operationId=null,operationReceipt=null){
   const pendingRevision=scannerMessageRevision, pendingKey=KEY, pendingIdentity=requestIdentity;
   if(!p)void getProduct(code).then(product=>{if(session!==current||!canEditCheckout())return;const index=current.items.findIndex(i=>i.id===lot.id);if(index<0)return;const hydrated={...makeAutoLot(code,product,mappedIngredient(product,code)),id:lot.id,pending:false};hydrated.needsReview=!trustedIngredient(product,code);current.items[index]=hydrated;if(session===current){saveDraft();renderBasket();const settled={current,row:hydrated,product,revision:pendingRevision,key:pendingKey,identity:pendingIdentity};
    if(ownsLookupAnnouncement(settled)){settledLookupAnnouncement=settled;reconcileLookupAnnouncement(true);}
-   if($('finish-dialog').open)renderFinalReceipt(current,false);}}).catch(()=>{if(session!==current||!canEditCheckout())return;const existing=current.items.find(i=>i.id===lot.id);if(existing){existing.pending=false;existing.needsReview=true;if(session===current){saveDraft();renderBasket();if($('finish-dialog').open)renderFinalReceipt(current,false);msg(t('Unknown product kept on your receipt. Keep scanning; review it at the end.'));}}});
+   if($('finish-dialog').open)renderFinalReceipt(current,false);}},error=>{
+   if(session!==current||KEY!==pendingKey||requestIdentity!==pendingIdentity||!scannerScopeMatches(current)||!canEditCheckout())return;
+   if(!current.items.includes(lot))return;
+   const previousPending=lot.pending,previousReview=lot.needsReview;
+   lot.pending=false;lot.needsReview=true;
+   try{saveDraft();}catch{lot.pending=previousPending;lot.needsReview=previousReview;return;}
+   renderBasket();if($('finish-dialog').open)renderFinalReceipt(current,false);
+   const failure=error===PRODUCT_SOURCE_NOT_FOUND?t('No details returned for this barcode. Item kept for review.'):t('Could not look up this barcode. Item kept for review.');
+   const settled={current,row:lot,failure,revision:pendingRevision,key:pendingKey,identity:pendingIdentity};
+   if(ownsLookupAnnouncement(settled)){settledLookupAnnouncement=settled;reconcileLookupAnnouncement();}
+  }).catch(()=>{});
   return true;
  }catch(e){if(!saved){scannerHandoffOperations=previousOperations;scannerHandoffReceipts=previousReceipts;if(added){const index=current.items.indexOf(added);if(index>=0)current.items.splice(index,1);}}msg(e.message);return saved;}
 }
