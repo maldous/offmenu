@@ -1,8 +1,8 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4038,
-  "arabicTranslated": 576,
+  "messages": 4042,
+  "arabicTranslated": 580,
   "arabicMissing": 3462,
   "arabicComplete": false,
   "excludedTechnical": {
@@ -5283,6 +5283,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Choose": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Choose JSON under 1 MB": {
       "sources": [
@@ -23814,7 +23822,7 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "To print this list, open Me, then Printable documents & Kindle. Choose Shopping list and select Print / Save PDF. Your browser shows the available print and PDF options.": {
+    "To print this list, open": {
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
@@ -25747,6 +25755,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Your browser shows the available print and PDF options.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Your chosen goals": {
       "sources": [
         "apps/web/src/documents.js"
@@ -26198,6 +26214,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "and select": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "animal ingredient": {
       "sources": [
@@ -28582,6 +28606,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "then": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "this browser": {
       "sources": [

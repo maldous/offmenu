@@ -1,6 +1,11 @@
 // Source text is preserved when a translation is not yet available.
 export const ARABIC = Object.freeze({
- 'To print this list, open Me, then Printable documents & Kindle. Choose Shopping list and select Print / Save PDF. Your browser shows the available print and PDF options.': 'لطباعة هذه القائمة، افتح «أنا»، ثم «مستندات قابلة للطباعة وKindle». اختر «قائمة التسوق»، ثم «طباعة / حفظ بصيغة PDF». يعرض المتصفح خيارات الطباعة وPDF المتاحة.',
+ 'To print this list, open': 'لطباعة هذه القائمة، افتح',
+ 'Your browser shows the available print and PDF options.': 'يعرض متصفحك خيارات الطباعة وحفظ PDF المتاحة.',
+ 'then': 'ثم',
+ 'Choose': 'اختر',
+ 'and select': 'ثم حدّد',
+
 
   'Offline resource unavailable':'المورد غير متاح دون اتصال',
   'Translation is stale; showing the original source text.':'الترجمة قديمة؛ يُعرض نص المصدر الأصلي.',
