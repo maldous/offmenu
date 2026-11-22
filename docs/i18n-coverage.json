@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
+  "messages": 4038,
   "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "arabicMissing": 3463,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -2000,6 +2000,16 @@
     "./services-ui.js": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./serving-occurrence.js": {
+      "sources": [
+        "apps/web/src/cooking-model.js",
+        "apps/web/src/insights-model.js",
+        "apps/web/src/pantry-backup.js",
+        "apps/web/src/sync-model.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -12333,7 +12343,7 @@
     "Invalid serving event": {
       "sources": [
         "apps/web/src/cooking-model.js",
-        "apps/web/src/pantry-backup.js"
+        "apps/web/src/serving-occurrence.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
