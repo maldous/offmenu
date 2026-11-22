@@ -1,5 +1,18 @@
 // Source text is preserved when a translation is not yet available.
 export const ARABIC = Object.freeze({
+  "Service choices saved.":"حُفظت خيارات الخدمات.",
+  "Revoke all optional services":"إلغاء كل الخدمات الاختيارية",
+  "Save service choices":"حفظ خيارات الخدمات",
+  "Advertising":"الإعلانات",
+  "Support":"الدعم",
+  "Diagnostics":"التشخيص",
+  "Analytics":"التحليلات",
+  "Privacy":"الخصوصية",
+  "Services, privacy & support":"الخدمات والخصوصية والدعم",
+  "This privacy notice is available in English only.":"إشعار الخصوصية هذا متاح باللغة الإنجليزية فقط.",
+  "Manage privacy preferences":"إدارة تفضيلات الخصوصية",
+  "Privacy preferences":"تفضيلات الخصوصية",
+  "Privacy & cookies":"الخصوصية وملفات تعريف الارتباط",
   "No portions remain in this batch.":"لم تتبقَّ أي حصص من هذه الوجبة.",
   "Portions remaining: {count}. Storage location unknown.":"الحصص المتبقية: {count}. مكان التخزين غير معروف.",
   "One cooked portion is stored in {place}.":"تُحفظ حصّة مطبوخة واحدة في {place}.",
