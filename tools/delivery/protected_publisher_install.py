@@ -100,9 +100,11 @@ def _config(raw, expected_hash, source_pins, dependency_pins):
            'Independent config pin mismatch')
     c = _parse(raw)
     try:
+        optional = ({k for k in ('integration_admission','nativeContinuation') if k in c}
+                    if c.get('version') == 1 else set())
         _check(set(c) == {'version', 'appId', 'installationId', 'repositoryId',
             'publisherUid', 'publisherGid', 'logicalOwner', 'sourceHead', 'codePins',
-            'pythonSha256', 'binding', 'snapshot', 'plan', 'workspace'})
+            'pythonSha256', 'binding', 'snapshot', 'plan', 'workspace'} | optional)
         _check(type(c['version']) is int and c['version'] in (1, 2))
         for key, value in dict(appId=5554359, installationId=177187048,
                                repositoryId=1416253963, publisherUid=984, publisherGid=976).items():
@@ -110,6 +112,9 @@ def _config(raw, expected_hash, source_pins, dependency_pins):
         _check(c['sourceHead'] == SOURCE_HEAD)
         required = RELEASE_REQUIRED if c['version'] == 2 else REQUIRED
         source_files = RELEASE_SOURCE_FILES if c['version'] == 2 else SOURCE_FILES
+        if c['version'] == 1 and 'source_projection' in c['binding']:
+            required += ('src/offmenu/delivery/identity_source_projection.py',)
+            source_files += ('src/offmenu/delivery/identity_source_projection.py',)
         _check(type(source_pins) is dict and set(source_pins) == set(source_files)
                and all(_hex(h) for h in source_pins.values())
                and c['codePins'] == {name: source_pins[name] for name in required})
@@ -128,7 +133,8 @@ def _config(raw, expected_hash, source_pins, dependency_pins):
         fields = {'version', 'repository', 'pr_number', 'issue_id', 'owner', 'head', 'base', 'tree',
                   'policy_sha256', 'capacity_policy_sha256', 'validation_operation_key',
                   'outputs', 'head_branch', 'publication'}
-        _check(set(b) in (fields, fields | {'project_id', 'full_issue_acceptance_sha256'})
+        optional = {'source_projection'} if 'source_projection' in b else set()
+        _check(set(b) in (fields | optional, fields | optional | {'project_id', 'full_issue_acceptance_sha256'})
                and type(b['version']) is int and b['version'] == 2 and b['pr_number'] is None
                and b['repository'] == 'maldous/offmenu' and isinstance(c['logicalOwner'], str)
                and c['logicalOwner'] and b['owner'] == c['logicalOwner'])
@@ -145,7 +151,8 @@ def _config(raw, expected_hash, source_pins, dependency_pins):
         _check(set(plan) == {'operations', 'changedFiles'} and type(plan['operations']) is list
                and 2 <= len(plan['operations']) <= 128 and type(plan['changedFiles']) is dict
                and plan['changedFiles'] and all(_path(p) and _hex(h) for p, h in plan['changedFiles'].items())
-               and all(plan['changedFiles'].get(p) == h for p, h in b['outputs'].items()))
+               and all(plan['changedFiles'].get(p) == h for p, h in b['outputs'].items())
+               and ('source_projection' not in b or plan['changedFiles'] == b['outputs']))
         _check(b['publication'] == {'plan_sha256': _hash(_wire(plan)),
                                     'qualification_sha256': _hash(_wire(snapshot))})
         _plan(plan['operations'], b)
@@ -156,7 +163,9 @@ def _config(raw, expected_hash, source_pins, dependency_pins):
         for key in ('policy_sha256', 'capacity_policy_sha256'):
             _check(snapshot[key] == b[key])
         validation, review = snapshot['validation'], snapshot['review']
-        _check(all(validation[k] == b[k] and review[k] == b[k] for k in ('head', 'base'))
+        source_base = _source_projection(b, snapshot)
+        _check(validation['head'] == review['head'] == b['head']
+               and validation['base'] == review['base'] == source_base
                and validation['outputs'] == b['outputs']
                and validation['operation_key'] == b['validation_operation_key']
                and validation['capacity_policy_sha256'] == b['capacity_policy_sha256']
@@ -166,9 +175,138 @@ def _config(raw, expected_hash, source_pins, dependency_pins):
                and review['verdict'] == 'accept' and review['findings'] == []
                and snapshot['unresolved_findings'] == [] and snapshot['source_clean'] is True
                and snapshot['publication_triggers_actions'] is False and not snapshot.get('cancel_requested'))
+        _integration_metadata(c)
     except (KeyError, TypeError, AttributeError, ValueError, RecursionError) as exc:
         raise InstallError('Invalid config association') from exc
     return c
+
+
+def _integration_metadata(c):
+    """Finite sealed association; permission and terminal custody stay owner-qualified."""
+    if not any(k in c for k in ('integration_admission','nativeContinuation')):
+        return
+    b, s = c['binding'], c['snapshot']
+    _check(c['version'] == 1)
+    projected = 'source_projection' in b
+    if projected:
+        _source_projection(b, s)
+    p, n = b.get('source_projection'), s['native_runtime']
+    if 'integration_admission' in c and not projected:
+        _native_source_admission(c)
+    elif 'integration_admission' in c:
+        a = c['integration_admission']
+        _check(type(a) is dict and set(a) == {'version','kind','binding_sha256','unit_sha256',
+            'review_sha256','permission_sha256','automatic_integration_enabled'}
+            and type(a['version']) is int and a['version'] == 1
+            and a['kind'] == 'native-reviewed-integration-v1'
+            and a['binding_sha256'] == _hash(_wire(b)) and a['unit_sha256'] == n['unit_sha256']
+            and a['review_sha256'] == p['review_sha256'] == s['review']['evidence_source']['sha256']
+            and _hex(a['permission_sha256']) and a['automatic_integration_enabled'] is True)
+    if 'nativeContinuation' in c:
+        _check(projected)  # Existing historical continuation remains projection-only.
+        a = c['nativeContinuation']
+        _check(type(a) is dict and set(a) == {'version','operation_id','unit_sha256','packet_sha256',
+            'claim_sha256','previous_selection_sha256','previous_capability','previous_record_sha256','receipts'}
+            and type(a['version']) is int and a['version'] == 1
+            and a['operation_id'] == _hash(_wire(b)) and a['unit_sha256'] == n['unit_sha256']
+            and a['packet_sha256'] == n['packet_sha256']
+            and all(_hex(a[k]) for k in ('operation_id','unit_sha256','packet_sha256',
+                'claim_sha256','previous_selection_sha256','previous_record_sha256')))
+        cap, receipts = a['previous_capability'], a['receipts']
+        _check(type(cap) is dict and set(cap) == {'version','closure_sha256','host_confirmation_sha256'}
+            and type(cap['version']) is int and cap['version'] == 1
+            and _hex(cap['closure_sha256']) and _hex(cap['host_confirmation_sha256'])
+            and type(receipts) is list and 1 <= len(receipts) <= 128)
+        for r in receipts:
+            _check(type(r) is dict and set(r) == {'invocation_id','closure_sha256','receipt_sha256'}
+                and isinstance(r['invocation_id'], str) and str(UUID(r['invocation_id'])) == r['invocation_id']
+                and _hex(r['closure_sha256']) and _hex(r['receipt_sha256']))
+        _check(len({r['invocation_id'] for r in receipts}) == len(receipts))
+
+
+def _native_source_admission(c):
+    """Owner-sealed original native-v1 association, never a projection substitute."""
+    b,s,a = c['binding'],c['snapshot'],c['integration_admission']
+    n,o = s['native_runtime'],a['native_origin']
+    def ref(r):
+        return (type(r) is dict and set(r) == {'path','sha256'} and _hex(r['sha256'])
+            and isinstance(r['path'],str) and re.fullmatch(r'/[a-zA-Z0-9_./-]{1,511}',r['path'])
+            and '//' not in r['path'] and not any(v in ('.','..') for v in r['path'].split('/')))
+    _check(b['version'] == 2 and 'source_projection' not in b
+        and set(a) == {'version','kind','binding_sha256','unit_sha256','review_sha256',
+            'permission_sha256','automatic_integration_enabled','native_origin'}
+        and type(a['version']) is int and a['version'] == 1
+        and a['kind'] == 'native-source-reviewed-integration-v1'
+        and a['binding_sha256'] == _hash(_wire(b)) and _hex(a['permission_sha256'])
+        and a['automatic_integration_enabled'] is True
+        and set(n) == {'issue_id','project_id','owner','unit_sha256','packet_sha256','source'}
+        and n['owner'] == b['owner'] and n['issue_id'] == b['issue_id']
+        and ('project_id' not in b or n['project_id'] == b['project_id'])
+        and all(str(UUID(n[k])) == n[k] for k in ('issue_id','project_id'))
+        and _hex(n['unit_sha256']) and _hex(n['packet_sha256']) and a['unit_sha256'] == n['unit_sha256']
+        and n['source'] == dict(repository=b['repository'],branch=b['head_branch'],base=b['base'],
+            head=b['head'],tree=b['tree'],target='develop',policy_sha256=n['source'].get('policy_sha256'))
+        and _hex(n['source']['policy_sha256'])
+        and set(o) == {'version','kind','profile','source_sha256','packet_sha256','validation_operation_key',
+            'outputs','native_receipt','validation_receipt'}
+        and type(o['version']) is int and o['version'] == 1 and o['kind'] == 'native-v1'
+        and o['profile'] == 'enrichment-resilience-focused'
+        and o['source_sha256'] == _hash(_wire(n['source'])) and o['packet_sha256'] == n['packet_sha256']
+        and o['validation_operation_key'] == b['validation_operation_key'] and o['outputs'] == b['outputs']
+        and b['outputs'] and all(_path(p) and _hex(h) and not p.startswith((
+            'docs/development/','tools/delivery/','tests/delivery/','src/offmenu/delivery/'))
+            for p,h in b['outputs'].items())
+        and ref(o['native_receipt']) and ref(o['validation_receipt'])
+        and o['native_receipt'] == s['native_receipt_source']
+        and o['validation_receipt'] == s['validation_receipt_source']
+        and s['validation'] == dict(operation_key=b['validation_operation_key'],status='succeeded',
+            head=b['head'],base=b['base'],outputs=b['outputs'],capacity_policy_sha256=b['capacity_policy_sha256'],
+            child_tree_gone=True,reconcile_required=False)
+        and s['publisher_owner'] == b['owner'] and s['source_tree'] == b['tree'] and s['source_clean'] is True
+        and s['policy_sha256'] == b['policy_sha256'] and s['capacity_policy_sha256'] == b['capacity_policy_sha256']
+        and s['publication_triggers_actions'] is False and not s.get('cancel_requested')
+        and s['unresolved_findings'] == [])
+    r=s['review']
+    _check(r['head'] == b['head'] and r['base'] == b['base'] and r['outputs'] == b['outputs']
+        and r['independent'] is True and r['verdict'] == 'accept' and r['findings'] == []
+        and isinstance(r['evidence_id'],str) and r['evidence_id']
+        and isinstance(r['reviewer'],str) and r['reviewer'] and r['author'] == b['owner']
+        and r['reviewer'] != r['author'] and ref(r['evidence_source'])
+        and all(isinstance(r.get(k),str) and r[k] for k in
+                ('model','provider','requested_model','requested_provider'))
+        and ((r.get('resolution_status') == 'unknown' and r.get('resolved_model') is None)
+             or (r.get('resolution_status') == 'observed' and isinstance(r.get('resolved_model'),str)
+                 and r['resolved_model']))
+        and a['review_sha256'] == r['evidence_source']['sha256']
+        and r['evidence_sha256'] == _hash(_wire({k:v for k,v in r.items() if k != 'evidence_sha256'})))
+
+
+def _source_projection(b, snapshot):
+    """Protected DATA association only; owner independently qualifies Git/unit proof."""
+    if 'source_projection' not in b:
+        return b['base']
+    p = b['source_projection']
+    _check(type(p) is dict and set(p) == {'version','profile','source','target','merge_tree',
+        'outputs','unit_sha256','operation_key','receipt','review_sha256'}
+        and type(p['version']) is int and p['version'] == 1 and p['profile'] == 'identity-client-focused')
+    s, t, receipt = p['source'], p['target'], p['receipt']
+    _check(type(s) is dict and set(s) == {'head','base','tree','branch'}
+        and type(t) is dict and set(t) == {'base','tree'}
+        and all(_hex(s[k], 40) for k in ('head','base','tree'))
+        and all(_hex(t[k], 40) for k in ('base','tree')) and _hex(p['merge_tree'], 40)
+        and s['head'] == b['head'] and s['tree'] == b['tree'] and s['branch'] == b['head_branch']
+        and t['base'] == b['base'] and p['outputs'] == b['outputs']
+        and not any(name.startswith(('docs/development/','tools/delivery/','tests/delivery/',
+                                    'src/offmenu/delivery/')) for name in p['outputs'])
+        and p['operation_key'] == b['validation_operation_key']
+        and all(_hex(p[k]) for k in ('unit_sha256','operation_key','review_sha256'))
+        and type(receipt) is dict and set(receipt) == {'path','sha256'} and _hex(receipt['sha256'])
+        and isinstance(receipt['path'], str) and receipt['path'].startswith('/')
+        and str(PurePosixPath(receipt['path'])) == receipt['path'] and '..' not in receipt['path'].split('/'))
+    n = snapshot['native_runtime']
+    _check(n['unit_sha256'] == p['unit_sha256'] and all(n['source'][k] == s[k]
+        for k in ('head','base','tree','branch')))
+    return s['base']
 
 
 def _release_config(c):
@@ -221,7 +359,7 @@ def _plan(operations, binding):
                    and op['readPath'] == route + '/' + op['expected'])
             if kind == 'commit':
                 _check(op['expected'] == head and body['tree'] == binding['tree']
-                       and body['parents'] == [binding['base']])
+                       and body['parents'] == [binding.get('source_projection', {}).get('source', {}).get('base', binding['base'])])
         elif kind == 'ref':
             _check(op['method'] == 'POST' and op['path'] == root + '/git/refs'
                    and op['expected'] is None and body == {'ref': 'refs/heads/' + branch, 'sha': head}

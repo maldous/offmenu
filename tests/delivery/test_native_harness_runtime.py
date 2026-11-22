@@ -1,14 +1,18 @@
 """Real CurrentWork and finite component APIs; synthetic owner/external adapters."""
 import asyncio
 import copy
+import importlib.util
 from dataclasses import asdict, replace
 import json
+import os
+import shutil
+from contextlib import ExitStack
 from pathlib import Path
 import subprocess
 import tempfile
 import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, patch, AsyncMock
 
 import native_harness_runtime as runtime
 import native_harness_contract as contract
@@ -25,8 +29,8 @@ REAL_CHECK_OUTPUT = subprocess.check_output
 class RuntimeBoundaryTests(unittest.TestCase):
     def setUp(self):
         self.fixture = current_fixture.CurrentDispatchTests(methodName='runTest')
-        self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
+        self.fixture.setUp()
         self.issue, self.task_runtime, _, _ = self.fixture.bound_gate(221)
         self.current = self.fixture.current
         self.policy = contract.load_release_policy(ROOT / 'config/delivery-release-policy.json')
@@ -241,6 +245,74 @@ class RuntimeBoundaryTests(unittest.TestCase):
                              contract.fingerprint(self.packet['handoff']['source']))
             self.assertEqual((graph.root/'counter.txt').read_text(),'1')
 
+    def test_native_preparation_returns_before_step_then_original_consumer_approves_gate(self):
+        _,review=self.publisher_fixture()
+        engine=Mock(side_effect=AssertionError('native Journal must not load Engine'))
+        waiting=self.current.state['tasks'][self.issue.identifier]['unit_gate']
+        self.assertEqual(waiting['disposition'],'waiting')
+        def prepare(bound,handoff):
+            gate=self.current.state['tasks'][self.issue.identifier]['unit_gate']
+            if gate['disposition'] == 'approved':return None
+            self.current.unit_review_writer(lambda _:review)(review)
+            self.current._consume_unit_reviews()  # REAL original reader/consumer.
+            return copy.deepcopy(self.effect)
+        adapters=replace(self.adapters,engine=engine,prepare_unit=prepare,
+            review=lambda *args:review,integration_acceptance=lambda *args:{'origin':'native-journal-v1'})
+        first=self.consume(adapters=adapters)
+        self.assertEqual(first['status'],'preparing-unit',first);self.step.assert_not_called()
+        gate=self.current.state['tasks'][self.issue.identifier]['unit_gate']
+        self.assertEqual(gate['disposition'],'approved');self.assertFalse(gate['accepted_delivery'])
+        second=self.consume(adapters=adapters)
+        self.assertEqual(second['status'],'advanced',second);self.step.assert_called_once()
+        engine.assert_not_called()
+
+    def test_normal_factory_native_preparation_uses_fixed_writer_before_original_step(self):
+        import hashlib
+        import stokowski_unit_review as unit_writer
+        _,review=self.publisher_fixture()
+        publisher_binding=dict(review['integration_binding'],version=2,pr_number=None,
+                               publication={'plan_sha256':'a'*64,'qualification_sha256':'b'*64})
+        self.binding=replace(self.binding,operation_id=contract.fingerprint(publisher_binding))
+        self.effect['operation_id']=self.binding.operation_id
+        self.current.config['source_sha256']['tools/delivery/stokowski_unit_review.py']=hashlib.sha256(
+            Path(unit_writer.__file__).read_bytes()).hexdigest()
+        task_runtime,_,_=self.current.context(self.issue.identifier,review=True)
+        c=dict(runtime=str(self.current.runtime),issue=self.issue.identifier,actor_uid=1000,
+            source_head=self.current.config['source_head'],source_sha256=self.current.config['source_sha256'],
+            unit_binding=self.current.gate_binding(self.issue,observation=True),
+            publisher_review_binding=publisher_binding,publisher_review=dict(version=1,mode='review',
+                invocation_id='12345678-1234-4234-8234-123456789abc',
+                request=runtime.publisher_request(self.binding,self.packet,'observe')))
+        selection=self.factory_selection(context=dict(native_runtime=str(task_runtime),pending_unit_review=c,
+            publisher_invocation=dict(version=1,closure_sha256='c'*64,host_confirmation_sha256='d'*64)))
+        self.assertEqual(self.current._native_harness_selection(self.issue.identifier),selection)
+        adapters=runtime.owner_adapters(self.current,self.issue,self.binding,selection)
+        def write(context):
+            self.assertEqual(context['runtime'],str(self.current.runtime))
+            self.current.unit_review_writer(lambda _:review)(review)
+        async def invoke(owner,bound,packet,selected,mode,*args):
+            owner.state[runtime.INVOCATIONS]={bound.operation_id:dict(invocations=[dict(status='complete',
+                envelope=dict(request={'mode':'observe'}),result={'response':{'status':'ready'}})])}
+            return copy.deepcopy(self.effect)
+        with patch.object(runtime,'native_journal_acceptance',return_value={'origin':'native-journal-v1'}) as original_reader, \
+             patch.object(runtime,'invocation_transaction',new=AsyncMock(side_effect=invoke)) as publisher, \
+             patch.object(unit_writer,'publish_protected_pending',side_effect=write) as writer_call:
+            with patch.object(self.current,'_native_harness_module',return_value=runtime):
+                asyncio.run(self.current.continue_native_harness(adapters_factory=lambda *a,**kw:adapters))
+            first=self.current.state['tasks'][self.issue.identifier]['native_harness']['projection']
+            self.assertEqual(first['status'],'preparing-unit',first);writer_call.assert_not_called()
+            self.assertEqual(publisher.await_args.args[4],'observe');self.step.assert_not_called()
+            second=self.consume(adapters=adapters)
+            self.assertEqual(second['status'],'preparing-unit',second);writer_call.assert_called_once()
+            self.assertEqual(publisher.await_args.args[4],'publish');self.step.assert_not_called()
+            self.assertEqual(self.current.state['tasks'][self.issue.identifier]['unit_gate']['disposition'],'approved')
+            ready=replace(adapters,observe=lambda _:self.effect,step=self.step,
+                integration_acceptance=lambda *args:{'origin':'native-journal-v1'},
+                engine=Mock(side_effect=AssertionError('no Engine')))
+            third=self.consume(adapters=ready)
+            self.assertEqual(third['status'],'advanced',third);self.step.assert_called_once()
+            original_reader.assert_called()
+
     def test_unrelated_valid_native_review_cannot_cover_engine_candidate(self):
         graph,review=self.publisher_fixture()
         with writer(graph.root) as state:
@@ -317,14 +389,18 @@ class RuntimeBoundaryTests(unittest.TestCase):
         self.assertEqual(self.handoff['operation']['job_id'],'old-job')
         self.step.assert_not_called()
 
-    def factory_selection(self, graph=None, review=None):
+    def factory_selection(self, graph=None, review=None, context=None):
         import hashlib
         import native_harness_contract, linear_delivery, release_qualification
         from offmenu.delivery import engine, status
         # Synthetic installation authority only; native admission/gate readers
         # remain real. No protected host files or live identity are changed.
         self.fixture.stack.enter_context(patch.object(self.current,'guard'))
-        self.current.owner_custody=True
+        protected=current_fixture.adapter.PROTECTED_OWNER
+        self.current.config_path=protected/'current.json'
+        self.current.owner_custody=dict(schema='protected-current-owner-v1',runtime=str(self.current.runtime),
+            config_sha256=self.current.config_sha,catalog_sha256='a'*64,
+            source_root=str(current_fixture.adapter.SOURCE),python_sha256='b'*64)
         sources={'tools/delivery/native_harness_runtime.py':runtime.__file__,
                  'tools/delivery/native_harness_contract.py':native_harness_contract.__file__,
                  'contracts/schemas/delivery-handoff-v1.schema.json':
@@ -345,7 +421,7 @@ class RuntimeBoundaryTests(unittest.TestCase):
             path=self.current.runtime/name;self.fixture.write(path,value)
             return dict(path=str(path),sha256=hashlib.sha256(path.read_bytes()).hexdigest())
         selection=dict(binding=asdict(self.binding),packet=artifact('native-packet.json',self.packet),
-            context=dict(engine_root=str(graph.root if graph else self.task_runtime),
+            context=context if context is not None else dict(engine_root=str(graph.root if graph else self.task_runtime),
                          engine_task=artifact('native-engine-task.json',graph.task if graph else {}),
                          unit_review=artifact('native-unit-review.json',review or {})))
         ref=artifact('native-selection.json',selection)
@@ -372,15 +448,16 @@ class RuntimeBoundaryTests(unittest.TestCase):
     def test_factory_holds_missing_seal_source_or_changed_packet(self):
         selection=self.factory_selection()
         adapters=runtime.owner_adapters(self.current,self.issue,self.binding,selection)
+        original_custody=copy.deepcopy(self.current.owner_custody)
         self.current.owner_custody=False
         with self.assertRaises(runtime.RuntimeHold):adapters.load(self.binding)
-        self.current.owner_custody=True
+        self.current.owner_custody=original_custody
         Path(selection['packet']['path']).write_text('{}')
         with self.assertRaises(runtime.RuntimeHold):adapters.load(self.binding)
         self.current.config['source_sha256']['tools/delivery/native_harness_runtime.py']='0'*64
         with self.assertRaises(runtime.RuntimeHold):adapters.authorize(self.current,self.issue,self.binding)
 
-    def test_concrete_factory_linear_uses_existing_client_and_current_journal(self):
+    def check_factory_linear_client_and_journal(self, context=None):
         from stokowski.linear import LinearClient
         from unittest.mock import AsyncMock
         client=object.__new__(LinearClient)  # no token, HTTP client or network
@@ -396,11 +473,43 @@ class RuntimeBoundaryTests(unittest.TestCase):
             return dict(issue=dict(id=self.issue.id,project=dict(id=self.binding.project_id),
                 attachments=dict(nodes=nodes,pageInfo=dict(hasNextPage=False,endCursor=None))))
         client._graphql=AsyncMock(side_effect=graphql)
-        selection=self.factory_selection()
+        selection=self.factory_selection(context=context)
         adapters=runtime.owner_adapters(self.current,self.issue,self.binding,selection,linear_client=client)
+        for call in (lambda:adapters.engine(self.binding),
+                     lambda:adapters.review(self.current,self.issue,self.binding)):
+            with self.assertRaisesRegex(runtime.RuntimeHold,'owner_phase'):
+                call()
         self.assertEqual(self.consume(adapters=adapters)['status'],'advanced')
         self.assertEqual(self.consume(adapters=adapters)['effect']['status'],'verified')
         self.assertEqual(len(mutations),1)
+
+    def test_concrete_factory_linear_uses_existing_client_and_current_journal(self):
+        self.check_factory_linear_client_and_journal()
+
+    def test_concrete_factory_empty_linear_context_preserves_intent_and_readback(self):
+        self.check_factory_linear_client_and_journal(context={})
+
+    def test_empty_context_never_admits_publisher_or_malformed_linear_context(self):
+        for phase,context in (('integration',{}),('release',{}),('linear',[]),
+                              ('linear',{'unit_review':{}})):
+            with self.subTest(phase=phase,context=context):
+                self.bind(phase)
+                selection=self.factory_selection(context=context)
+                adapters=runtime.owner_adapters(self.current,self.issue,self.binding,selection)
+                result=self.consume(adapters=adapters)
+                self.assertEqual(result['status'],'held',result)
+                self.assertEqual(result['reason'],'owner_context_fields')
+                self.step.assert_not_called()
+
+    def test_empty_linear_context_still_requires_original_stopped_native_receipt(self):
+        selection=self.factory_selection(context={})
+        client=Mock()
+        adapters=runtime.owner_adapters(self.current,self.issue,self.binding,selection,linear_client=client)
+        path=self.task_runtime/'attempts'/self.issue.identifier/'receipt.json'
+        receipt=json.loads(path.read_text());receipt['child_tree_gone']=False
+        self.fixture.write(path,receipt)
+        self.assertEqual(self.consume(adapters=adapters)['status'],'held')
+        self.assertEqual(client.mock_calls,[])
 
     def test_real_missing_dependency_plan_executes_metadata_but_holds_source(self):
         from stokowski.linear import LinearClient
@@ -523,3 +632,421 @@ class RuntimeEngineTests(unittest.TestCase):
         (f.root/'receipt-0.json').write_text('{}')
         with self.assertRaises(contract.ContractError):
             release.validate_qualification(summary,f.plan,results,f.policy,f.catalog,f.root)
+
+
+class SealedCurrentFactoryTests(unittest.TestCase):
+    def setUp(self):
+        import hashlib
+        self.stack=ExitStack();self.addCleanup(self.stack.close)
+        # The standalone component branch predates UIF124's accepted hook. A
+        # bounded explicit SOURCE dependency may be selected for composition tests;
+        # coherent checkouts use their actual adapter with no override.
+        selected=Path(os.environ.get('OFFMENU_TEST_CURRENT_ADAPTER',
+                                     str(ROOT/'tools/delivery/stokowski_adapter.py')))
+        spec=importlib.util.spec_from_file_location('stokowski_adapter',selected)
+        actual=importlib.util.module_from_spec(spec)
+        self.stack.enter_context(patch.dict(sys.modules,stokowski_adapter=actual))
+        spec.loader.exec_module(actual)
+        self.stack.enter_context(patch.object(current_fixture,'adapter',actual))
+        self.stack.enter_context(patch.object(current_fixture.prepare,'CurrentWork',actual.CurrentWork))
+        self.f=RuntimeBoundaryTests(methodName='runTest')
+        self.addCleanup(self.f.doCleanups)
+        self.f.setUp()
+        self.native=actual
+        f=self.f;source=f.fixture.source
+        import native_harness_contract,linear_delivery,release_qualification,native_harness_linear
+        from offmenu.delivery import engine,status
+        sources={'tools/delivery/native_harness_runtime.py':runtime.__file__,
+            'tools/delivery/native_harness_contract.py':native_harness_contract.__file__,
+            'contracts/schemas/delivery-handoff-v1.schema.json':
+                Path(native_harness_contract.__file__).resolve().parents[2]/'contracts/schemas/delivery-handoff-v1.schema.json',
+            'tools/delivery/linear_delivery.py':linear_delivery.__file__,
+            'tools/delivery/release_qualification.py':release_qualification.__file__,
+            'tools/delivery/native_harness_linear.py':native_harness_linear.__file__}
+        for path in Path(engine.__file__).parent.glob('*.py'):
+            sources['src/offmenu/delivery/'+path.name]=path
+        try:
+            import native_publisher_invocation
+            sources['tools/delivery/native_publisher_invocation.py']=native_publisher_invocation.__file__
+        except ImportError:
+            pass  # The absent optional capability does not load its helper.
+        sources['src/offmenu/__init__.py']=Path(engine.__file__).parent.parent/'__init__.py'
+        for name,path in sources.items():
+            target=source/name;target.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copyfile(path,target)
+        installed=source/'tools/delivery/native_harness_runtime.py'
+        module_spec=importlib.util.spec_from_file_location('native_harness_runtime',installed)
+        module=importlib.util.module_from_spec(module_spec)
+        self.stack.enter_context(patch.dict(sys.modules,native_harness_runtime=module))
+        module_spec.loader.exec_module(module);self.module=module
+        config=copy.deepcopy(f.current.config)
+        config['source_sha256'].update({name:actual.file_sha(source/name) for name in sources})
+        def artifact(name,value):
+            path=f.current.runtime/name;f.fixture.write(path,value)
+            return dict(path=str(path),sha256=actual.file_sha(path))
+        context=dict(engine_root=str(f.task_runtime),engine_task=artifact('original-task.json',{}),
+                     unit_review=artifact('original-review.json',{}))
+        selection=dict(binding=asdict(f.binding),packet=artifact('native-packet.json',f.packet),context=context)
+        config['native_harness_boundaries']={f.issue.identifier:artifact('native-selection.json',selection)}
+        self.selection=selection
+        self.selection_path=Path(config['native_harness_boundaries'][f.issue.identifier]['path'])
+        self.protected=f.fixture.temp/'sealed-owner';self.protected.mkdir()
+        (self.protected/'catalog.json').write_bytes(f.current.catalog.read_bytes())
+        config['catalog']=str(self.protected/'catalog.json')
+        # Original guard source checks now read a REAL synthetic Git commit,
+        # rather than mocking guard or disguising missing copied dependencies.
+        def git(*args):
+            return REAL_CHECK_OUTPUT(['git','-C',str(source),*args],text=True).strip()
+        git('init','-q','-b','feature/test-current');git('add','.')
+        git('-c','user.name=Test','-c','user.email=test@example.invalid','commit','-qm','Qualified code fixture')
+        config['source_head']=git('rev-parse','HEAD')
+        f.fixture.git.side_effect=lambda args,**kw: (REAL_CHECK_OUTPUT(args,**kw)
+            if args[2]==str(source) else f.fixture.git_read(args,**kw))
+        f.fixture.write(self.protected/'current.json',config)
+        python=b'synthetic kernel-qualified interpreter bytes'
+        binding=dict(schema='protected-current-owner-v1',runtime=str(f.current.runtime),
+            source_root=str(source),config_sha256=actual.file_sha(self.protected/'current.json'),
+            catalog_sha256=actual.file_sha(self.protected/'catalog.json'),
+            python_sha256=hashlib.sha256(python).hexdigest())
+        f.fixture.write(self.protected/'binding.json',binding)
+        state=copy.deepcopy(f.current.state);state['config_sha256']=binding['config_sha256']
+        f.fixture.write(f.current.state_path,state)
+        f.fixture.write(f.current.runtime/'current.json',{'untrusted':'ignored'})
+        self.stack.enter_context(patch.object(actual,'PROTECTED_OWNER',self.protected))
+        self.stack.enter_context(patch.object(actual,'protected_owner_bytes',side_effect=lambda path:
+            python if Path(path)==Path(sys.executable) else Path(path).read_bytes()))
+        self.stack.enter_context(patch.object(actual,'protected_owner_tree'))
+        self.stack.enter_context(patch.object(actual,'_PROTECTED_CLOSURES',set()))
+        self.stack.enter_context(patch.dict(os.environ,OFFMENU_PROTECTED_OWNER_REQUIRED='1'))
+        # ACTUAL current_config and CurrentWork constructor/guard, with only
+        # sealed-file/kernel ownership and immutable interpreter custody synthetic.
+        self.current=actual.CurrentWork(f.current.runtime)
+        self.assertIs(type(self.current.owner_custody),dict)
+        self.assertEqual(self.current.owner_custody,binding)
+        self.current.guard()
+        for name in sources:self.assertEqual(config['source_sha256'][name],actual.file_sha(source/name))
+
+    def check_real_sealed_current_factory_and_readback(self):
+        import httpx
+        from stokowski.linear import LinearClient
+        f=self.f;nodes=[];writes=[]
+        def transport(request):
+            payload=json.loads(request.content);query=payload['query']
+            if query.startswith('mutation'):
+                state=json.loads(self.current.state_path.read_text())
+                self.assertEqual(state['native_harness_linear'][f.binding.operation_id]['status'],'pending')
+                writes.append(payload)
+                nodes.append(dict(id='actual-attachment-readback',url=payload['variables']['input']['url']))
+                data=dict(attachmentCreate=dict(success=True))
+            else:
+                data=dict(issue=dict(id=f.issue.id,project=dict(id=f.binding.project_id),
+                    attachments=dict(nodes=nodes,pageInfo=dict(hasNextPage=False,endCursor=None))))
+            return httpx.Response(200,json=dict(data=data))
+        client=LinearClient(endpoint='https://linear.invalid/graphql',api_key='synthetic-offline-only')
+        asyncio.run(client._client.aclose())
+        client._client=httpx.AsyncClient(transport=httpx.MockTransport(transport))
+        self.addCleanup(lambda:asyncio.run(client.close()))
+        asyncio.run(self.current.continue_native_harness(linear_client=client))
+        result=self.current.state['tasks'][f.issue.identifier]['native_harness']['projection']
+        self.assertEqual(result['status'],'advanced',result)
+        self.assertEqual(result['effect']['status'],'verified')
+        reopened=self.native.CurrentWork(self.current.runtime)
+        asyncio.run(reopened.continue_native_harness(linear_client=client))
+        self.assertEqual(len(writes),1)
+        self.assertFalse(reopened._native_harness_refill_allowed(f.issue.identifier))
+
+    def test_real_sealed_current_default_factory_and_native_http_readback(self):
+        self.check_real_sealed_current_factory_and_readback()
+
+    def test_real_sealed_empty_linear_context_default_factory_and_readback(self):
+        # Reseal only synthetic owner data; constructor, guard, selection reader,
+        # native receipt gate, factory and durable-intent/readback remain real.
+        self.selection['context']={}
+        self.f.fixture.write(self.selection_path,self.selection)
+        config=json.loads((self.protected/'current.json').read_text())
+        config['native_harness_boundaries'][self.f.issue.identifier]['sha256']=self.native.file_sha(self.selection_path)
+        self.f.fixture.write(self.protected/'current.json',config)
+        custody=json.loads((self.protected/'binding.json').read_text())
+        custody['config_sha256']=self.native.file_sha(self.protected/'current.json')
+        self.f.fixture.write(self.protected/'binding.json',custody)
+        state=json.loads(self.current.state_path.read_text());state['config_sha256']=custody['config_sha256']
+        self.f.fixture.write(self.current.state_path,state)
+        self.current=self.native.CurrentWork(self.current.runtime)
+        self.assertEqual(self.current._native_harness_selection(self.f.issue.identifier)['context'],{})
+        self.check_real_sealed_current_factory_and_readback()
+
+    def test_boolean_truthy_or_malformed_custody_never_substitutes_for_binding(self):
+        f=self.f
+        selection=self.current._native_harness_selection(f.issue.identifier)
+        binding=self.module.OwnerBinding(**selection['binding'])
+        adapters=self.module.owner_adapters(self.current,f.issue,binding,selection)
+        # The proper dictionary qualifies after the unmodified fresh guard.
+        self.assertIs(adapters.authorize(self.current,f.issue,binding),True)
+        for fake in (True,False,{'validated':'root'},dict(self.current.owner_custody,extra=True),
+                     dict(self.current.owner_custody,config_sha256='0'*64)):
+            self.current.owner_custody=fake
+            with self.subTest(fake=fake),self.assertRaisesRegex(current_fixture.AdmissionError,'current_config_drift'):
+                adapters.authorize(self.current,f.issue,binding)
+
+    def test_changed_protected_binding_is_rejected_by_actual_guard(self):
+        value=json.loads((self.protected/'binding.json').read_text())
+        value['source_root']=str(self.protected/'foreign')
+        self.f.fixture.write(self.protected/'binding.json',value)
+        with self.assertRaisesRegex(current_fixture.AdmissionError,'protected_owner_binding'):self.current.guard()
+
+
+class PublisherInvocationClientTests(SealedCurrentFactoryTests):
+    # Reuse real constructor/guard/source/native-gate fixture, not injected
+    # OwnerAdapters. Base assertions stay useful with the optional helper copied.
+    def enable(self, prepared=True):
+        import hashlib
+        import native_publisher_invocation as helper
+        f=self.f;source=f.packet['handoff']['source']
+        publisher_binding=dict(repository=source['repository'],owner=f.binding.owner,
+            issue_id=f.binding.issue_id,project_id=f.binding.project_id,head_branch=source['branch'],
+            **{k:source[k] for k in ('base','head','tree')})
+        bound=replace(f.binding,phase='integration',operation_id=helper.fingerprint(publisher_binding))
+        self.binding=self.module.OwnerBinding(**asdict(bound))
+        capability=dict(version=1,closure_sha256='1'*64,host_confirmation_sha256='2'*64)
+        self.selection['binding']=asdict(self.binding)
+        self.selection['context']['publisher_invocation']=capability
+        f.fixture.write(self.selection_path,self.selection)
+        config=json.loads((self.protected/'current.json').read_text())
+        config['native_harness_boundaries'][f.issue.identifier]['sha256']=self.native.file_sha(self.selection_path)
+        f.fixture.write(self.protected/'current.json',config)
+        custody=json.loads((self.protected/'binding.json').read_text())
+        custody['config_sha256']=self.native.file_sha(self.protected/'current.json')
+        f.fixture.write(self.protected/'binding.json',custody)
+        state=json.loads(self.current.state_path.read_text());state['config_sha256']=custody['config_sha256']
+        f.fixture.write(self.current.state_path,state)
+        self.current=self.native.CurrentWork(self.current.runtime)
+        self.host_root=f.fixture.temp/'helper-host';self.host_root.mkdir()
+        if prepared:
+            transaction=self.host_root/'prepared-original-transaction';transaction.mkdir()
+            (transaction/'binding.json').write_text('preexisting synthetic owner binding\n')
+        config=dict(version=1,publisherUid=984,publisherGid=976,logicalOwner=bound.owner,
+            binding=publisher_binding,snapshot=dict(native_runtime=dict(issue_id=bound.issue_id,
+            project_id=bound.project_id,owner=bound.owner,unit_sha256=bound.unit_sha256,
+            packet_sha256=bound.packet_sha256,source=source)))
+        (self.host_root/'host-config.json').write_text(json.dumps(config))
+        self.calls=[];self.lose=False;self.corrupt=False;self.scenario='normal'
+        return helper
+
+    def adapters(self):
+        return self.module.owner_adapters(self.current,self.f.issue,self.binding,self.selection)
+
+    async def transport(self,envelope):
+        # This is the ONLY test replacement of the privileged route. It checks
+        # persisted exact intent, then runs the ACTUAL helper supervisor in an
+        # ordinary disposable process with real kernel-derived terminal proof.
+        import native_publisher_invocation as helper
+        self.calls.append(copy.deepcopy(envelope))
+        state=json.loads(self.current.state_path.read_text())
+        record=state[self.module.INVOCATIONS][self.binding.operation_id]['invocations'][-1]
+        self.assertEqual(record['envelope']['invocation_id'],envelope['invocation_id'])
+        self.assertEqual(record['envelope']['request'],envelope['request'])
+        self.assertEqual(record['last_request'],envelope)
+        self.assertEqual(record['status'],'pending')
+        module_root=Path(helper.__file__).resolve().parents[2]
+        script=('import sys,json,os;from pathlib import Path; '
+            +'sys.path[:0]='+repr([str(module_root/'tools/delivery'),str(module_root/'tests/delivery')])+'; '
+            +'import native_publisher_invocation as h;from test_native_publisher_invocation import SyntheticHost; '
+            +'q=h.request(sys.stdin.buffer.read());host=SyntheticHost('+repr(str(self.host_root))+','+repr(self.scenario)+'); '
+            +'host.config=json.loads((Path('+repr(str(self.host_root))+')/"host-config.json").read_text()); '
+            + ('host._body=host._body.replace("status=\'ready\'","status=\'unknown\'"); ' if self.scenario=='native-unknown' else '')
+            + ('host._body=host._body.replace("status=\'ready\'","status=\'verified\'"); ' if self.scenario=='native-verified' else '')
+            +'h._echild=(lambda:(_ for _ in ()).throw(AssertionError("observer ECHILD"))) if q["mode"]=="observe" else h._echild; '
+            + ('h._supervise=lambda *_:os._exit(99); ' if self.scenario=='crash' else '')
+            +'sys.stdout.buffer.write(h.wire(h._invoke(h.wire(q),host)))')
+        result=await asyncio.create_subprocess_exec(sys.executable,'-I','-B','-c',script,
+            stdin=asyncio.subprocess.PIPE,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE)
+        stdout,stderr=await result.communicate(helper.wire(envelope))
+        if result.returncode:
+            raise self.module.RuntimeHold('synthetic_helper_refused')
+        value=helper.decode(stdout)
+        helper.validate_result(value,envelope,'1'*64)
+        if self.lose:
+            self.lose=False
+            raise TimeoutError('lost only reply after original durable terminal')
+        if self.corrupt:
+            self.corrupt=False
+            value['receipt']['body']['terminal']['waitpid_echild']=False
+            value['receipt']['sha256']=helper.sha(helper.wire(value['receipt']['body']))
+        return helper.wire(value)
+
+    def test_same_uuid_lost_reply_recovery_does_not_infer_old_children(self):
+        helper=self.enable()
+        with patch.object(self.module,'fixed_invocation_wire',side_effect=self.transport):
+            self.lose=True
+            with self.assertRaises(TimeoutError):asyncio.run(self.adapters().observe(self.binding))
+            first=self.calls[0]
+            reopened=self.native.CurrentWork(self.current.runtime);self.current=reopened
+            result=asyncio.run(self.adapters().observe(self.binding))
+            self.assertEqual(result['status'],'ready')
+            self.assertEqual(self.calls[1],{**first,'mode':'observe'})
+            self.assertEqual((self.host_root/'computation-count').read_text().count('once'),1)
+
+    def test_one_helper_call_per_boundary_and_original_step_recovery(self):
+        self.enable()
+        with patch.object(self.module,'fixed_invocation_wire',side_effect=self.transport):
+            adapters=self.adapters()
+            self.assertEqual(asyncio.run(adapters.observe(self.binding))['status'],'ready')
+            with self.assertRaisesRegex(self.module.RuntimeHold,'publisher_next_boundary_required'):
+                asyncio.run(adapters.step(self.binding,{}))
+            self.assertEqual(len(self.calls),1)
+            adapters=self.adapters()  # next existing finite boundary
+            self.assertEqual(asyncio.run(adapters.observe(self.binding))['status'],'ready')
+            self.lose=True
+            with self.assertRaises(TimeoutError):asyncio.run(adapters.step(self.binding,{}))
+            original=self.calls[-1]
+            self.assertEqual(original['request']['mode'],'step')
+            self.assertNotEqual(original['invocation_id'],self.calls[0]['invocation_id'])
+            self.assertEqual(asyncio.run(self.adapters().observe(self.binding))['status'],'ready')
+            self.assertEqual(self.calls[-1],{**original,'mode':'observe'})
+            self.assertEqual((self.host_root/'computation-count').read_text().count('once'),2)
+
+    def test_contradictory_kernel_receipt_and_capability_drift_are_held(self):
+        self.enable()
+        with patch.object(self.module,'fixed_invocation_wire',side_effect=self.transport):
+            self.corrupt=True
+            with self.assertRaises(Exception):asyncio.run(self.adapters().observe(self.binding))
+            original=self.calls[0]
+            self.assertEqual(asyncio.run(self.adapters().observe(self.binding))['status'],'ready')
+            self.assertEqual(self.calls[-1],{**original,'mode':'observe'})
+            selection=copy.deepcopy(self.selection)
+            selection['context']['publisher_invocation']['closure_sha256']='3'*64
+            with self.assertRaises(Exception):
+                asyncio.run(self.module.owner_adapters(self.current,self.f.issue,self.binding,selection).observe(self.binding))
+            self.assertEqual(len(self.calls),2)
+
+    def test_absent_prepared_owner_transaction_does_not_initialize_or_retry(self):
+        self.enable(prepared=False)
+        with patch.object(self.module,'fixed_invocation_wire',side_effect=self.transport):
+            with self.assertRaises(self.module.RuntimeHold):asyncio.run(self.adapters().observe(self.binding))
+            original=self.calls[0]
+            with self.assertRaises(self.module.RuntimeHold):asyncio.run(self.adapters().observe(self.binding))
+            self.assertEqual(self.calls[-1],{**original,'mode':'observe'})
+            self.assertFalse((self.host_root/'prepared-original-transaction').exists())
+
+    def test_lifecycle_complete_error_is_not_native_success(self):
+        self.enable();self.scenario='nonzero'
+        with patch.object(self.module,'fixed_invocation_wire',side_effect=self.transport):
+            with self.assertRaisesRegex(self.module.RuntimeHold,'native_outcome_held'):
+                asyncio.run(self.adapters().observe(self.binding))
+            # Only after the ORIGINAL terminal kernel proof may a later boundary
+            # start a NEW READONLY inner observe for the SAME operation.
+            self.scenario='normal'
+            result=asyncio.run(self.adapters().observe(self.binding))
+            self.assertEqual(result['status'],'ready')
+            self.assertNotEqual(self.calls[0]['invocation_id'],self.calls[1]['invocation_id'])
+            self.assertTrue(all(v['request']['mode']=='observe' for v in self.calls))
+            self.assertEqual(self.calls[0]['request']['operation_id'],self.calls[1]['request']['operation_id'])
+
+    def test_verified_readback_reauthenticates_same_protected_receipt_not_caller_cache(self):
+        self.enable();self.scenario='native-verified'
+        with patch.object(self.module,'fixed_invocation_wire',side_effect=self.transport):
+            self.assertEqual(asyncio.run(self.adapters().observe(self.binding))['status'],'verified')
+            original=self.calls[0]
+            self.current=self.native.CurrentWork(self.current.runtime)
+            self.assertEqual(asyncio.run(self.adapters().observe(self.binding))['status'],'verified')
+            self.assertEqual(self.calls[-1],{**original,'mode':'observe'})
+            self.assertEqual((self.host_root/'computation-count').read_text().count('once'),1)
+
+    def test_missing_original_terminal_never_gets_new_uuid_or_observer_cleanup(self):
+        self.enable();self.scenario='crash'
+        with patch.object(self.module,'fixed_invocation_wire',side_effect=self.transport):
+            with self.assertRaises(self.module.RuntimeHold):asyncio.run(self.adapters().observe(self.binding))
+            original=self.calls[0]
+            self.scenario='normal'
+            for _ in range(2):
+                with self.assertRaisesRegex(self.module.RuntimeHold,'publisher_invocation_unresolved'):
+                    asyncio.run(self.adapters().observe(self.binding))
+                self.assertEqual(self.calls[-1],{**original,'mode':'observe'})
+            self.assertFalse((self.host_root/'computation-count').exists())
+            record=self.current.state[self.module.INVOCATIONS][self.binding.operation_id]['invocations'][-1]
+            self.assertEqual(record['status'],'unknown')
+            self.assertIsNone(record['result']['receipt']['body']['terminal'])
+
+    def test_complete_unknown_native_outcome_allows_later_readonly_not_step(self):
+        self.enable();self.scenario='native-unknown'
+        with patch.object(self.module,'fixed_invocation_wire',side_effect=self.transport), \
+             patch.object(self.module,'publisher_identity',side_effect=AssertionError('protected publisher read')):
+            with self.assertRaisesRegex(self.module.RuntimeHold,'publisher_native_outcome_held'):
+                asyncio.run(self.adapters().observe(self.binding))
+            original=self.calls[0]
+            record=self.current.state[self.module.INVOCATIONS][self.binding.operation_id]['invocations'][-1]
+            self.assertEqual(record['status'],'complete')  # lifecycle only
+            self.assertEqual(record['result']['response']['status'],'unknown')
+            self.scenario='normal'
+            result=asyncio.run(self.adapters().observe(self.binding))
+            self.assertEqual(result['status'],'ready')
+            self.assertNotEqual(original['invocation_id'],self.calls[-1]['invocation_id'])
+            self.assertTrue(all(call['request']['mode']=='observe' for call in self.calls))
+            self.assertTrue(all(call['request']['operation_id']==self.binding.operation_id for call in self.calls))
+
+    def test_resealed_changed_capability_cannot_rebind_retained_invocation(self):
+        self.enable()
+        with patch.object(self.module,'fixed_invocation_wire',side_effect=self.transport):
+            asyncio.run(self.adapters().observe(self.binding))
+            self.selection['context']['publisher_invocation']['closure_sha256']='3'*64
+            self.f.fixture.write(self.selection_path,self.selection)
+            config=json.loads((self.protected/'current.json').read_text())
+            config['native_harness_boundaries'][self.f.issue.identifier]['sha256']=self.native.file_sha(self.selection_path)
+            self.f.fixture.write(self.protected/'current.json',config)
+            custody=json.loads((self.protected/'binding.json').read_text())
+            custody['config_sha256']=self.native.file_sha(self.protected/'current.json')
+            self.f.fixture.write(self.protected/'binding.json',custody)
+            state=json.loads(self.current.state_path.read_text());state['config_sha256']=custody['config_sha256']
+            self.f.fixture.write(self.current.state_path,state)
+            self.current=self.native.CurrentWork(self.current.runtime)
+            with self.assertRaisesRegex(self.module.RuntimeHold,'publisher_invocation_rebind'):
+                asyncio.run(self.adapters().observe(self.binding))
+            self.assertEqual(len(self.calls),1)
+
+    def test_optional_capability_rejects_selectors_and_absence_keeps_direct_hold(self):
+        with patch('os.getuid',return_value=1000),patch('os.geteuid',return_value=1000), \
+             patch.object(self.module,'fixed_invocation_wire') as helper:
+            original=self.current._native_harness_selection(self.f.issue.identifier)
+            bound=self.module.OwnerBinding(**original['binding'])
+            bound=replace(bound,phase='integration')
+            # Pure direct route still has its early ordinary-UID hold. No cap is
+            # minted from the host's read-only policy listing or user identity.
+            with self.assertRaisesRegex(self.module.RuntimeHold,'publisher_owner_identity_required'):
+                asyncio.run(self.module.fixed_publisher_rpc(bound,self.f.packet,'observe'))
+            helper.assert_not_called()
+        for bad in (True,{},dict(version=True,closure_sha256='1'*64,host_confirmation_sha256='2'*64),
+                    dict(version=1,closure_sha256='1'*64,host_confirmation_sha256='2'*64,command='arbitrary')):
+            with self.assertRaises(self.module.RuntimeHold):self.module.invocation_capability(bad)
+
+
+class InvocationWireTests(unittest.IsolatedAsyncioTestCase):
+    async def run_wire(self, body):
+        actual=asyncio.create_subprocess_exec;children=[]
+        envelope=dict(version=1,mode='observe',invocation_id='11111111-1111-4111-8111-111111111111',request={})
+        async def launch(*args,**kwargs):
+            self.assertEqual(args,runtime.PUBLISHER_HELPER_ARGV)
+            self.assertEqual(kwargs['cwd'],'/')
+            self.assertEqual(kwargs['env'],{'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'})
+            self.assertIs(kwargs['close_fds'],True)
+            self.assertIs(kwargs['start_new_session'],True)
+            child=await actual(sys.executable,'-I','-B','-c',body,**kwargs)
+            children.append(child);return child
+        with patch.object(asyncio,'create_subprocess_exec',side_effect=launch):
+            try:return await runtime.fixed_invocation_wire(envelope)
+            finally:
+                self.assertEqual(len(children),1)
+                self.assertIsNotNone(children[0].returncode)
+
+    async def test_fixed_tuple_transport_reap_is_not_privileged_cleanup_proof(self):
+        raw=await self.run_wire('import sys; sys.stdin.buffer.read(); print("{}")')
+        self.assertEqual(json.loads(raw),{})  # Transport only, not a valid receipt.
+        import native_publisher_invocation as helper
+        with self.assertRaises(helper.InvocationHold):
+            helper.validate_result({},dict(version=1,mode='observe',
+                invocation_id='11111111-1111-4111-8111-111111111111',request={}), '1'*64)
+
+    async def test_fixed_tuple_output_bound_and_cancel_reap_only_own_child(self):
+        with self.assertRaises(runtime.RuntimeHold):
+            await self.run_wire('import sys; sys.stdin.buffer.read(); print("x"*70000)')
+        with self.assertRaises(TimeoutError):
+            await asyncio.wait_for(self.run_wire('import time; time.sleep(20)'),.1)
