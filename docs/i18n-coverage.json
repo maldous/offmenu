@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
-  "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "messages": 4043,
+  "arabicTranslated": 580,
+  "arabicMissing": 3463,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -8117,6 +8117,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Earned trophies": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Eaten (%) · optional": {
       "sources": [
         "apps/web/assets/index.html",
@@ -14624,6 +14632,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "No trophies earned yet. Pick a milestone below to get started.": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "No updates yet.": {
       "sources": [
@@ -23532,6 +23548,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "These kitchen trophies stay private. They do not appear on your public profile.": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Thing": {
       "sources": [
         "apps/web/src/integrations.js"
@@ -23913,6 +23937,14 @@
     "Translation unavailable; showing the original source text.": {
       "sources": [
         "apps/web/src/data-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Trophies to earn": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -25672,6 +25704,14 @@
         "apps/web/assets/index.html"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "You have earned all the kitchen trophies shown here.": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Your API credentials": {
@@ -28627,6 +28667,13 @@
     "tree nuts": {
       "sources": [
         "apps/web/src/ingredients.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "trophy-cabinet trophy-list": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"

@@ -1,5 +1,11 @@
 // Source text is preserved when a translation is not yet available.
 export const ARABIC = Object.freeze({
+ "These kitchen trophies stay private. They do not appear on your public profile.": "تبقى جوائز المطبخ هذه خاصة بك ولا تظهر في ملفك الشخصي العام.",
+ "Earned trophies": "الجوائز المكتسبة",
+ "No trophies earned yet. Pick a milestone below to get started.": "لم تحصل على أي جوائز بعد. اختر هدفًا أدناه للبدء.",
+ "Trophies to earn": "جوائز يمكنك كسبها",
+ "You have earned all the kitchen trophies shown here.": "لقد حصلت على جميع جوائز المطبخ المعروضة هنا.",
+
   'Offline resource unavailable':'المورد غير متاح دون اتصال',
   'Translation is stale; showing the original source text.':'الترجمة قديمة؛ يُعرض نص المصدر الأصلي.',
   'Common corpus graph loaded for local preview. Source identities, citations and quantities are preserved; nothing is saved.':'تم تحميل بيانات المجموعة للمعاينة المحلية. تبقى هويات المصادر والاستشهادات والكميات كما هي؛ لم تُحفظ أي تغييرات.',
