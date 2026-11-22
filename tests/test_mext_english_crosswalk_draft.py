@@ -50,11 +50,12 @@ class ReviewedGloss:
 
 # A real workflow needs a trusted, endorsed registry, not just caller strings.
 REVIEWED_PAIRS = {
-    (CURRENT_RAW, HISTORIC_RAW, AUTHORITATIVE),
-    (CURRENT_COOKED, HISTORIC_COOKED, AUTHORITATIVE),
+    (CURRENT_RAW, HISTORIC_RAW, AUTHORITATIVE, "fixture credit"),
+    (CURRENT_COOKED, HISTORIC_COOKED, AUTHORITATIVE, "fixture credit"),
 }
 REVIEWED_GLOSSES = {
-    (CURRENT_RAW, "fixture derived English wording", "fixture-independent-review"),
+    (CURRENT_RAW, "fixture derived English wording", "fixture-author", "fixture-reviewer",
+     "fixture-independent-review", "fixture credit"),
 }
 
 
@@ -65,14 +66,15 @@ def admit_label(original, evidence, pairs=REVIEWED_PAIRS, glosses=REVIEWED_GLOSS
         if (evidence.original != original or
                 evidence.english.preparation != original.preparation or
                 not evidence.attribution or
-                (original, evidence.english, evidence.authority) not in pairs):
+                (original, evidence.english, evidence.authority, evidence.attribution) not in pairs):
             raise ValueError("hold: cited preparation and coordinate crosswalk absent")
         return ("source-linked-English", evidence.english.text, original,
                 evidence.english, evidence.authority, evidence.attribution)
     if isinstance(evidence, ReviewedGloss):
         if (evidence.original != original or not evidence.author or not evidence.reviewer or
                 evidence.author == evidence.reviewer or not evidence.attribution or
-                (original, evidence.english_text, evidence.review_record) not in glosses):
+                (original, evidence.english_text, evidence.author, evidence.reviewer,
+                 evidence.review_record, evidence.attribution) not in glosses):
             raise ValueError("hold: independently reviewed attributed gloss absent")
         return (GLOSS_PROVENANCE, evidence.english_text, original,
                 evidence.reviewer, evidence.review_record, evidence.attribution)
@@ -100,6 +102,7 @@ class MextEnglishCrosswalkDraft(unittest.TestCase):
             replace(cited, original=CURRENT_COOKED),
             replace(cited, authority="fixture-uncited"),
             replace(cited, attribution=""),
+            replace(cited, attribution="fixture wrong credit"),
         )
         for row in rejected:
             with self.subTest(row=row), self.assertRaisesRegex(ValueError, "crosswalk"):
@@ -114,6 +117,8 @@ class MextEnglishCrosswalkDraft(unittest.TestCase):
         self.assertIn("fixture credit", approved)
         rejected = (
             replace(gloss, reviewer=gloss.author),
+            replace(gloss, reviewer="fixture not bound to receipt"),
+            replace(gloss, attribution="fixture wrong credit"),
             replace(gloss, review_record="fixture-less-than-independent"),
             replace(gloss, attribution=""),
             replace(gloss, original=CURRENT_COOKED),
