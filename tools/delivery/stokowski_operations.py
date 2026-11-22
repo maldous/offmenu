@@ -21,6 +21,10 @@ BRIDGE = 'u/admin/foo_jobs_20261027'
 BASE_URL = 'https://windmill.aldous.info'
 POLICY = Path(__file__).with_name('capacity-policy.json')
 PROFILES = {'delivery-suite':['.venv-delivery/bin/python','-m','unittest','discover','-s','tests/delivery','-q']}
+ENRICHMENT_PROFILE = 'enrichment-resilience-focused'
+ENRICHMENT_TEST = 'tests/web/enrichment-resilience.test.mjs'
+ENRICHMENT_COMMAND = ('/bin/node', '--test', '--test-concurrency=1', '--test-reporter=tap', ENRICHMENT_TEST)
+PROFILES[ENRICHMENT_PROFILE] = list(ENRICHMENT_COMMAND)
 TERMINAL = {'succeeded','failed','cancelled','refused','quarantined'}
 # The reviewed computation timeout is 180s; allow 30s for wrapper completion.
 # This only admits a status observation, never replacement computation.
@@ -119,11 +123,14 @@ def validated(spec):
         raise OperationError('Unreviewed validation profile')
     if not isinstance(spec['outputs'],dict) or not 1 <= len(spec['outputs']) <= 64:
         raise OperationError('Missing accepted outputs')
+    if spec['profile'] == ENRICHMENT_PROFILE and set(spec['outputs']) != {ENRICHMENT_TEST}:
+        raise OperationError('Enrichment profile requires its sole reviewed test output')
     for name,value in spec['outputs'].items():
         path = PurePosixPath(name)
         if (not name or path.is_absolute() or '\\' in name or str(path) != name
             or any(p in ('','.','..') for p in name.split('/'))
-            or path.parts[0] not in ('src','apps','tests','tools','scripts','docs','contracts','config')
+            or (name not in ('AGENTS.md','repository-standard.json')
+                and path.parts[0] not in ('src','apps','tests','tools','scripts','docs','contracts','config'))
             or not isinstance(value,str) or not re.fullmatch('[0-9a-f]{64}',value)):
             raise OperationError('Invalid output binding')
     return spec
@@ -187,6 +194,11 @@ PUBLISHER_PROFILE = 'protected-publisher-bootstrap'
 PUBLISHER_TESTS = ('test_protected_owner_install', 'test_github_app_capture',
                    'test_protected_publisher_install', 'test_stokowski_operations',
                    'test_stokowski_dispatcher')
+IDENTITY_PROFILE = 'identity-client-focused'
+IDENTITY_TESTS = ('tests/web/offmenu-identity-client.test.mjs',
+                  'tests/edge/handler-auth-dispatch.test.mjs')
+IDENTITY_COMMAND = ('/bin/node', '--test', '--test-isolation=none', '--test-reporter=tap',
+                    *IDENTITY_TESTS)
 
 
 def canonical_derivations(provenance):
@@ -209,7 +221,7 @@ def canonical_derivations(provenance):
 def validated_v3(spec):
     extra = {'origin','workspace','local_source_root','execution','control_sha256'}
     legacy = {k:v for k,v in spec.items() if k not in extra}
-    if not extra.issubset(spec) or 'branch' not in legacy or spec.get('profile') not in (REVIEWED_PROFILE, PUBLISHER_PROFILE):
+    if not extra.issubset(spec) or 'branch' not in legacy or spec.get('profile') not in (REVIEWED_PROFILE, PUBLISHER_PROFILE, IDENTITY_PROFILE):
         raise OperationError('Invalid reviewed-source profile')
     validated(dict(legacy, version=1, profile='delivery-suite'))
     workspace_path(spec['workspace'])
@@ -319,8 +331,45 @@ for name,expected in spec['outputs'].items():
 """.replace('SPEC_JSON',repr(json.dumps(spec,sort_keys=True)),1).replace('SOURCE_ROOT',repr(str(root)),1)
 
 
+def identity_validation_code(spec, root):
+    """Fixed synthetic identity validator; scratch never becomes source output."""
+    return """import hashlib,json,os,pathlib,re,subprocess,sys,tempfile
+root=pathlib.Path(SOURCE_ROOT)
+oracle=SOURCE_ORACLE
+archive=subprocess.check_output(['git','-C',str(root),'archive',SOURCE_BASE,*CONTROL_FILES])
+assert hashlib.sha256(archive).hexdigest()==CONTROL_SHA, 'control source drift'
+exec(compile(oracle,'<reviewed-identity-before>','exec'),{})
+try:
+ with tempfile.TemporaryDirectory(prefix='offmenu-identity-',dir='/tmp') as directory:
+  scratch=pathlib.Path(directory)
+  assert not scratch.resolve().is_relative_to(root), 'scratch inside candidate'
+  env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','HOME':str(scratch),
+       'TMPDIR':str(scratch),'XDG_CONFIG_HOME':str(scratch/'config'),
+       'XDG_CACHE_HOME':str(scratch/'cache'),'XDG_STATE_HOME':str(scratch/'state'),
+       'MINIFLARE_CACHE_DIR':str(scratch/'miniflare'),
+       'CLOUDFLARE_CF_FETCH_ENABLED':'false','WRANGLER_SEND_METRICS':'false'}
+  result=subprocess.run(NODE_COMMAND,cwd=root,env=env,stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=150)
+finally:
+ exec(compile(oracle,'<reviewed-identity-after>','exec'),{})
+sys.stdout.write(result.stdout);sys.stderr.write(result.stderr)
+assert result.returncode==0, 'identity tests failed'
+matches=re.findall(r'^# (tests|suites|pass|fail|cancelled|skipped|todo) ([0-9]+)\\s*$',result.stdout,re.M)
+assert len(matches)==7, 'identity TAP summary missing or duplicated'
+assert {name:int(value) for name,value in matches}=={'tests':14,'suites':0,'pass':14,'fail':0,'cancelled':0,'skipped':0,'todo':0}, 'identity TAP acceptance'
+""".replace('SOURCE_ROOT',repr(str(root)),1).replace(
+        'SOURCE_ORACLE',repr(reviewed_check_code(spec,root)),1).replace(
+        'SOURCE_BASE',repr(spec['base']),1).replace('CONTROL_FILES',repr(IDENTITY_TESTS),1).replace(
+        'CONTROL_SHA',repr(spec['control_sha256']),1).replace('NODE_COMMAND',repr(IDENTITY_COMMAND),1)
+
+
 def reviewed_arguments(spec):
     root = spec['workspace']
+    if spec['profile'] == IDENTITY_PROFILE:
+        command = '/offmenu/.venv-delivery/bin/python -c '+shlex.quote(identity_validation_code(spec,root))
+        return dict(action='run',job_id='offmenu-'+operation_key(spec)[:48],command=command,
+            mode='read',timeout_seconds=180,resources=dict(workers=1,overhead_processes=8,cpu_millis=1000,
+            memory_bytes=2147483648,io_slots=1,output_bytes=0,read_roots=['/offmenu'],write_roots=[]))
     # The fixed consumer has no candidate-supplied argv. Missing dependencies or
     # skipped tests fail proof, even when unittest would otherwise exit zero.
     code = """import hashlib,io,os,pathlib,subprocess,tarfile,tempfile,unittest,sys
@@ -459,6 +508,55 @@ with tempfile.TemporaryDirectory(prefix='offmenu-accepted-validation-') as direc
     return 'python3 -c '+shlex.quote(code)
 
 
+def enrichment_workspace(spec):
+    """One private candidate root inside the existing /offmenu read boundary."""
+    if not isinstance(spec.get('head'),str) or not re.fullmatch('[0-9a-f]{40}',spec['head']):
+        raise OperationError('Invalid enrichment candidate head')
+    return str(WORKSPACES/('enrichment-'+spec['head']))
+
+
+def enrichment_validation_code(spec, root=None):
+    """Fixed native-v1 consumer check; no inherited test context or credentials."""
+    root = enrichment_workspace(spec) if root is None else root
+    return """import hashlib,json,os,pathlib,re,subprocess,sys,tempfile
+spec=json.loads(SPEC_JSON)
+root=pathlib.Path(ROOT)
+def verify():
+ assert root.resolve()==root and not any(p.is_symlink() for p in (root,*root.parents)), 'workspace alias'
+ def git(*args): return subprocess.check_output(['git','-C',str(root),*args])
+ assert git('rev-parse','HEAD').decode().strip()==spec['head'], 'head drift'
+ assert git('branch','--show-current').decode().strip()==spec['branch'], 'branch drift'
+ assert git('rev-list','--parents','-n','1',spec['head']).decode().split()==[spec['head'],spec['base']], 'contribution parent drift'
+ assert not git('status','--porcelain','--untracked-files=all'), 'dirty candidate'
+ subprocess.run(['git','-C',str(root),'merge-base','--is-ancestor',spec['base'],spec['head']],check=True)
+ changed=set(filter(None,git('diff','--no-renames','--name-only','-z',spec['base'],spec['head']).decode().split('\\0')))
+ assert changed==set(spec['outputs']), 'candidate delta drift'
+ for name,expected in spec['outputs'].items():
+  path=root/name
+  assert not any(p.is_symlink() for p in (path,*path.parents)), 'output alias'
+  assert git('ls-tree',spec['head'],'--',name).split()[:2] in ([b'100644',b'blob'],[b'100755',b'blob']), 'nonregular output'
+  assert hashlib.sha256(path.read_bytes()).hexdigest()==expected, 'output drift'
+  assert hashlib.sha256(git('show',spec['head']+':'+name)).hexdigest()==expected, 'committed output drift'
+verify()
+try:
+ with tempfile.TemporaryDirectory(prefix='offmenu-enrichment-',dir='/tmp') as directory:
+  scratch=pathlib.Path(directory)
+  assert not scratch.resolve().is_relative_to(root), 'scratch inside candidate'
+  env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8','HOME':str(scratch),'TMPDIR':str(scratch),
+       'XDG_CONFIG_HOME':str(scratch/'config'),'XDG_CACHE_HOME':str(scratch/'cache')}
+  result=subprocess.run(NODE_COMMAND,cwd=root,env=env,stdin=subprocess.DEVNULL,
+                        stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=150)
+finally:
+ verify()
+sys.stdout.write(result.stdout);sys.stderr.write(result.stderr)
+assert result.returncode==0, 'enrichment tests failed'
+matches=re.findall(r'^# (tests|suites|pass|fail|cancelled|skipped|todo) ([0-9]+)\\s*$',result.stdout,re.M)
+assert len(matches)==7, 'enrichment TAP summary missing or duplicated'
+assert {name:int(value) for name,value in matches}=={'tests':4,'suites':0,'pass':4,'fail':0,'cancelled':0,'skipped':0,'todo':0}, 'enrichment TAP acceptance'
+""".replace('SPEC_JSON',repr(json.dumps(spec,sort_keys=True)),1).replace(
+        'ROOT',repr(str(root)),1).replace('NODE_COMMAND',repr(ENRICHMENT_COMMAND),1)
+
+
 def bridge_arguments(spec, action='run'):
     key = operation_key(spec)
     logical_id = 'offmenu-'+key[:48]
@@ -470,6 +568,13 @@ def bridge_arguments(spec, action='run'):
         return reviewed_arguments(spec)
     if spec['version'] == 2:
         return extraction_arguments(spec)
+    if spec['profile'] == ENRICHMENT_PROFILE:
+        return dict(action='run',job_id=logical_id,
+            command='/offmenu/.venv-delivery/bin/python -c '+shlex.quote(enrichment_validation_code(spec)),
+            mode='read',timeout_seconds=180,
+            resources=dict(workers=1,overhead_processes=8,cpu_millis=1000,
+                memory_bytes=2147483648,io_slots=1,output_bytes=0,
+                read_roots=['/offmenu'],write_roots=[]))
     output_code = ("import hashlib,json,pathlib; expected=json.loads("+repr(json.dumps(spec['outputs'],sort_keys=True))+
         "); root=pathlib.Path('/offmenu'); "
         "assert all(not any(x.is_symlink() for x in [root/p,*(root/p).parents]) "
@@ -572,6 +677,35 @@ class Journal:
             if state['status'] not in TERMINAL:
                 state['cancel_requested'] = True
                 self.save(key,state,'cancellation-requested')
+
+    def retain_reviewed_receipt(self, receipt):
+        """Keep the original observed body, never rebuild it from Journal state."""
+        import tempfile
+        path = self.root.parent/'validation-receipt.json'
+        raw = json.dumps(receipt,sort_keys=True,separators=(',', ':')).encode()
+        if path.exists():
+            if path.is_symlink() or path.read_bytes() != raw:
+                raise OperationError('Conflicting original validation receipt')
+            return
+        fd, temporary = tempfile.mkstemp(prefix='.validation-receipt-',dir=path.parent)
+        try:
+            os.fchmod(fd,0o600)
+            with os.fdopen(fd,'wb') as stream:
+                stream.write(raw)
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(temporary,path)
+            except FileExistsError:
+                if path.is_symlink() or path.read_bytes() != raw:
+                    raise OperationError('Conflicting original validation receipt')
+            directory = os.open(path.parent,os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            os.unlink(temporary)
 
     async def tick(self,key,transport):
         with self.claim(key):
@@ -721,6 +855,13 @@ class Journal:
                     self.diagnose(key,state,'observed-unknown',error)
                 else:
                     self.save(key,state,'observed-'+state['status'])
+                    if spec['version'] == 3 and state['status'] == 'succeeded':
+                        try:
+                            self.retain_reviewed_receipt(receipt)
+                        except (OSError,OperationError) as error:
+                            # Preserve terminal business identity even if local
+                            # custody fails. The unit consumer holds; no replay.
+                            self.diagnose(key,state,'terminal-receipt-custody-held',error)
                 return state
             except TransportUnavailable as error:
                 # An observation outage changes no operation identity or intent.
