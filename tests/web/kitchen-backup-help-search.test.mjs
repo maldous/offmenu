@@ -60,3 +60,12 @@ test('Account links directly to searchable English recipe-import recovery and ex
  assert.equal(query('recipe import')[0],'#recipe-import');
  assert.equal(query('file must be under 2 mb')[0],'#recipe-import');
 });
+
+test('when Help search has not initialized, the visible status points to the still-readable articles',()=>{
+ const html=readFileSync(new URL('../../apps/web/assets/help.html',import.meta.url),'utf8');
+ assert.match(html,/<section id="finder" hidden aria-label="Find help">/);
+ assert.match(html,/<p id="feedback" role="status" aria-live="polite" aria-atomic="true">Browse the topics below\. If search does not load, all instructions remain readable\.<\/p>/);
+ assert.match(html,/<a class="skip" href="#topics">Skip to topics<\/a>/);
+ assert.deepEqual([...html.matchAll(/<article id="([^"]+)"(?![^>]*\bhidden\b)[^>]*>/g)].map(m=>m[1]),['account-backup','recipe-import']);
+ assert.match(fixture().elements.feedback.textContent,/^Browse all 2 topics/);
+});
