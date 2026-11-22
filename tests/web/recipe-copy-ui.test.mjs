@@ -8,6 +8,7 @@ class Node {
  prepend(node){this.children.unshift(node);}
  replaceChildren(...nodes){this.children=nodes;}
  setAttribute(){}
+ focus(){this.focusCount=(this.focusCount||0)+1;}
  add(option){this.options.push(option);}
  addEventListener(name,handler){this.listeners[name]=handler;}
 }
@@ -50,6 +51,7 @@ for(const action of ['cancel','revoke','import'])test('queued preview through ac
   assert.equal(preview.children[0].children[0].textContent,'Rice');
   await preview.children[1].onclick();assert.equal(f.library().length,1);
   assert.equal(Object.hasOwn(f.library()[0],'hiddenNotes'),false);
+  assert.equal(f.node('recipe-copy-import').focusCount,undefined);
  }
  assert.equal(preview.children.length,0);
  if(action!=='import')assert.equal(f.library().length,0);
@@ -68,6 +70,7 @@ test('portable preview requires explicit confirmation and saves culinary fields 
  assert.equal(f.saved.length,0);
  await preview.children[1].onclick();
  assert.equal(f.saved.length,1);
+ assert.equal(f.node('recipe-copy-import').focusCount,1);
  assert.equal(f.library()[0],existing);
  assert.deepEqual(f.library().map(r=>r.id),['rice','new']);
  const received=f.library()[1];
@@ -91,15 +94,18 @@ test('private, unversioned, ambiguous and unreadable files never become importab
 
 test('portable cancellation invalidates pending reads and prepared previews',async t=>{
  const f=fixture(t);await f.open();
+ const input=f.node('recipe-copy-import');
  const pending=Promise.withResolvers();
  const opening=f.selectFile(()=>pending.promise);
  f.node('recipe-copy-import').oncancel();
  pending.resolve(pack([f.recipe]));await opening;
  assert.equal(f.node('recipe-copy-preview').children.length,0);
+ assert.equal(input.focusCount,1);
  await f.selectFile(async()=>pack([f.recipe]));
  const stale=f.node('recipe-copy-preview').children[1];
  f.node('recipe-copy-preview').children[2].onclick();
  await stale.onclick();
+ assert.equal(input.focusCount,2);
  assert.deepEqual(f.saved,[]);
 });
 
@@ -117,5 +123,16 @@ test('download emits the same explicit shared envelope consumed by import',async
  assert.equal(Object.hasOwn(payload.recipes[0],'hiddenNotes'),false);
  await f.selectFile(async()=>payload);
  assert.equal(f.node('recipe-copy-preview').children.length,3);
+ assert.deepEqual(f.saved,[]);
+});
+
+test('terminal portable affordance does not move focus after the panel closes',async t=>{
+ const f=fixture(t);await f.open();
+ const awaitFile=Promise.withResolvers();
+ const reading=f.selectFile(()=>awaitFile.promise);
+ f.node('account-dialog').open=false;
+ f.view.reset();
+ awaitFile.resolve(pack([f.recipe]));await reading;
+ assert.equal(f.node('recipe-copy-import').focusCount,undefined);
  assert.deepEqual(f.saved,[]);
 });

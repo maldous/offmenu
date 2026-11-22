@@ -11,6 +11,10 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
  const element=(tag,label)=>{const node=document.createElement(tag);node.textContent=label;return node;};
  const button=(label,click)=>{const node=element('button',label);node.type='button';node.className='outline';node.onclick=click;return node;};
  function cancel(){requests.cancel();activeMessage=null;preview.replaceChildren();file.value='';}
+ function closePortable(){
+  cancel();
+  if(dialog.open&&panel.open&&!file.disabled&&available())file.focus();
+ }
  function reset(){file.disabled=true;generation++;refreshId++;cancel();controls.replaceChildren();inbox.replaceChildren();status.textContent='';}
  const pref=()=> 'offmenu-recipe-notices-'+(onlineAccount()||'local');
  const notify=message=>{if(localStorage.getItem(pref())!=='off')status.textContent=message;};
@@ -19,7 +23,7 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
   if(!response.ok)throw Error(t('Kitchen access unavailable'));
   return response.json();
  }
- function show(items,valid,revision,recheck){
+ function show(items,valid,revision,recheck,close=cancel){
   if(!valid(revision)||!available()||!dialog.open||!panel.open)return;
   const list=element('ul','');
   for(const r of items)list.append(element('li',r.title));
@@ -30,16 +34,16 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
     if(!valid(revision)||!available()||!dialog.open||!panel.open)return;
     const old=recipes(),next=addIndependentCopies(old,items);
     if(next!==old)save(next);
-    cancel();notify(next===old?t('Already imported'):t('Recipes imported.'));
-   }catch(e){if(valid(revision)){cancel();status.textContent=e.message;}}
-  }),button(t('Cancel'),cancel));
+    close();notify(next===old?t('Already imported'):t('Recipes imported.'));
+   }catch(e){if(valid(revision)){close();status.textContent=e.message;}}
+  }),button(t('Cancel'),close));
  }
- file.oncancel=cancel;
+ file.oncancel=closePortable;
  file.onchange=async()=>{
   if(!available()||!dialog.open||!panel.open)return;
   const revision=file.files[0];if(!revision){cancel();return;}
   const valid=requests.start(revision);activeMessage=null;
-  preview.replaceChildren(button(t('Cancel'),cancel));
+  preview.replaceChildren(button(t('Cancel'),closePortable));
   try{
    const data=await readFile(file);
    if(!valid(revision)||!available())return;
@@ -47,9 +51,9 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
       !Object.hasOwn(data,'schema')||!Object.hasOwn(data,'recipes')||
       data.schema!==PORTABLE_COPY_SCHEMA||!Array.isArray(data.recipes)||!data.recipes.length)
     throw Error(t('Choose a shared OffMenu recipe copy file, not a private recipe import.'));
-   show(recipeCopy(data.recipes),valid,revision);
+   show(recipeCopy(data.recipes),valid,revision,null,closePortable);
   }
-  catch(e){if(valid(revision)){cancel();status.textContent=e.message;}}
+  catch(e){if(valid(revision)){closePortable();status.textContent=e.message;}}
  };
  async function refreshInbox(scope){
   const refresh=++refreshId,owner=onlineAccount();
