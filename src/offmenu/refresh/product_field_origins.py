@@ -13,7 +13,7 @@ from .core import RefreshError, canonical
 from .field_provenance import datum_pointers, field_origin_errors
 from . import product_adapters as adapters
 
-ADAPTER_SHA256 = '5bcd8f1e051648898a010ed70f8547e2c6d047d6be8720f8e7ec5ea007fb3ba0'
+ADAPTER_SHA256 = '937bc9a68fe3c79996c0fddc1aac5ff67a24568e3d2f609126590019d5d66830'
 
 
 @dataclass(frozen=True)

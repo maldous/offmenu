@@ -35,7 +35,7 @@ MIN_CACHE_SECONDS = 30 * 86400
 VERSION = 'offmenu-products-offline/2'
 PRICES_VERSION = 'offmenu-prices-offline/3'
 OFF_CATEGORY_FIELD_VERSION = 'offmenu-off-source-category-fields/1'
-OFF_OPTIONAL_PROJECTION_VERSION = 'offmenu-off-optional-nutrition-names/3'
+OFF_OPTIONAL_PROJECTION_VERSION = 'offmenu-off-optional-nutrition-names/4'
 
 # Original source keys, never a translated taxonomy or a composition claim.
 _OFF_CATEGORY_FIELDS = (
@@ -190,6 +190,20 @@ def _get(db, table, key):
     return json.loads(row[0]) if row else None
 
 
+def _retain_off_amount_tokens(row, line):
+    # The private staging row feeds both projection and field-origin replay.
+    # Keep lexical amounts when normal JSON serialization would lose digits.
+    nutrients = row.get('nutriments')
+    if not isinstance(nutrients, dict):
+        return
+    fields = [field for field in _OFF_NUTRIENTS if isinstance(nutrients.get(field), float)]
+    if fields:
+        tokens = json.loads(line, parse_float=str)['nutriments']
+        for field in fields:
+            if math.isfinite(nutrients[field]) and str(nutrients[field]) != tokens[field]:
+                nutrients[field] = tokens[field]
+
+
 def _jsonl(db, table, path, budget, code=False):
     count = 0
     with gzip.open(path, 'rb') as stream:
@@ -201,6 +215,8 @@ def _jsonl(db, table, path, budget, code=False):
             key = _identity(row.get('code' if code else 'id'))
             if code and not re.fullmatch('[0-9]{4,32}', key):
                 raise RefreshError('product-invalid-barcode')
+            if code:
+                _retain_off_amount_tokens(row, line)
             count += 1
             _put(db, table, count, row, key)
     return count

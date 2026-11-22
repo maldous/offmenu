@@ -1,5 +1,6 @@
 """Synthetic, retained-format fixtures; no downloads or admissions."""
-from dataclasses import replace
+from dataclasses import asdict, replace
+import gzip
 import json
 import sqlite3
 import unittest
@@ -8,7 +9,7 @@ from unittest.mock import patch
 import test_product_adapters as fixtures
 from offmenu.refresh.core import RefreshError, canonical
 from offmenu.refresh.field_provenance import field_origin_errors
-from offmenu.refresh.product_adapters import normalize_products, ProductLimits
+from offmenu.refresh.product_adapters import normalize_products, OffNutritionContext, ProductLimits
 from offmenu.refresh.product_field_origins import ProductOriginEmitter
 
 
@@ -34,6 +35,33 @@ class ProductFieldOriginsTest(unittest.TestCase):
         for row in results:
             self.assertEqual(field_origin_errors(row, e.pins, policy_pins=[e.policy]), [])
         return results
+
+    def test_off_json_number_whole_mass_boundary_and_origin_replay(self):
+        f = self.fixture
+        f.context = OffNutritionContext(**asdict(f.context),
+            permitted_nutrient_fields=('fat_100g', 'fiber_100g'))
+        path = f.root / 'products.gz'
+        with gzip.open(path, 'wt', encoding='utf-8') as stream:
+            for code, amount in [('00012345', '100.00000000000000001'), ('00012346', '100.0')]:
+                stream.write('{"code":"%s","nutrition_data_per":"100g",'
+                             '"nutriments":{"fat_100g":%s,"fiber_100g":2.5}}\n' % (code, amount))
+
+        emitter, rows = self.prepare(inputs={'products': path})
+        product, profile, _, boundary = self.assert_covered(emitter, rows)
+        self.assertEqual(product['data']['identifiers'], [{'system': 'barcode', 'value': '00012345'}])
+        self.assertEqual(set(profile['data']['nutrients']), {'fibre'})
+        fibre = profile['data']['nutrients']['fibre']
+        self.assertEqual((fibre['value'], fibre['basis']['state']), (2.5, 'as-sold'))
+        self.assertEqual(profile['data']['nutrientDispositions']['fat_100g'], {
+            'state': 'unknown', 'reason': 'amount-exceeds-whole-mass',
+            'sourceAmount': '100.00000000000000001', 'sourceUnit': 'g',
+            'sourceBasis': '100g', 'sourceField': 'fat_100g'})
+        origins = profile['provenance']['fieldOrigins']
+        for key, pointer in [('sourceAmount', '/nutriments/fat_100g'), ('sourceBasis', '/nutrition_data_per')]:
+            origin = origins['/data/nutrientDispositions/fat_100g/' + key]
+            self.assertEqual((origin['sourceField'], origin['line']), (pointer, 1))
+        self.assertEqual(boundary['data']['nutrients']['fat']['value'], 100)
+        self.assertEqual(boundary['data']['nutrientDispositions'], {})
 
     def test_off_complete_replay_and_preserved_raw_pointers(self):
         e, rows = self.prepare(nutriments={'proteins_100g': 0, 'a/b~c': {'x': [None, 2]}})
