@@ -1,5 +1,7 @@
 // Source text is preserved when a translation is not yet available.
 export const ARABIC = Object.freeze({
+ 'Camera permission is blocked. You can type the barcode or use a USB / Bluetooth scanner. To retry with the camera, allow it in your browser settings.': 'إذن استخدام الكاميرا محظور. يمكنك كتابة الرمز الشريطي أو استخدام ماسح ضوئي عبر USB أو Bluetooth. لإعادة المحاولة باستخدام الكاميرا، اسمح باستخدامها في إعدادات المتصفح.',
+
   'Offline resource unavailable':'المورد غير متاح دون اتصال',
   'Translation is stale; showing the original source text.':'الترجمة قديمة؛ يُعرض نص المصدر الأصلي.',
   'Common corpus graph loaded for local preview. Source identities, citations and quantities are preserved; nothing is saved.':'تم تحميل بيانات المجموعة للمعاينة المحلية. تبقى هويات المصادر والاستشهادات والكميات كما هي؛ لم تُحفظ أي تغييرات.',
