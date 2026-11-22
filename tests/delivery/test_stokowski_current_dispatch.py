@@ -3748,6 +3748,67 @@ print(json.dumps(dict(type='turn.completed')), flush=True)
     def test_malformed_reply_is_status_only(self):
         self.lost_reply('malformed')
 
+    def _reject_delayed_mismatched_return(self, mismatched):
+        import copy
+        c, native = self.c, self.native
+        invoke = self.invoke
+
+        def lost(data):
+            invoke(data)
+            raise TimeoutError('synthetic lost reply')
+
+        self.launch.side_effect = lost
+        c.current.refresh()
+        self.assertNotEqual(c.current.state['successor_request']['status'], 'published')
+        pending = c.current.state['successor_request']
+        request = copy.deepcopy(pending['native_request'])
+        binding = pending['native_binding']
+        catalog = c.catalog.read_bytes()
+        self.assertEqual([r['mode'] for r in self.calls], ['prepare'])
+        self.api.assert_called_once()
+        self.f.provider.assert_called_once()
+
+        def delayed(data):
+            sent = native.decode(data)
+            self.assertEqual(sent, dict(request, mode='status'))
+            reply = native.decode(invoke(data))
+            self.assertEqual(reply['binding'], binding)
+            self.assertIn(reply['result']['status'], ('published', 'duplicate'))
+            if mismatched == 'result':
+                reply['result']['runtime'] = str(c.root / 'unrelated-result')
+            else:
+                other = copy.deepcopy(request)
+                if mismatched == 'operation':
+                    other['operation'] = '0' * 64
+                    self.assertNotEqual(other['operation'], request['operation'])
+                else:
+                    other['context']['source_head'] = '0' * 40
+                    self.assertNotEqual(other['context']['source_head'], request['context']['source_head'])
+                reply['binding'] = native.sha(native.encode(other))
+                self.assertNotEqual(reply['binding'], binding)
+            return native.encode(reply)
+
+        self.launch.side_effect = delayed
+        c.current.refresh()
+        current = c.current.state['successor_request']
+        self.assertNotEqual(current['status'], 'published')
+        self.assertIn('successor_native_result_binding', c.current.state['successor_hold'])
+        self.assertEqual(current['native_request'], request)
+        self.assertEqual(current['native_binding'], binding)
+        self.assertEqual([r['mode'] for r in self.calls], ['prepare', 'status'])
+        self.assertEqual(c.catalog.read_bytes(), catalog)
+        self.api.assert_called_once()
+        self.f.provider.assert_called_once()
+
+    def test_delayed_return_rejects_wrong_operation(self):
+        self._reject_delayed_mismatched_return('operation')
+
+    def test_delayed_return_rejects_wrong_source(self):
+        self._reject_delayed_mismatched_return('source')
+
+    def test_delayed_return_rejects_wrong_declared_result(self):
+        self._reject_delayed_mismatched_return('result')
+
     def test_timeout_before_custody_never_retries_prepare(self):
         self.launch.side_effect = TimeoutError('synthetic timeout before delivery')
         self.c.current.refresh()
