@@ -1,11 +1,11 @@
 import {t} from './i18n.js';
 import {recipeCopy,previewRequests,addIndependentCopies} from './recipe-copy.js';
-import {validateRecipes} from './model.js';
+const PORTABLE_COPY_SCHEMA = 'offmenu.recipe-copy/1';
 
 export function setupRecipeCopies({identity,available,onlineAccount,recipes,save,download,readFile,request}){
  const $=id=>document.getElementById(id);
  const panel=$('recipe-copies'),controls=$('recipe-copy-controls'),preview=$('recipe-copy-preview');
- const file=$('recipe-import'),dialog=$('account-dialog'),requests=previewRequests(identity);
+ const file=$('recipe-copy-import'),dialog=$('account-dialog'),requests=previewRequests(identity);
  const status=$('recipe-copy-status'),inbox=$('recipe-copy-inbox');
  let generation=0,activeMessage=null,refreshId=0;
  const element=(tag,label)=>{const node=document.createElement(tag);node.textContent=label;return node;};
@@ -34,12 +34,21 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
    }catch(e){if(valid(revision)){cancel();status.textContent=e.message;}}
   }),button(t('Cancel'),cancel));
  }
+ file.oncancel=cancel;
  file.onchange=async()=>{
   if(!available()||!dialog.open||!panel.open)return;
   const revision=file.files[0];if(!revision){cancel();return;}
   const valid=requests.start(revision);activeMessage=null;
   preview.replaceChildren(button(t('Cancel'),cancel));
-  try{const data=await readFile(file);if(valid(revision)&&available())show(validateRecipes(data),valid,revision);}
+  try{
+   const data=await readFile(file);
+   if(!valid(revision)||!available())return;
+   if(!data||typeof data!=='object'||Array.isArray(data)||Object.keys(data).length!==2||
+      !Object.hasOwn(data,'schema')||!Object.hasOwn(data,'recipes')||
+      data.schema!==PORTABLE_COPY_SCHEMA||!Array.isArray(data.recipes)||!data.recipes.length)
+    throw Error(t('Choose a shared OffMenu recipe copy file, not a private recipe import.'));
+   show(recipeCopy(data.recipes),valid,revision);
+  }
   catch(e){if(valid(revision)){cancel();status.textContent=e.message;}}
  };
  async function refreshInbox(scope){
@@ -92,12 +101,18 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
   };
   all.onchange=()=>{picker.disabled=all.checked;};
   const run=fn=>async()=>{if(!current())return;try{await fn();}catch(e){if(current()&&e.name!=='AbortError')status.textContent=e.message;}};
-  controls.append(picker,allLabel,button(t('Download recipe copy'),run(()=>download('offmenu-recipes.json',chosen()))));
+  const portable=()=>{
+   const copy={schema:PORTABLE_COPY_SCHEMA,recipes:chosen()};
+   if(new Blob([JSON.stringify(copy,null,2)]).size>2000000)throw Error(t('File must be under 2 MB.'));
+   return copy;
+  };
+  const filename='offmenu-recipe-copy.json';
+  controls.append(picker,allLabel,button(t('Download recipe copy'),run(()=>download(filename,portable()))));
   if(navigator.share)controls.append(button(t('Share recipe copy'),run(async()=>{
-   const items=chosen();
-   const payload=new File([JSON.stringify(items)],'offmenu-recipes.json',{type:'application/json'});
+   const text=JSON.stringify(portable());
+   const payload=new File([text],filename,{type:'application/json'});
    if(navigator.canShare?.({files:[payload]}))await navigator.share({files:[payload]});
-   else await navigator.share({text:JSON.stringify(items)});
+   else await navigator.share({text});
   })));
   const notices=element('input','');notices.type='checkbox';notices.checked=localStorage.getItem(pref())!=='off';
   notices.onchange=()=>{if(current()){localStorage.setItem(pref(),notices.checked?'on':'off');status.textContent='';}};

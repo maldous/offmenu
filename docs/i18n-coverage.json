@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4061,
+  "messages": 4063,
   "arabicTranslated": 575,
-  "arabicMissing": 3486,
+  "arabicMissing": 3488,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -1712,7 +1712,6 @@
         "apps/web/src/pantry-backup.js",
         "apps/web/src/pantry-duration-optimizer.js",
         "apps/web/src/product-visual-association.js",
-        "apps/web/src/recipe-copy-ui.js",
         "apps/web/src/recipe-copy.js",
         "apps/web/src/recipe-ingredient-coverage.js",
         "apps/web/src/recipe-review.js",
@@ -5415,6 +5414,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Choose a shared OffMenu recipe copy file, not a private recipe import.": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Choose a shelf and open your checkout first.": {
@@ -10923,6 +10929,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Import a shared recipe copy": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Import at most 1,000 measurements": {
       "sources": [
         "apps/web/src/health-model.js"
@@ -10940,13 +10953,6 @@
     "Import measurements JSON": {
       "sources": [
         "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Import recipes (offmenu JSON)": {
-      "sources": [
-        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -27817,16 +27823,16 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "offmenu-recipe.jsonld": {
+    "offmenu-recipe-copy.json": {
       "sources": [
-        "apps/web/src/recipe-library-ui.js"
+        "apps/web/src/recipe-copy-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "offmenu-recipes.json": {
+    "offmenu-recipe.jsonld": {
       "sources": [
-        "apps/web/src/recipe-copy-ui.js"
+        "apps/web/src/recipe-library-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -27874,6 +27880,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "offmenu.recipe-copy/1": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "offmenu.snapshot.": {
       "sources": [
