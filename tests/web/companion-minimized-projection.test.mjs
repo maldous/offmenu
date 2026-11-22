@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {shoppingItems} from '../../apps/web/src/integrations.js';
+const code=readFileSync(new URL('../../apps/web/src/insights-ui.js',import.meta.url),'utf8');
+const i=code.indexOf('const shoppingText='),startCopy=code.indexOf("$('copy-shopping').onclick=",i),j=code.indexOf('\n};',startCopy)+3;
+test('explicit Share and Copy use identical scoped bytes and never expose raw review labels',async()=>{
+ const shared=[],writes=[],nodes=new Map(['share-shopping','copy-shopping','integration-notice'].map(k=>[k,{}]));
+ const $=name=>nodes.get(name),setLocalizedText=()=>{};
+ const navigator={share:async a=>shared.push(a),clipboard:{writeText:async x=>writes.push(x)}};
+ const date='2026-11-23',profile={country:'PRIVATE-COUNTRY',shopping:[{name:'manual label',amount:'one pack',checked:false,privateNote:'PRIVATE-MANUAL-DETAIL'},{name:'checked entry',amount:'two packs',checked:true}],plan:[{date,recipeId:'r',servings:1}]};
+ const recipes=[{id:'r',servings:1,ingredients:[{ingredient:'ordinary rice',quantity:40,unit:'g'},{ingredient:'PRIVATE-SOURCE-FALLBACK',raw:'PRIVATE-SOURCE-NOTE',quantity:null}]}];
+ const items=options=>shoppingItems(profile,recipes,[],{},date,false,options);
+ const prior=structuredClone({profile,recipes});
+ assert.ok(items().some(x=>x.name==='PRIVATE-SOURCE-NOTE'),'screen list still includes raw row');
+ eval(code.slice(i,j));
+ assert.deepEqual(writes,[]);
+ await $('share-shopping').onclick();assert.deepEqual(writes,[]);
+ await $('copy-shopping').onclick();
+ assert.equal(shared[0].text,writes[0]);
+ assert.equal(writes[0],'offmenu shopping list\nordinary rice — 40 g\nmanual label — one pack\nSome ingredients need review.');
+ assert.doesNotMatch(writes[0],/PRIVATE-|checked entry/);
+ assert.deepEqual({profile,recipes},prior);
+});
