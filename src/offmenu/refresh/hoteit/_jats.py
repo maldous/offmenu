@@ -169,8 +169,22 @@ def itemspan(c, a):
 SUB = {'dish', 'dishes', 'dish name', 'name of dish', 'traditional dish', 'traditional dishes', 'lebanese traditional dishes', 'composite dish', 'composite dishes', 'food', 'food name', 'food item', 'name of arabic sweet', 'arabic sweet', 'arabic sweets', 'traditional sweets', 'sweets', 'sweet', 'name of sweet', 'sweet name'}
 MISSING = {'na', 'n/a', 'nd', 'nr', 'none', 'unknown', 'not applicable', 'not available', 'not reported', 'not analyzed', 'not analysed', 'not detected', 'not determined', 'not measured', 'not specified', 'unspecified', 'unavailable', 'no data', 'no value', 'data not available', 'missing'}
 
+# A numeric label composed solely of measurement tokens cannot identify a food.
+QUANTITY_WORDS = frozenset("""
+    g gr gm gms gram grams gramme grammes kg kilogram kilograms mg milligram
+    milligrams μg mcg microgram micrograms ml milliliter milliliters millilitre
+    millilitres l liter liters litre litres oz ounce ounces lb lbs pound pounds
+    kcal kj iu cup cups tsp tbsp serving servings portion portions percent dv
+    per to x
+""".split())
+
 def subject(s):
     n = WORDS(s).casefold()
+    measured = unicodedata.normalize('NFKC', n)
+    if any(ch.isnumeric() for ch in measured):
+        words = re.findall(r'[^\W\d_]+', measured)
+        if all(word in QUANTITY_WORDS for word in words):
+            return False
     return n not in MISSING | SUB and any((x.isalpha() for x in n)) and (not re.match('^(?:mean|median|average|summary|range|total|sd|standard deviation)\\b', n))
 NUT = '(?i:(?:(?:total|dietary|total dietary) )?fib(?:er|re)|vitamin [ACE])'
 MAS = '(g|mg|µg|μg)'
@@ -253,6 +267,26 @@ def lexstate(s):
 def mark(o, state):
     o['disposition'] = state
 
+# Only a declaration governing the values as a whole can override a native
+# amount header. A caption describing several column groups supplies no basis.
+TABLE_BASIS_DECLARATION = re.compile(
+    r"\b(?:all\s+(?:values|measurements|results|amounts|data)\b|"
+    r"(?:values|measurements|results|amounts|data)(?=\s+(?:are|were|reported|expressed)\b))\s*"
+    r"(?:(?:in (?:this|the) table)\s+)?(?:(?:are|were)\s+|[:=]\s*|\s+)"
+    r"(?:(?:reported|expressed|given|shown|presented|calculated)\s+)?"
+    r"(?:(?:as|in|on|for)\s+)?(?:a\s+)?"
+    r"(?:per[ -](?:serving|portion)|(?:percent(?:ages?)?|%)\s*(?:of\s+)?"
+    r"(?:(?:the|recommended)\s+)*daily\s+values?|%\s*DV)\b",
+    re.I,
+)
+
+def conflicting_caption(w, table):
+    for caption in kids(w, 'caption') + kids(table, 'caption'):
+        blocks = kids(caption, 'title') + kids(caption, 'p') or [caption]
+        if any(TABLE_BASIS_DECLARATION.search(WORDS(lex(block))) for block in blocks):
+            return True
+    return False
+
 def table_capture(w, o, guard):
     tabs = list(w.iter('table'))
     if len(tabs) != 1:
@@ -301,6 +335,8 @@ def table_capture(w, o, guard):
         return
     sec = [c.tag for c in t if c.tag not in ('colgroup', 'col', 'caption')]
     if not (sec in (['thead', 'tbody'], ['thead', 'tbody', 'tfoot']) or all((x == 'tr' for x in sec))):
+        geometry = False
+    if alts is not None and t in alts and hidden(alts):
         geometry = False
     if not geometry:
         mark(o, 'held-complex-physical-geometry')
@@ -359,6 +395,7 @@ def table_capture(w, o, guard):
     if any((len(owned[r]) != W or any((itemspan(c, 'rowspan') != 1 or itemspan(c, 'colspan') != 1 or (c.tag == 'th' and (i != si or c.get('scope') != 'row')) or (c.tag == 'td' and c.get('scope') not in (None, 'row')) for i, c in enumerate(owned[r]))) for r in body)):
         mark(o, 'held-ambiguous-body-grid')
         return
+    caption_conflict = conflicting_caption(w, t)
     for r in body:
         guard()
         cs = owned[r]
@@ -367,9 +404,11 @@ def table_capture(w, o, guard):
             item = cells[c]
             item['nativeHeaderCells'] = [[cells[h]['r'], cells[h]['c']] for h in chains[ci]]
             ls = ' '.join(labels[ci])
-            if ci != si and (not semantics[ci]):
+            if semantics[ci] and caption_conflict:
+                item['axisDisposition'] = 'held-conflicting-table-basis'
+            elif ci != si and (not semantics[ci]):
                 item['axisDisposition'] = 'held-relative-contribution' if re.search('(?i)(?:%|daily value|daily contribution|contribution to)', ls) else 'held-serving-or-volume-basis' if re.search('(?i)(?:/|per)\\s*(?:100\\s*ml|serving)', ls) else 'held-unresolved-native-axis'
-        if s is None or not subject(s):
+        if caption_conflict or s is None or not subject(s):
             continue
         for ci, sem in enumerate(semantics):
             c = cs[ci]
@@ -429,6 +468,7 @@ def capture(xml_bytes, expected_article_doi, guard):
     targets = {r: [] for r in ROLES}
     for w in body.iter('table-wrap'):
         roles, bad = wrap_evidence(w)
+        bad |= hidden(body) or hidden(doc)
         p = ps.get(w)
         while p is not None and p is not body:
             if p.tag not in ('p', 'sec', 'table-wrap-group') or hidden(p):

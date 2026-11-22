@@ -90,6 +90,39 @@ class J(unittest.TestCase):
             self.assertEqual(o['qualifiedNumericFields'], 0)
             self.assertEqual(o['cells'][-1]['state'], st)
 
+    def test_visibility_along_table_ancestry(self):
+        table = xml(wrap('<alternatives>' + simple() + '</alternatives>'))
+        self.assertEqual(one(table)['qualifiedNumericFields'], 1)
+        for tag in ('article', 'body', 'sec', 'alternatives'):
+            with self.subTest(tag=tag):
+                start = ('<' + tag).encode()
+                hidden_table = table.replace(start, start + b' specific-use="hidden"', 1)
+                self.assertEqual(one(hidden_table)['qualifiedNumericFields'], 0)
+
+    def test_quantity_only_dish_identity(self):
+        for label, count in [('100 g', 0), ('10–20 mg', 0), ('½ cup', 0),
+                             ('125 mL', 0), ('7 grain soup', 1), ('100 g bean stew', 1)]:
+            with self.subTest(label=label):
+                self.assertEqual(one(xml(wrap(simple(s=label))))['qualifiedNumericFields'], count)
+
+    def test_conflicting_caption_applies_only_to_its_table(self):
+        for text in ('All values are per serving.', 'All values are percent daily value.',
+                     'Measurements are expressed as percentages of the daily value.',
+                     'All values reported as % of daily value.'):
+            for placement in ('wrapper', 'table'):
+                with self.subTest(text=text, placement=placement):
+                    caption = '<caption><p>' + text + '</p></caption>'
+                    table = wrap(simple(), meta=caption) if placement == 'wrapper' else wrap(
+                        simple().replace('<table>', '<table>' + caption))
+                    result = m.capture(xml(table + wrap(simple(hh='Sweet'), 2)), d, lambda: None)
+                    first = result['t001']
+                    self.assertEqual(first['qualifiedNumericFields'], 0)
+                    cell = first['cells'][-1]
+                    self.assertEqual(cell['axisDisposition'], 'held-conflicting-table-basis')
+                    self.assertEqual(cell['nativeHeaderCells'], [[1, 2]])
+                    self.assertNotIn('observation', cell)
+                    self.assertEqual(result['t002']['qualifiedNumericFields'], 1)
+
     def test_context_does_not_supply_basis(self):
         raw = simple(h='Vitamin C (mg)')
         ctx = '<caption>Vitamin C per 100 g of food</caption>'
