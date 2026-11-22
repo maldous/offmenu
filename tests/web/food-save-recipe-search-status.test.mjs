@@ -3,7 +3,7 @@ import test from 'node:test';
 import {getLanguage, setLanguage} from '../../apps/web/src/i18n.js';
 import {setupJourney} from '../../apps/web/src/journey-ui.js';
 
-function foodFixture(context, {ingredient = 'carrots', language = 'en', refuseCommit = false, findMeals = true} = {}) {
+function foodFixture(context, {ingredient = 'carrots', language = 'en', refuseCommit = false, findMeals = true, openStock = true} = {}) {
   const previousLanguage = getLanguage();
   const previousDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
   context.after(() => {
@@ -21,6 +21,7 @@ function foodFixture(context, {ingredient = 'carrots', language = 'en', refuseCo
     replaceChildren(...children) { this.children = children; },
     querySelector() { return {open: false}; },
     reset() {},
+    reportValidity() { return this.value.trim() !== ''; },
     addEventListener() {},
     showModal() { this.open = true; },
     close() { this.open = false; events.push(['close', id]); },
@@ -47,7 +48,7 @@ function foodFixture(context, {ingredient = 'carrots', language = 'en', refuseCo
     today: () => '2026-11-22',
     view: name => events.push(['view', name, element('menu-search').value])
   });
-  journey.openFood(findMeals);
+  journey.openFood(findMeals, openStock);
   for (const [id, value] of Object.entries({
     'food-name': 'Food fixture', 'food-ingredient': ingredient,
     'food-quantity': '125', 'food-unit': 'g', 'food-location': element('food-location').children[0].value
@@ -106,4 +107,14 @@ test('ordinary food save still returns to shelves rather than announcing a recip
   f.submit();
   assert.deepEqual(f.events, [['save', 1], ['close', 'food-dialog'], ['view', 'shelves', '']]);
   assert.equal(f.element('menu-notice').textContent, '');
+});
+
+test('finding recipes with the stock disclosure closed remains an explicit no-save path', context => {
+  const f = foodFixture(context, {openStock: false});
+  f.submit();
+  assert.deepEqual(f.inventory(), []);
+  assert.deepEqual(f.events, [
+    ['close', 'food-dialog'], ['view', 'meals', 'carrots'], ['focus', 'menu-notice']
+  ]);
+  assert.equal(f.element('menu-notice').textContent, 'Searching recipes for carrots. Nothing was saved to your kitchen.');
 });
