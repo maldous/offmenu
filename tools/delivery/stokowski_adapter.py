@@ -215,7 +215,8 @@ class CurrentWork:
     current.json v1: owner (existing owner ID), runtime_root and catalog
     (canonical absolute paths),
     optional project_route (exact reviewed project_id/project_slug pair; absent
-    means legacy OffMenu), source_head, source_sha256 (repo-relative executable input hashes),
+    means legacy OffMenu), sealed project_routes (finite native routes with
+    independent normal_intake pins), source_head, source_sha256 (repo-relative executable input hashes),
     workflow_sha256, policy_sha256, installation_sha256, version. catalog.json v1: version, entries;
     each entry: issue, issue_id, runtime, admission_sha256. Each task runtime's
     current-admission.json v1: version, owner, issue, issue_id, source (canonical
@@ -230,7 +231,7 @@ class CurrentWork:
         self.read_only = read_only
         self.runtime = runtime.resolve()
         self.config, self.config_path, self.owner_custody = current_config(runtime)
-        if set(self.config) - {'qualified_successor', 'project_route', 'completed_native_validations', 'normal_intake', 'native_review_policies', 'native_review_template', 'catalog_versions', 'native_harness_boundaries'} != {'version', 'owner', 'runtime_root', 'catalog',
+        if set(self.config) - {'qualified_successor', 'project_route', 'project_routes', 'completed_native_validations', 'normal_intake', 'native_review_policies', 'native_review_template', 'catalog_versions', 'native_harness_boundaries'} != {'version', 'owner', 'runtime_root', 'catalog',
                                'source_head', 'source_sha256', 'workflow_sha256', 'policy_sha256', 'installation_sha256'}:
             raise AdmissionError('current_config_fields')
         validated_project_route(self.config.get('project_route', project_route(PROJECT)))
@@ -257,6 +258,7 @@ class CurrentWork:
             or not isinstance(self.config['source_sha256'],dict)
             or not re.fullmatch(r'[0-9a-f]{40}',self.config['source_head'])):
             raise AdmissionError('current_private_root')
+        self._project_routes_config()
         self._native_harness_refill = None
         self._native_harness_config()
         if 'catalog_versions' in self.config and not self.owner_custody:
@@ -302,6 +304,46 @@ class CurrentWork:
     @property
     def route(self):
         return validated_project_route(self.config.get('project_route', project_route(PROJECT)))
+
+    def _project_routes_config(self):
+        """Only the sealed owner can admit additional native polling routes."""
+        grants = self.config.get('project_routes')
+        if 'project_routes' not in self.config:
+            return
+        if (not self.owner_custody or not isinstance(grants, list)
+            or not 1 <= len(grants) <= 2 or 'normal_intake' in self.config):
+            raise AdmissionError('current_project_routes_grant')
+        seen = set()
+        for grant in grants:
+            if not isinstance(grant, dict) or set(grant) != {'project_id', 'project_slug', 'normal_intake'}:
+                raise AdmissionError('current_project_routes_fields')
+            route = validated_project_route({k: grant[k] for k in ('project_id', 'project_slug')})
+            if route['project_id'] in seen:
+                raise AdmissionError('current_project_routes_duplicate')
+            seen.add(route['project_id'])
+            ref = grant['normal_intake']
+            if ref is not None:
+                self._private_pin(ref)
+        if self.route['project_id'] not in seen:
+            raise AdmissionError('current_project_routes_primary')
+
+    @property
+    def routes(self):
+        grants = self.config.get('project_routes')
+        return ([self.route] if grants is None else
+                [validated_project_route({k: g[k] for k in ('project_id', 'project_slug')}) for g in grants])
+
+    def admitted_route(self, project_id):
+        for route in self.routes:
+            if route['project_id'] == project_id:
+                return route
+        raise AdmissionError('current_project_not_admitted')
+
+    def _intake_ref(self, route):
+        if self.config.get('project_routes') is None:
+            return self.config.get('normal_intake')
+        return next(g['normal_intake'] for g in self.config['project_routes']
+                    if g['project_id'] == route['project_id'])
 
     def private(self, value):
         path = Path(value)
@@ -401,7 +443,7 @@ class CurrentWork:
             or manifest['tasks'][entry['issue']]['issue_id'] != entry['issue_id']
             or manifest['tasks'][entry['issue']]['owner'] != self.config['owner']
             or manifest['project_id'] != witness['project_id']
-            or manifest['project_id'] != self.route['project_id']
+            or not any(r['project_id'] == manifest['project_id'] for r in self.routes)
             or request_sha256 == witness['request_sha256']
             or runtime_lease_ids(runtime, manifest)[entry['issue']] == witness['lease']):
             raise AdmissionError('replacement_new_identity')
@@ -489,8 +531,9 @@ class CurrentWork:
             self.save()
             raise AdmissionError('current_fatal_binding') from error
 
-    def _intake_policy(self):
-        ref = self.config.get('normal_intake')
+    def _intake_policy(self, route=None):
+        route = self.admitted_route((route or self.route)['project_id'])
+        ref = self._intake_ref(route)
         if ref is None:
             raise AdmissionError('intake_disabled: owner must pin normal_intake policy')
         policy = self._private_pin(ref)
@@ -498,7 +541,7 @@ class CurrentWork:
                             'expires_at', 'references', 'resources', 'timeout_seconds'}
             or policy['schema'] != 'offmenu-normal-intake/1' or policy['enabled'] is not True
             or policy['owner'] != self.config['owner']
-            or policy['source_head'] != self.config['source_head'] or policy['project_route'] != self.route
+            or policy['source_head'] != self.config['source_head'] or policy['project_route'] != route
             or type(policy['expires_at']) not in (int, float)
             or not math.isfinite(policy['expires_at']) or policy['expires_at'] < time.time()
             or type(policy['timeout_seconds']) is not int or not 1 <= policy['timeout_seconds'] <= 60
@@ -515,8 +558,9 @@ class CurrentWork:
             raise AdmissionError('intake_reference_drift')
         return read_record(path)
 
-    def _intake_authority(self, reference):
-        policy = self._intake_policy()
+    def _intake_authority(self, reference, route=None):
+        route = self.admitted_route((route or self.route)['project_id'])
+        policy = self._intake_policy(route)
         authority = self._private_pin(policy['references'][reference])
         if (set(authority) - {'replacement_of'} != {'schema', 'owner', 'source_head', 'issue', 'issue_id', 'project_id',
                               'accepted_scope', 'acceptance', 'dependencies', 'decision', 'handoff',
@@ -524,7 +568,7 @@ class CurrentWork:
             or authority['schema'] != 'offmenu-intake-authority/1'
             or authority['owner'] != self.config['owner']
             or authority['source_head'] != self.config['source_head']
-            or authority['project_id'] != self.route['project_id']
+            or authority['project_id'] != route['project_id']
             or not isinstance(authority['accepted_scope'], list) or not authority['accepted_scope']
             or any(not isinstance(name, str) or not name.strip() for name in authority['accepted_scope'])
             or not isinstance(authority['acceptance'], list) or not authority['acceptance']
@@ -541,7 +585,8 @@ class CurrentWork:
         for record in self.state.get('intake', {}).values():
             if record.get('status') != 'qualified' or record.get('handoff') != ref:
                 continue
-            _, authority = self._intake_authority(record['reference'])
+            _, authority = self._intake_authority(record['reference'],
+                self.admitted_route(record['authority']['project_id']))
             if (authority['decision'] == 'owner-qualified' and authority['handoff'] == ref
                 and record['authority'] == authority and time.time() - record['checked_at'] <= 120
                 and packet['execution_outcome'] == dict(identifier=authority['issue'],
@@ -554,7 +599,8 @@ class CurrentWork:
                 return True
         return False
 
-    async def _intake(self, client, issue):
+    async def _intake(self, client, issue, route=None):
+        route = self.admitted_route((route or self.route)['project_id'])
         if not re.fullmatch(r'UIF-[1-9][0-9]*', issue.identifier):
             return
         records = self.state.setdefault('intake', {})
@@ -565,12 +611,12 @@ class CurrentWork:
                 raise AdmissionError('intake_identity_drift')
             if self.stopping or (self.runtime/'cancel.json').exists():
                 raise AdmissionError('intake_cancelled')
-            self._intake_policy()
+            self._intake_policy(route)
             remote = (await client._graphql(
                 'query($id: String!){issue(id:$id){id identifier description project{id} state{name} '
                 'inverseRelations{nodes{type issue{id state{name}}}}}}', {'id': issue.id})).get('issue') or {}
             if (remote.get('id') != issue.id or remote.get('identifier') != issue.identifier
-                or remote.get('project', {}).get('id') != self.route['project_id']
+                or remote.get('project', {}).get('id') != route['project_id']
                 or remote.get('state', {}).get('name') not in ('Todo', 'In Progress')):
                 raise AdmissionError('intake_authoritative_identity_or_state')
             matches = re.findall(r'```offmenu-intake\s*\n(.*?)\n```', remote.get('description') or '', re.S)
@@ -588,7 +634,7 @@ class CurrentWork:
                 or supplied['schema'] != 'offmenu-intake-reference/1'
                 or not isinstance(supplied['reference'], str)):
                 raise AdmissionError('intake_reference_schema')
-            policy, authority = self._intake_authority(supplied['reference'])
+            policy, authority = self._intake_authority(supplied['reference'], route)
             dependencies = sorted([dict(id=n['issue']['id'], state=n['issue']['state']['name'])
                 for n in remote['inverseRelations']['nodes'] if n['type'] == 'blocks'], key=lambda n:n['id'])
             if (authority['issue'] != issue.identifier or authority['issue_id'] != issue.id
@@ -640,8 +686,11 @@ class CurrentWork:
                 self.state['intake_handoff'] = authority['handoff']
                 self._successor_boundary()
                 if self.state.get('successor_hold'):
-                    record['status'] = 'held'
                     record['reason'] = self.state['successor_hold']
+                    # Waiting for the native consumer does not revoke the exact
+                    # fresh owner authority it must recheck under that permit.
+                    if record['reason'] != 'AdmissionError: native_harness_refill_readback_required':
+                        record['status'] = 'held'
         except Exception as error:
             record.update(status='held', reason=str(error), required_actor=self.config['owner'],
                           required_input='fresh owner-qualified private authority and exact accepted scope/handoff')
@@ -730,31 +779,34 @@ class CurrentWork:
         except Exception:
             return False
 
+    def _check_published_native_request(self, pending):
+        import stokowski_native_publication as native
+        # Native custody has its own protected root, outside the coordinator
+        # runtime. Select only the exact operation path; never widen private().
+        ref = pending['publication_result']
+        legacy_seal = SOURCE/'.delivery/native-ssh-publication'/(pending['handoff']['sha256']+'.json')
+        if self.owner_custody and ref['path']==str(legacy_seal):
+            # The installed migration sealed this exact historical record.
+            raw=protected_owner_bytes(legacy_seal)
+            expected=legacy_seal
+        else:
+            expected = native.custody_directory(SOURCE,pending['native_request']['context'])/(pending['handoff']['sha256']+'.json')
+            raw=native.read(native.canonical(str(expected)))
+        if ref['path'] != str(expected) or hashlib.sha256(raw).hexdigest() != ref['sha256']:
+            raise AdmissionError('successor_prior_publication_unreconciled')
+        custody = native.decode(raw)
+        self._private_pin(pending['publication_journal'])
+        if (custody.get('request') != pending['native_request']
+            or custody.get('binding') != pending['native_binding']
+            or custody.get('result', {}).get('status') not in ('published', 'duplicate')):
+            raise AdmissionError('successor_prior_publication_unreconciled')
+
     def _rearm_successor(self, pending, replacement_packet=None):
         replacing = replacement_packet is not None
         if pending.get('status') not in (('published','duplicate','held') if replacing else ('published','duplicate')):
             raise AdmissionError('successor_request_rebind')
         if 'native_request' in pending:
-            import stokowski_native_publication as native
-            # Native custody has its own protected root, outside the coordinator
-            # runtime. Select only the exact operation path; never widen private().
-            ref = pending['publication_result']
-            legacy_seal = SOURCE/'.delivery/native-ssh-publication'/(pending['handoff']['sha256']+'.json')
-            if self.owner_custody and ref['path']==str(legacy_seal):
-                # The installed migration sealed this exact historical record.
-                raw=protected_owner_bytes(legacy_seal)
-                expected=legacy_seal
-            else:
-                expected = native.custody_directory(SOURCE,pending['native_request']['context'])/(pending['handoff']['sha256']+'.json')
-                raw=native.read(native.canonical(str(expected)))
-            if ref['path'] != str(expected) or hashlib.sha256(raw).hexdigest() != ref['sha256']:
-                raise AdmissionError('successor_prior_publication_unreconciled')
-            custody = native.decode(raw)
-            self._private_pin(pending['publication_journal'])
-            if (custody.get('request') != pending['native_request']
-                or custody.get('binding') != pending['native_binding']
-                or custody.get('result', {}).get('status') not in ('published', 'duplicate')):
-                raise AdmissionError('successor_prior_publication_unreconciled')
+            self._check_published_native_request(pending)
         handoff = self._private_pin(pending['handoff'])
         packet = self._private_pin(handoff['task_packet'])
         issue = packet['execution_outcome']['identifier']
@@ -871,7 +923,8 @@ class CurrentWork:
         outcome = packet['execution_outcome']
         replacement = 'replacement_of' in packet
         previous = self._qualified_replacement(packet)[0] if replacement else None
-        if (outcome['project_id'] != self.route['project_id'] or outcome['identifier'] == issue
+        if (not any(r['project_id'] == outcome['project_id'] for r in self.routes)
+            or outcome['identifier'] == issue
             or outcome['uuid'] == entry['issue_id']
             or any((e['issue'] == outcome['identifier'] or e['issue_id'] == outcome['uuid']
                     or e['runtime'] == packet['selected_current']['task_runtime'])
@@ -880,6 +933,32 @@ class CurrentWork:
                    for e in self.state.get('references', {}).values())):
             raise AdmissionError('successor_identity_collision')
         return digest(dict(handoff=handoff_ref, owner_config=packet['owner_config'], trigger=trigger))
+
+    def _successor_task(self, packet, config):
+        """Reuse the producer's staged owner/origin checks before any rearm."""
+        pinned = self._private_pin(packet['manifest'])
+        manifest = load_manifest(packet['manifest']['path'], expected_head=packet['source']['base'],
+                                 expected_branch=packet['source']['branch'])
+        issue = packet['execution_outcome']['identifier']
+        if (manifest != pinned or set(manifest['tasks']) != {issue}
+            or manifest['project_id'] != packet['execution_outcome']['project_id']):
+            raise AdmissionError('successor_task_binding')
+        task = manifest['tasks'][issue]
+        staged = 'stage' in task
+        if not staged and ('stage' in packet or 'stage_binding' in config):
+            raise AdmissionError('successor_stage_binding')
+        if (task['issue_id'] != packet['execution_outcome']['uuid']
+            or (task['input_paths'] if staged else task['allowed_paths']) != packet['scope']
+            or task['resources'] != packet['resources'] or task['owner'] != self.config['owner']
+            or task['acceptance'] != packet['acceptance']):
+            raise AdmissionError('successor_task_binding')
+        if staged:
+            if (task['allowed_paths'] != [] or config.get('stage_binding') != task['stage_binding']
+                or packet.get('stage') != task['stage']
+                or any(packet['inputs'].get(k) != v for k,v in task['stage_binding']['inputs'].items())):
+                raise AdmissionError('successor_stage_binding')
+            self.stage_origin(issue, task)
+        return manifest, task
 
     def _successor_boundary(self):
         # This service has Linear credentials only. Authentication/publication
@@ -907,8 +986,25 @@ class CurrentWork:
             if not self._native_harness_refill_allowed(packet['trigger']['issue']):
                 raise AdmissionError('native_harness_refill_readback_required')
             identity = digest(dict(handoff=ref, owner_config=packet['owner_config'], trigger=packet['trigger']))
-            if pending is not None and pending.get('identity') != identity:
-                rearming = True
+            rearming = pending is not None and pending.get('identity') != identity
+            if rearming or pending is None:
+                _, task = self._successor_task(packet, config)
+                if 'stage' in task:
+                    # Qualify the incoming unit before the old published request
+                    # can be archived. Nothing here creates a coding admission.
+                    self.qualify_successor(ref, packet, config)
+                    for name, sha in packet['inputs'].items():
+                        path = Path(name)
+                        if not path.is_absolute() or path != path.resolve() or file_sha(path) != sha:
+                            raise AdmissionError('successor_input_drift')
+                    if 'native_publication' in config:
+                        self._native_publication_context(ref, handoff, packet, config)
+                    from stokowski_prepare import _publication_bytes
+                    before = self.catalog_bytes()
+                    catalog = read_record(self.catalog) if not self.owner_custody else json.loads(before)
+                    after = dict(version=1, entries=catalog['entries']+[self._successor_entry(packet)])
+                    self.catalog_transition(before, _publication_bytes(after))
+            if rearming:
                 if 'replacement_of' in packet:
                     self.qualify_successor(ref, packet, config)
                     self._rearm_successor(pending, replacement_packet=packet)
@@ -945,12 +1041,7 @@ class CurrentWork:
                 path = Path(name)
                 if not path.is_absolute() or path != path.resolve() or file_sha(path) != sha:
                     raise AdmissionError('successor_input_drift')
-            manifest = load_manifest(packet['manifest']['path'], expected_head=packet['source']['base'],
-                                     expected_branch=packet['source']['branch'])
-            task = manifest['tasks'][packet['execution_outcome']['identifier']]
-            if ('stage' in task or task['allowed_paths'] != packet['scope']
-                or task['resources'] != packet['resources'] or task['owner'] != self.config['owner']):
-                raise AdmissionError('successor_task_binding')
+            manifest, task = self._successor_task(packet, config)
             from symphony_capacity import overlap
             for entry in self.state['references'].values():
                 other = read_record(self.private(entry['runtime'])/'manifest.json')
@@ -965,7 +1056,13 @@ class CurrentWork:
             elif pending['status'] != 'pending':
                 raise AdmissionError('successor_request_held')
         except Exception as error:
-            if pending is not None and not rearming:
+            terminal = pending is not None and pending.get('status') in ('published', 'duplicate')
+            if terminal and 'native_request' in pending:
+                try:
+                    self._check_published_native_request(pending)
+                except Exception:
+                    terminal = False  # Tampered/unknown custody is never preserved as success.
+            if pending is not None and not rearming and not terminal:
                 pending['status'] = 'held'
             self.state['successor_hold'] = type(error).__name__ + ': ' + str(error)
 
@@ -1015,7 +1112,7 @@ class CurrentWork:
                     os.killpg(child.pid, signal.SIGKILL)
                     child.wait()
 
-    def _native_successor(self, ref, handoff, packet, config, identity, pending):
+    def _native_publication_context(self, ref, handoff, packet, config):
         # Opt-in executable pins live in the already owner-qualified config.
         # The MCP owner bridge and its default packet are deliberately separate.
         self.guard()
@@ -1038,18 +1135,18 @@ class CurrentWork:
                        claim={k: config['repository_claim'][k] for k in ('path', 'sha256')})
         # Only fixed local Git observations here; authentication belongs to CLI.
         native.validate(context, SOURCE, native.process)
+        return context
+
+    def _native_successor(self, ref, handoff, packet, config, identity, pending):
+        import stokowski_native_publication as native
+        context = self._native_publication_context(ref, handoff, packet, config)
         if self.stopping or (self.runtime/'cancel.json').exists():
             raise AdmissionError('successor_native_cancelled')
         if pending is None or 'native_request' not in pending:
             if pending is not None and pending['status'] != 'pending':
                 raise AdmissionError('successor_request_held')
             self.qualify_successor(ref, packet, config)
-            manifest = load_manifest(packet['manifest']['path'], expected_head=packet['source']['base'],
-                                     expected_branch=packet['source']['branch'])
-            task = manifest['tasks'][packet['execution_outcome']['identifier']]
-            if ('stage' in task or task['allowed_paths'] != packet['scope']
-                or task['resources'] != packet['resources'] or task['owner'] != self.config['owner']):
-                raise AdmissionError('successor_task_binding')
+            manifest, task = self._successor_task(packet, config)
             from symphony_capacity import overlap
             for entry in self.state['references'].values():
                 other = read_record(self.private(entry['runtime'])/'manifest.json')
@@ -1142,6 +1239,38 @@ class CurrentWork:
         self.state['tasks'].setdefault(issue, {})['defer'] = reason
         self.save()
 
+    def _check_task_control_source(self, issue, manifest, source, *, review=False, observation=False):
+        """Completed evidence may precede its guarded protected controller.
+
+        This never substitutes the controller's head for the original candidate
+        identity, nor permits historical coding against a changed checkout.
+        A native coding unit needs review mode and its genuine stopped success.
+        context() has already run the sealed current-source guard.
+        """
+        head = subprocess.check_output(['git','-C',str(source),'rev-parse','HEAD'],text=True).strip()
+        branch = subprocess.check_output(['git','-C',str(source),'branch','--show-current'],text=True).strip()
+        if branch != manifest['branch']:
+            raise AdmissionError('current_task_source_drift')
+        if head == manifest['base_revision']:
+            return
+        task = manifest['tasks'][issue]
+        if (('stage' not in task and not review) or not self.owner_custody or source != SOURCE or
+            self.owner_custody.get('source_root') != str(source) or head != self.config['source_head']):
+            raise AdmissionError('current_task_source_drift')
+        try:
+            subprocess.check_output(['git','-C',str(source),'merge-base','--is-ancestor',
+                manifest['base_revision'],head],stderr=subprocess.DEVNULL)
+        except subprocess.CalledProcessError as error:
+            raise AdmissionError('current_stage_control_ancestry') from error
+        # Requalify the actual original origin, with the existing limited
+        # observation mode retained for source-drift recovery/cancellation.
+        if 'stage' not in task:
+            self._completed_native_evidence(issue,self.private(self.entries[issue]['runtime']),manifest)
+        elif task['stage_binding']['entry'].get('origin') == 'reviewed-source-v1':
+            self.reviewed_origin(issue,task,observation=observation)
+        else:
+            self.stage_origin(issue,task)
+
     def context(self, issue, *, review=False, observation=False):
         self.guard()
         entry = self.entries[issue]
@@ -1179,10 +1308,7 @@ class CurrentWork:
         source = Path(admission['source'])
         if not source.is_absolute() or source != source.resolve():
             raise AdmissionError('current_source_path')
-        for args, expected in ((['rev-parse','HEAD'], manifest['base_revision']),
-                               (['branch','--show-current'], manifest['branch'])):
-            if subprocess.check_output(['git','-C',str(source),*args], text=True).strip() != expected:
-                raise AdmissionError('current_task_source_drift')
+        self._check_task_control_source(issue,manifest,source,review=review,observation=observation)
         if not isinstance(admission['inputs'],dict):
             raise AdmissionError('current_declared_inputs_schema')
         recovery_admission = None
@@ -1320,22 +1446,28 @@ class CurrentWork:
             # command with presently qualified source can survive executor drift.
             # Apply in both modes: publication and fixed review also call the
             # default mode. Journal.tick retains strict fresh-execution admission.
-            self._check_reviewed_terminal(spec, state, pins)
+            self._check_reviewed_terminal(spec, state, pins,
+                                          receipt_path=runtime/'validation-receipt.json')
             admission = stage.qualify_reviewed_source(spec,selected['admission_path'])
         return runtime,spec,selected,state,admission
 
-    def _check_reviewed_terminal(self, spec, state, pins):
+    def _check_reviewed_terminal(self, spec, state, pins, *, receipt_path=None):
         from stokowski_operations import bridge_arguments
         if (state.get('status') != 'succeeded' or state.get('cancel_requested') is not False
             or state.get('observation_intent') or state.get('reconcile_required')
             or state.get('accepted_output_sha256') != spec['outputs']
             or state.get('acceptance_sha256') != spec['acceptance_sha256']):
             raise AdmissionError('reviewed_source_terminal_required')
-        # Only owner-selected regular input bytes (already hash checked above)
-        # can supply the original receipt. A status string or a packet supplied
-        # by a new reviewer is insufficient authority for this exemption.
+        # Frozen owner inputs or the original runtime's fixed receipt custody
+        # can supply the body. The Journal commits to its entire content; a
+        # status string or a packet supplied by a new reviewer cannot replace it.
+        names = list(pins)
+        if receipt_path is not None:
+            path = self.private(str(receipt_path))
+            if path.is_file():
+                names.append(str(path))
         receipts = []
-        for name in pins:
+        for name in names:
             try:
                 receipt = read_record(name)
             except (ValueError,AdmissionError):
@@ -1354,6 +1486,50 @@ class CurrentWork:
             or receipt.get('capacity_policy_sha256') != spec['policy_sha256']
             or receipt.get('command_sha256') != hashlib.sha256(expected['command'].encode()).hexdigest()):
             raise AdmissionError('reviewed_source_terminal_receipt_binding')
+        return receipt
+
+    def retained_typed_review_packet(self, issue):
+        """Requalify already-admitted review, not a new independent review.
+
+        This separate origin preserves the typed review's actual metadata. It
+        grants no merge permission and leaves the supplement reader unchanged.
+        Every incoming byte is recomputed again by the normal unit consumer.
+        """
+        from types import SimpleNamespace
+        _, manifest, _ = self.context(issue, review=True)
+        task = manifest['tasks'][issue]
+        if (task.get('stage') != 'validation' or
+            task['stage_binding']['entry'].get('origin') != 'reviewed-source-v1'):
+            raise AdmissionError('retained_typed_review_stage')
+        runtime, spec, selected, state, admission = self.reviewed_origin(issue, task)
+        receipt = self._check_reviewed_terminal(spec, state, task['stage_binding']['inputs'],
+                                               receipt_path=runtime/'validation-receipt.json')
+        tree = subprocess.check_output(['git','-C',spec['local_source_root'],
+            'rev-parse',spec['head']+'^{tree}'], text=True).strip()
+        unit = self.gate_binding(SimpleNamespace(identifier=issue,id=self.entries[issue]['issue_id']))
+        binding = dict(owner=spec['owner'], issue_id=spec['issue_id'], project_id=unit['project_id'],
+            head=spec['head'], base=spec['base'], tree=tree, outputs=spec['outputs'],
+            head_branch=spec['branch'], capacity_policy_sha256=spec['policy_sha256'],
+            validation_operation_key=selected['operation_key'],
+            admission_sha256=spec['acceptance_sha256'], stage_identity=task['stage_binding']['identity'])
+        snapshot = dict(review=admission['review'],
+            validation=dict(operation_key=selected['operation_key'], status='succeeded',
+                head=spec['head'], base=spec['base'], outputs=spec['outputs'],
+                capacity_policy_sha256=spec['policy_sha256'], child_tree_gone=True,reconcile_required=False),
+            inputs=task['stage_binding']['inputs'], source_tree=tree,
+            publication_triggers_actions=False, accepted_delivery=False)
+        decision = dict(version=1, kind='retained-typed-review-v1', status='validation-review-qualified',
+            action=None, merge_effect='not-applicable', binding_sha256=digest(binding),
+            qualification_sha256=digest(snapshot))
+        return dict(origin='retained-typed-review-v1',issue=issue,unit_binding=unit,
+            integration_binding=binding,snapshot=snapshot,decision=decision,validation_receipt=receipt)
+
+    def continue_retained_typed_review(self, issue):
+        # Already inside the normal coordinator lock. The same immutable writer
+        # and normal consumer enforce conflicts/replay and own all gate updates.
+        packet = self.retained_typed_review_packet(issue)
+        self.unit_review_writer(lambda _: packet)(packet)
+        self._consume_unit_reviews()
 
     def stage_origin(self, issue, task):
         """Requalify the owner-pinned original; never manufacture stage receipts.
@@ -1427,6 +1603,10 @@ class CurrentWork:
         if 'stage' in task:
             view, _, _ = self.stage_origin(issue.identifier, task)
             return view.gate_binding(issue)
+        return self._native_unit_binding(issue,entry,runtime,manifest)
+
+    def _native_unit_binding(self, issue, entry, runtime, manifest):
+        task = manifest['tasks'][issue.identifier]
         request = read_record(runtime/'requests'/(issue.identifier+'.json'))
         binding = dict(branch=manifest['branch'], head=manifest['base_revision'],
                        owner=task['owner'], write_roots=task['allowed_paths'],
@@ -1452,6 +1632,177 @@ class CurrentWork:
                     admission_sha256=entry['admission_sha256'], operation_sha256=digest(binding),
                     request_sha256=file_sha(runtime/'requests'/(issue.identifier+'.json')),
                     native_receipt_sha256=file_sha(directory/'receipt.json'))
+
+    def _completed_native_evidence(self, identifier, runtime, manifest):
+        """Original stopped success, immutable native identity and finished Pool row.
+
+        This read-only proof does not create a validation binding or waive coding
+        admission. It is used only for completed validation/review continuation.
+        """
+        from types import SimpleNamespace
+        task = manifest['tasks'][identifier]
+        if 'stage' in task or not self.owner_custody:
+            raise AdmissionError('completed_native_owner_required')
+        entry = self.entries[identifier]
+        issue = SimpleNamespace(identifier=identifier,id=entry['issue_id'])
+        self._native_unit_binding(issue,entry,runtime,manifest)
+        directory = runtime/'attempts'/identifier
+        for name in ('dispatch-intent.json','intent.json','receipt.json'):
+            if directory/name != (directory/name).resolve():
+                raise AdmissionError('completed_native_artifact_path')
+        receipt = read_record(directory/'receipt.json')
+        binding = read_record(directory/'intent.json')['binding']
+        if (receipt.get('parent_binding') != binding or receipt.get('source_head') != manifest['base_revision']
+            or receipt.get('final_head') != manifest['base_revision']
+            or receipt.get('final_branch') != manifest['branch']
+            or receipt.get('source_identity_changed') is not False
+            or receipt.get('scope_violations') != [] or not receipt.get('session_id')
+            or receipt.get('turn_completed') is not True
+            or type(receipt.get('exit_code')) is not int or receipt['exit_code'] != 0
+            or not receipt.get('output_sha256')):
+            raise AdmissionError('completed_native_terminal_evidence')
+        policy = read_record(runtime/'capacity-policy.json')
+        database = Path(policy['symphony']['pool_path'])/'state.sqlite'
+        if not database.is_file() or database != database.resolve():
+            raise AdmissionError('completed_native_pool_missing')
+        from contextlib import closing
+        with closing(sqlite3.connect(database.as_uri()+'?mode=ro',uri=True)) as db:
+            row = db.execute('SELECT binding,fingerprint,status,outcome FROM leases WHERE id=?',
+                             (receipt['lease'],)).fetchone()
+        if not row or json.loads(row[0]) != binding or row[1:] != (digest(binding),'finished','succeeded'):
+            raise AdmissionError('completed_native_lease')
+        workspace = runtime/'workspaces'/identifier
+        if workspace != workspace.resolve():
+            raise AdmissionError('completed_native_workspace')
+        for args,expected in ((['rev-parse','HEAD'],manifest['base_revision']),
+                              (['branch','--show-current'],manifest['branch'])):
+            if subprocess.check_output(['git','-C',str(workspace),*args],text=True).strip() != expected:
+                raise AdmissionError('completed_native_workspace')
+        for name,expected in receipt['output_sha256'].items():
+            path = workspace/name
+            if (not path.resolve().is_relative_to(workspace) or path != path.resolve()
+                or not any(name == allowed or name.startswith(allowed+'/') for allowed in task['allowed_paths'])
+                or file_sha(path) != expected):
+                raise AdmissionError('completed_native_output')
+        from stokowski_worker import changed_paths
+        if set(changed_paths(workspace,manifest['base_revision'])) != set(receipt['output_sha256']):
+            raise AdmissionError('completed_native_output')
+        return receipt
+
+    def _native_contribution(self, issue, runtime, manifest, selected, spec):
+        """The exact committed native bytes have their own candidate branch."""
+        if (spec['profile'] != 'enrichment-resilience-focused' or spec['version'] != 1
+            or spec['base'] != manifest['base_revision']):
+            raise AdmissionError('native_contribution_profile')
+        receipt = self._completed_native_evidence(issue,runtime,manifest)
+        if type(selected['candidate_root']) is not str:
+            raise AdmissionError('native_contribution_root')
+        root = Path(selected['candidate_root'])
+        if (not root.is_absolute() or str(root) != selected['candidate_root'] or root != root.resolve()
+            or not root.is_dir() or any(p.is_symlink() for p in (root,*root.parents))):
+            raise AdmissionError('native_contribution_root')
+        def git(*args):
+            return subprocess.check_output(['git','-C',str(root),*args],text=True).strip()
+        if (git('rev-parse','--show-toplevel') != str(root) or git('rev-parse','HEAD') != spec['head']
+            or git('branch','--show-current') != spec['branch']
+            or git('status','--porcelain','--untracked-files=all')
+            or git('rev-list','--parents','-n','1',spec['head']).split() != [spec['head'],manifest['base_revision']]
+            or set(git('diff','--no-renames','--name-only',spec['base'],spec['head']).splitlines()) != set(spec['outputs'])
+            or spec['outputs'] != receipt['output_sha256']):
+            raise AdmissionError('native_contribution_source')
+        for name,expected in spec['outputs'].items():
+            path = root/name
+            if (path != path.resolve() or not path.resolve().is_relative_to(root) or file_sha(path) != expected
+                or git('ls-tree',spec['head'],'--',name).split()[:2] not in (['100644','blob'],['100755','blob'])):
+                raise AdmissionError('native_contribution_output')
+        return root
+
+    def _native_review_branch(self, issue, entry, runtime, manifest, review_binding=None):
+        selected = read_record(runtime/'validation-bindings.json')['issues'][issue]
+        if 'candidate_root' not in selected:
+            return manifest['branch']
+        # A different branch is accepted only through the full original-native
+        # and exact committed-contribution qualifier, never packet self-labeling.
+        self.validation_binding(issue,entry)
+        from contextlib import closing
+        with closing(sqlite3.connect((runtime/'operations/operations.sqlite').as_uri()+'?mode=ro',uri=True)) as db:
+            row = db.execute('SELECT spec FROM operations WHERE key=?',(selected['operation_key'],)).fetchone()
+        spec = json.loads(row[0])
+        if review_binding is not None:
+            tree = subprocess.check_output(['git','-C',selected['candidate_root'],'rev-parse',
+                                             spec['head']+'^{tree}'],text=True).strip()
+            if (review_binding.get('tree') != tree or
+                any(review_binding.get(k) != spec[k] for k in ('head','base','outputs'))):
+                raise AdmissionError('native_contribution_review_source')
+        return spec['branch']
+
+    def _closed_failed_native_history(self, issue, runtime, bindings, selected, spec, unit):
+        """Retained failed v1 attempts are history, never output acceptance.
+
+        Historical commands are NOT regenerated with today's executor. Their
+        original terminal body remains bound by the original Journal digest.
+        """
+        if not bindings['history']:
+            return ()
+        if spec['profile'] != 'enrichment-resilience-focused' or 'candidate_root' not in selected:
+            raise AdmissionError('current_validation_schema')
+        import stokowski_operations as operations
+        from contextlib import closing
+        from uuid import uuid5,NAMESPACE_URL
+        def unique(pairs):
+            result = {}
+            for name,value in pairs:
+                if name in result: raise AdmissionError('current_validation_duplicate')
+                result[name] = value
+            return result
+        identities, seen = [], {selected['operation_key']}
+        with closing(sqlite3.connect((runtime/'operations/operations.sqlite').as_uri()+'?mode=ro',uri=True)) as db:
+            for index,prior in enumerate(bindings['history']):
+                if (not isinstance(prior,dict) or set(prior) != set(selected) | {'issue'}
+                    or prior['issue'] != issue
+                    or any(prior[k] != v for k,v in selected.items() if k != 'operation_key')):
+                    raise AdmissionError('native_failed_history_selection')
+                key = prior['operation_key']
+                if not isinstance(key,str) or not re.fullmatch('[0-9a-f]{64}',key) or key in seen:
+                    raise AdmissionError('native_failed_history_key')
+                seen.add(key)
+                row = db.execute('SELECT spec,state FROM operations WHERE key=?',(key,)).fetchone()
+                if row is None: raise AdmissionError('native_failed_history_journal')
+                old,state = (json.loads(value,object_pairs_hook=unique) for value in row)
+                operations.validated(old)
+                if (row[0] != json.dumps(old,sort_keys=True) or operations.operation_key(old) != key
+                    or {k:v for k,v in old.items() if k != 'executor_sha256'} !=
+                       {k:v for k,v in spec.items() if k != 'executor_sha256'}
+                    or state.get('status') != 'failed' or state.get('cancel_requested') is not False
+                    or state.get('reconcile_required') or state.get('accepted_output_sha256') != {}
+                    or state.get('acceptance_sha256') != old['acceptance_sha256']
+                    or state.get('windmill_job_id') != str(uuid5(NAMESPACE_URL,'offmenu:run:'+key))
+                    or state.get('cancel_job_id') != str(uuid5(NAMESPACE_URL,'offmenu:cancel:'+key))
+                    or state.get('logical_job_id') != 'offmenu-'+key[:48]):
+                    raise AdmissionError('native_failed_history_binding')
+                path = runtime/('validation-receipt-'+key+'.json')
+                if path != path.resolve() or not path.is_file():
+                    raise AdmissionError('native_failed_history_receipt_missing')
+                receipt = read_record(path)
+                if (digest(receipt) != state.get('receipt_sha256')
+                    or receipt.get('status') not in ('failed','timed_out')
+                    or type(receipt.get('exit_code')) is not int or receipt['exit_code'] == 0
+                    or receipt.get('child_tree_gone') is not True or receipt.get('reconcile_required') is not False
+                    or receipt.get('job_id') != state['logical_job_id']
+                    or receipt.get('mode') != 'read'
+                    or receipt.get('runner_sha256') != old['runner_sha256']
+                    or receipt.get('capacity_policy_sha256') != old['policy_sha256']
+                    or any(not isinstance(receipt.get(k),str) or not re.fullmatch('[0-9a-f]{64}',receipt[k])
+                           for k in ('command_sha256','request_sha256'))):
+                    raise AdmissionError('native_failed_history_receipt')
+                # A terminal backend observation resolves a sticky observation
+                # intent/diagnosis. It does not accept outputs or replay work.
+                old_selected = {k:v for k,v in prior.items() if k != 'issue'}
+                predecessor = dict(version=1,issues={issue:old_selected},history=bindings['history'][:index])
+                raw = (json.dumps(predecessor,indent=2)+'\n').encode()
+                identities.append(digest(dict(unit=unit,selected=old_selected,spec=old,
+                    bindings_sha256=hashlib.sha256(raw).hexdigest())))
+        return tuple(identities)
 
     def validation_binding(self, issue, entry):
         """Qualify existing native v1 state without constructing a writable Journal.
@@ -1485,13 +1836,14 @@ class CurrentWork:
         bindings = read_record(path)
         if (set(bindings) != {'version','issues','history'} or type(bindings['version']) is not int
             or bindings['version'] != 1 or not isinstance(bindings['issues'], dict)
-            or set(bindings['issues']) != {issue} or not isinstance(bindings['history'], list)
-            or bindings['history']):
+            or set(bindings['issues']) != {issue} or not isinstance(bindings['history'], list)):
             raise AdmissionError('current_validation_schema')
         selected = bindings['issues'][issue]
-        if (not isinstance(selected, dict) or set(selected) != {
+        selection_fields = {
             'operation_key','source_head','native_receipt_sha256','native_output_sha256',
-            'derivation','derivation_reason'} or selected['derivation'] != {}
+            'derivation','derivation_reason'}
+        if (not isinstance(selected, dict) or set(selected) not in (selection_fields,selection_fields | {'candidate_root'})
+            or selected['derivation'] != {}
             or selected['derivation_reason'] is not None):
             raise AdmissionError('current_validation_origin')
         key = selected['operation_key']
@@ -1518,7 +1870,8 @@ class CurrentWork:
             or row[0] != json.dumps(spec, sort_keys=True)
             or spec['issue'] != issue or spec['issue_id'] != entry['issue_id']
             or spec['owner'] != self.config['owner'] or task['owner'] != self.config['owner']
-            or spec.get('branch','feature/langgraph-delivery-standardization') != manifest['branch']
+            or ('candidate_root' not in selected and
+                spec.get('branch','feature/langgraph-delivery-standardization') != manifest['branch'])
             or selected['source_head'] != spec['head']
             or spec['base'] != manifest['base_revision']
             or spec['policy_sha256'] != self.config['policy_sha256']
@@ -1546,8 +1899,9 @@ class CurrentWork:
                 raise AdmissionError('current_validation_workspace')
         # Candidate objects belong to the task binding, independently of the
         # immutable coordinator checkout's branch, HEAD and working tree.
-        candidate_repo = None
-        for repository in dict.fromkeys((SOURCE, source)):
+        candidate_repo = (self._native_contribution(issue,runtime,manifest,selected,spec)
+                          if 'candidate_root' in selected else None)
+        for repository in (() if candidate_repo is not None else dict.fromkeys((SOURCE, source))):
             try:
                 subprocess.check_output(['git','-C',str(repository),'merge-base','--is-ancestor',
                                          spec['base'],spec['head']], stderr=subprocess.DEVNULL)
@@ -1564,7 +1918,10 @@ class CurrentWork:
             committed = subprocess.check_output(['git','-C',str(candidate_repo),'show',spec['head']+':'+name])
             if hashlib.sha256(committed).hexdigest() != sha:
                 raise AdmissionError('current_validation_candidate_output')
-        return runtime, digest(dict(unit=unit, selected=selected, spec=spec, bindings_sha256=file_sha(path)))
+        predecessors = self._closed_failed_native_history(issue,runtime,bindings,selected,spec,unit)
+        identity = digest(dict(unit=unit, selected=selected, spec=spec, bindings_sha256=file_sha(path)))
+        self._qualified_failed_native_history = (issue,str(runtime),identity,predecessors)
+        return runtime, identity
 
     async def continue_validation(self):
         """One bounded phase under the existing coordinator and operation locks."""
@@ -1602,7 +1959,24 @@ class CurrentWork:
                     raise AdmissionError('stage_gate_rebind')
                 prior = task.get('validation', {})
                 if prior.get('identity', identity) != identity:
-                    raise AdmissionError('current_validation_rebind')
+                    qualified = getattr(self,'_qualified_failed_native_history',None)
+                    if (prior.get('status') != 'failed' or gate.get('disposition') != 'waiting'
+                        or gate.get('handled') or gate.get('review_sha256') or gate.get('accepted_delivery')
+                        or not qualified or qualified[:3] != (issue,str(runtime),identity)
+                        or prior['identity'] not in qualified[3]):
+                        raise AdmissionError('current_validation_rebind')
+                retained = (selected_task.get('stage') == 'validation' and
+                    selected_task['stage_binding']['entry'].get('origin') == 'reviewed-source-v1')
+                if retained:
+                    # A stopped original operation needs no transport, including
+                    # when its executor predates this source correction.
+                    _, _, _, state, _ = self.reviewed_origin(issue, selected_task)
+                    if state.get('status') == 'succeeded':
+                        task['validation'] = dict(identity=identity,status='succeeded',
+                            requested_model=None,requested_effort=None,provider=None)
+                        self.continue_retained_typed_review(issue)
+                        self.save()
+                        continue
                 if selected_task.get('stage') == 'review':
                     task['validation'] = dict(identity=identity, status='awaiting-independent-review',
                         requested_model=None, requested_effort=None, provider=None)
@@ -1630,6 +2004,8 @@ class CurrentWork:
                     'cancel-requested','succeeded','failed','cancelled','refused','quarantined'} else 'held')
                 if status == 'succeeded' and 'stage' not in selected_task:
                     await self.continue_native_review(issue)
+                elif status == 'succeeded' and retained:
+                    self.continue_retained_typed_review(issue)
             except asyncio.CancelledError:
                 raise
             except Exception:
@@ -1671,7 +2047,7 @@ class CurrentWork:
         if (set(binding) != {'issue_id', 'project_id', 'owner', 'packet_sha256',
                              'operation_id', 'phase', 'unit_sha256'}
             or binding['owner'] != self.config['owner']
-            or binding['project_id'] != self.route['project_id']
+            or not any(r['project_id'] == binding['project_id'] for r in self.routes)
             or binding['phase'] not in ('linear', 'integration', 'release')
             or any(not isinstance(binding[k], str) or not re.fullmatch('[0-9a-f]{64}', binding[k])
                    for k in ('packet_sha256', 'operation_id', 'unit_sha256'))):
@@ -1693,11 +2069,38 @@ class CurrentWork:
             # Linear still needs the original admitted native unit; it never
             # consumes Engine or independent-review context references.
             return selection
-        if (not isinstance(context, dict)
-            or set(context) - {'publisher_invocation'} != {'engine_root', 'engine_task', 'unit_review'}
-            or not isinstance(context['engine_root'], str)
-            or not self.private(context['engine_root']).is_dir()):
+        if not isinstance(context, dict):
             raise AdmissionError('native_harness_context')
+        keys = set(context) - {'publisher_invocation','publisher_continuation'}
+        if binding['phase'] == 'integration' and keys == {'reviewed_runtime', 'unit_review'}:
+            root_name, references = 'reviewed_runtime', ('unit_review',)
+        elif (binding['phase'] == 'integration' and keys == {'native_runtime','pending_unit_review'}
+              and 'publisher_invocation' in context):
+            root_name, references = 'native_runtime', ()
+            c=context['pending_unit_review']
+            if (not isinstance(c,dict) or c.get('runtime') != str(self.runtime)
+                or c.get('issue') != identifier or type(c.get('actor_uid')) is not int or c['actor_uid'] != 1000
+                or c.get('source_head') != self.config['source_head']
+                or c.get('source_sha256') != self.config['source_sha256']):
+                raise AdmissionError('native_harness_pending_unit_context')
+        elif keys == {'engine_root', 'engine_task', 'unit_review'}:
+            root_name, references = 'engine_root', ('engine_task', 'unit_review')
+        else:
+            raise AdmissionError('native_harness_context')
+        if not isinstance(context[root_name], str) or not self.private(context[root_name]).is_dir():
+            raise AdmissionError('native_harness_context')
+        if 'publisher_continuation' in context:
+            if (binding['phase'] != 'integration' or root_name not in ('reviewed_runtime','native_runtime')
+                or 'publisher_invocation' not in context):
+                raise AdmissionError('native_harness_continuation_context')
+            import native_publisher_invocation as helper
+            name = 'tools/delivery/native_publisher_invocation.py'
+            if (Path(helper.__file__).resolve() != SOURCE/name or
+                self.config['source_sha256'].get(name) != file_sha(helper.__file__)):
+                raise AdmissionError('native_harness_continuation_source')
+            grant=helper.continuation(context['publisher_continuation'],binding)
+            if ('pre_admission_refusal' in grant) != (root_name == 'native_runtime'):
+                raise AdmissionError('native_harness_continuation_origin')
         if 'publisher_invocation' in context:
             invocation = context['publisher_invocation']
             if (not isinstance(invocation, dict)
@@ -1708,7 +2111,7 @@ class CurrentWork:
                 raise AdmissionError('native_harness_publisher_invocation')
             from native_harness_contract import fingerprint
             fingerprint(invocation)  # Included unchanged in the pinned selection identity.
-        for name in ('engine_task', 'unit_review'):
+        for name in references:
             ref = context[name]
             if not isinstance(ref, dict) or set(ref) != {'path', 'sha256'} or not isinstance(ref['path'], str):
                 raise AdmissionError('native_harness_context')
@@ -1761,9 +2164,14 @@ class CurrentWork:
             module = self._native_harness_module()
             selection = self._native_harness_selection(identifier)
             selected_sha = module.fingerprint(selection)
-            if state.get('selection_sha256', selected_sha) != selected_sha:
-                raise AdmissionError('native_harness_selection_rebind')
             binding = module.OwnerBinding(**selection['binding'])
+            continuation = None
+            if state.get('selection_sha256', selected_sha) != selected_sha:
+                grant = selection['context'].get('publisher_continuation',{})
+                if grant.get('previous_selection_sha256') != state['selection_sha256']:
+                    raise AdmissionError('native_harness_selection_rebind')
+                continuation = module.invocation_continuation_record(self,binding,
+                    self._private_pin(selection['packet']),selection)
             from types import SimpleNamespace
             issue = SimpleNamespace(identifier=identifier, id=self.entries[identifier]['issue_id'])
             if issue.id != binding.issue_id:
@@ -1771,6 +2179,8 @@ class CurrentWork:
             self.context(identifier, review=True, observation=True)
             if module.fingerprint(self.gate_binding(issue, observation=True)) != binding.unit_sha256:
                 raise AdmissionError('native_harness_unit_drift')
+            if continuation is not None:
+                self.state[module.INVOCATIONS][binding.operation_id] = continuation
             state.update(selection_sha256=selected_sha, operation_id=binding.operation_id,
                          unit_sha256=binding.unit_sha256, status='pending')
             state.pop('reason', None)
@@ -1805,8 +2215,11 @@ class CurrentWork:
                     if packet != pinned or module.fingerprint(packet) != binding.packet_sha256:
                         raise AdmissionError('native_harness_packet_drift')
                     return packet
+                acceptance = getattr(adapters, 'integration_acceptance', None)
+                preparation = getattr(adapters, 'prepare_unit', None)
                 trusted = module.OwnerAdapters(authorize, load, adapters.engine, adapters.review,
-                                                adapters.observe, adapters.step)
+                    adapters.observe, adapters.step,
+                    integration_acceptance=acceptance, prepare_unit=preparation)
                 result = await module.consume_boundary(self, issue, binding=binding, adapters=trusted)
                 return result, authorize
             result, authorize = await asyncio.wait_for(consume(), timeout=10)
@@ -2153,6 +2566,10 @@ class CurrentWork:
         issue = packet['issue']
         entry = self.entries[issue]
         unit = self.gate_binding(SimpleNamespace(identifier=issue, id=entry['issue_id']))
+        if packet.get('origin') == 'retained-typed-review-v1':
+            if digest(packet) != digest(self.retained_typed_review_packet(issue)):
+                raise AdmissionError('retained_typed_review_packet_mismatch')
+            return unit
         if packet.get('origin') == 'native-readonly-review-v1':
             from stokowski_unit_review import qualify_native_review
             if packet != qualify_native_review(self,issue):
@@ -2171,6 +2588,8 @@ class CurrentWork:
         elif 'stage' in task:
             view, _, _ = self.stage_origin(issue, task)
             return view._check_unit_review(packet)
+        expected_branch = (origin_spec['branch'] if reviewed else
+            self._native_review_branch(issue,entry,runtime,manifest,packet['integration_binding']))
         b, snapshot, decision = (packet[k] for k in ('integration_binding','snapshot','decision'))
         review, validation = snapshot['review'], snapshot['validation']
         action = decision.get('action') or {}
@@ -2195,7 +2614,7 @@ class CurrentWork:
             self._check_prior_review_provenance(review, admission, tree, task['stage_binding']['inputs'])
         if (unit != packet['unit_binding'] or unit['project_id'] != manifest['project_id'] or
             b['issue_id'] != entry['issue_id'] or b['owner'] != self.config['owner'] or
-            b['head_branch'] != (origin_spec['branch'] if reviewed else manifest['branch']) or snapshot.get('publisher_owner') != b['owner'] or
+            b['head_branch'] != expected_branch or snapshot.get('publisher_owner') != b['owner'] or
             decision.get('binding_sha256') != digest(b) or
             (not standalone and (decision.get('status') != 'merge-intent' or decision.get('merge_effect') != 'pending' or
             action.get('kind') != 'merge-pr' or action.get('expected_head_sha') != b['head'] or
@@ -2335,28 +2754,30 @@ class CurrentWork:
             except Exception:
                 self._hold_unit_review(issue)
 
-    async def candidates(self, client, issues):
+    async def candidates(self, client, issues, route=None):
+        route = self.admitted_route((route or self.route)['project_id'])
+        intake_route_args = (route,) if 'project_routes' in self.config else ()
         self.refresh()
         selected = []
         for issue in issues:
             entry = self.entries.get(issue.identifier)
             if not entry:
-                await self._intake(client, issue)
+                await self._intake(client, issue, *intake_route_args)
                 continue
             if issue.id != entry['issue_id'] or issue.state not in ('Todo','In Progress'):
                 continue
             try:
                 replacement_intake = False
-                if self.config.get('normal_intake'):
-                    policy = self._intake_policy()
+                if self._intake_ref(route):
+                    policy = self._intake_policy(route)
                     for reference in policy['references']:
-                        _, authority = self._intake_authority(reference)
+                        _, authority = self._intake_authority(reference, route)
                         relation = authority.get('replacement_of')
                         if (authority['issue'] == issue.identifier and relation
                             and relation.get('entry_sha256') == digest(entry)):
                             # Tracker identity is unchanged; fresh owner authority
                             # selects a new unit rather than replaying this one.
-                            await self._intake(client, issue)
+                            await self._intake(client, issue, *intake_route_args)
                             replacement_intake = True
                             break
                 if replacement_intake:
@@ -2364,7 +2785,7 @@ class CurrentWork:
                     # generation. This pass still holds the retired entry.
                     continue
                 _, selected_manifest, _ = self.context(issue.identifier)
-                if selected_manifest['project_id'] != self.route['project_id']:
+                if selected_manifest['project_id'] != route['project_id']:
                     raise AdmissionError('current_selected_project')
                 if 'stage' in selected_manifest['tasks'][issue.identifier]:
                     self.stage_origin(issue.identifier, selected_manifest['tasks'][issue.identifier])
@@ -2395,15 +2816,15 @@ def install_adapters(runtime, manifest, key, current=None, *, native_harness_ada
 
     config.ProjectConfig.agent_env = lambda self: child_environment(os.environ)
     config.ProjectConfig.resolved_api_key = lambda self: key
-    # The admitted workflow has exactly one project. Pinned ServiceConfig
-    # already delegates both methods to that project; keep its native routing.
+    # Pinned ServiceConfig.projects retains native per-project routing.
     workspace_module.run_hook = reject_hook
 
-    route = current.route if current else project_route(manifest['project_id'])
+    routes = current.routes if current else [project_route(manifest['project_id'])]
     original_fetch = linear.LinearClient.fetch_candidate_issues
 
     async def selected_candidates(client, project_slug, states):
-        if project_slug != route['project_slug']:
+        route = next((r for r in routes if r['project_slug'] == project_slug), None)
+        if route is None:
             raise AdmissionError('Wrong Linear project')
         try:
             issues = await original_fetch(client, project_slug, ['Todo','In Progress'] if current else states)
@@ -2414,7 +2835,7 @@ def install_adapters(runtime, manifest, key, current=None, *, native_harness_ada
             current.save()
             return []
         if current:
-            return await current.candidates(client, issues)
+            return await current.candidates(client, issues, route)
         selected = []
         for issue in issues:
             if issue.identifier not in manifest['tasks'] or issue.id != manifest['tasks'][issue.identifier]['issue_id']:
@@ -2517,7 +2938,13 @@ def install_adapters(runtime, manifest, key, current=None, *, native_harness_ada
     active_turns = set()
     original_tick = orchestration.Orchestrator._tick
     if current:
+        tick_lock = asyncio.Lock()
         async def current_tick(owner):
+            # Native project loops share this CurrentWork and its continuation
+            # permits. Serialize admission ticks, never the coding children.
+            async with tick_lock:
+                return await current_project_tick(owner)
+        async def current_project_tick(owner):
             current.refresh()  # Before upstream config reload can skip candidate fetching.
             await current.continue_validation()
             await current.continue_native_harness(native_harness_adapter_factory,
@@ -2712,7 +3139,8 @@ def install_adapters(runtime, manifest, key, current=None, *, native_harness_ada
             intent = directory/'dispatch-intent.json'
             # Exclusive creation precedes the spawn window; even an exception
             # hereafter retains an unknown effect and can never mean absence.
-            with intent.open('x') as stream:
+            with os.fdopen(os.open(intent, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                   0o600), 'w') as stream:
                 json.dump({'entry_sha256': digest(current.entries[issue.identifier]),
                            'request_sha256': file_sha(task_runtime/'requests'/(issue.identifier+'.json')),
                            'manifest_sha256': file_sha(task_runtime/'manifest.json'),
@@ -2804,6 +3232,21 @@ async def run(runtime, duration, dry_run=False, current_mode=False):
         return await _run(runtime, duration, dry_run, True)
 
 
+def validate_project_workflow(config, policy, routes, errors):
+    """Admit native project configs under one existing global agent ceiling."""
+    projects = config.projects
+    slugs = [p.tracker.project_slug for p in projects]
+    if (errors or len(slugs) != len(routes) or len(set(slugs)) != len(slugs)
+        or set(slugs) != {r['project_slug'] for r in routes}
+        or config.agent.max_concurrent_agents != policy['symphony']['max_concurrent_agents']
+        or config.server.port is not None
+        or any(s.runner != 'codex' for p in projects for s in p.all_states().values() if s.type == 'agent')
+        or any(vars(p.hooks).get(k) for p in projects
+               for k in ('after_create','before_run','after_run','before_remove','on_stage_enter'))
+        or any(s.hooks is not None for p in projects for s in p.all_states().values())):
+        raise AdmissionError('Workflow violates selected OffMenu contract')
+
+
 async def _run(runtime, duration, dry_run=False, current_mode=False):
     verify_install(runtime)
     current = CurrentWork(runtime) if current_mode else None
@@ -2821,23 +3264,21 @@ async def _run(runtime, duration, dry_run=False, current_mode=False):
     from stokowski.config import parse_workflow_file, validate_config
     definition = parse_workflow_file(runtime/'workflow.yaml')
     projects = definition.config.projects
-    if (validate_config(definition.config) or len(projects) != 1
-        or projects[0].tracker.project_slug != route['project_slug']
-        or definition.config.agent.max_concurrent_agents != policy['symphony']['max_concurrent_agents']
-        or definition.config.server.port is not None
-        or any(s.runner != 'codex' for s in projects[0].all_states().values() if s.type == 'agent')
-        or any(vars(projects[0].hooks).get(k) for k in ('after_create','before_run','after_run','before_remove','on_stage_enter'))
-        or any(s.hooks is not None for s in projects[0].all_states().values())):
-        raise AdmissionError('Workflow violates selected OffMenu contract')
+    routes = current.routes if current else [route]
+    validate_project_workflow(definition.config, policy, routes, validate_config(definition.config))
     from stokowski.linear import LinearClient
     client = LinearClient(endpoint='https://api.linear.app/graphql', api_key=key)
     try:
-        candidates = await client.fetch_candidate_issues(route['project_slug'], projects[0].active_linear_states())
+        candidates = []
+        for project in projects:
+            candidates.extend(await client.fetch_candidate_issues(
+                project.tracker.project_slug, project.active_linear_states()))
     finally:
         await client.close()
     if not current and {i.id for i in candidates} != {t['issue_id'] for t in manifest['tasks'].values()}:
         raise AdmissionError('Selected issues are not exactly the ready candidates')
-    checkpoint(runtime/'admission.json', dict(project_id=route['project_id'], selected=[i.identifier for i in candidates],
+    route_evidence = dict(project_routes=routes) if current and 'project_routes' in current.config else {}
+    checkpoint(runtime/'admission.json', dict(project_id=route['project_id'], **route_evidence, selected=[i.identifier for i in candidates],
                max_concurrent_agents=definition.config.agent.max_concurrent_agents,
                upstream_revision=PIN, dry_run=dry_run, credential_exported=False))
     if dry_run:
@@ -2888,7 +3329,7 @@ async def _run(runtime, duration, dry_run=False, current_mode=False):
             for sig in (signal.SIGTERM, signal.SIGINT):
                 loop.remove_signal_handler(sig)
         checkpoint(runtime/'coordinator-finished.json', dict(stopped=True, at=time.time(),
-                   accepted_delivery=False, project_id=route['project_id']))
+                   accepted_delivery=False, project_id=route['project_id'], **route_evidence))
 
 
 async def reconcile_metadata(runtime):

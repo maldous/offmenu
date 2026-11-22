@@ -58,6 +58,11 @@ class OwnerAdapters:
     review: Callable
     observe: Callable
     step: Callable
+    # Integration-only alternative; never selected by a coding child or used
+    # for release. Existing six-argument adapters retain the Engine contract.
+    integration_acceptance: Callable | None = None
+    # Original-native publication/review preparation, never a merge or Engine.
+    prepare_unit: Callable | None = None
 
 
 async def resolved(value):
@@ -122,6 +127,105 @@ def review_coverage(review, handoff, candidate):
             'review_sha256': fingerprint(review)}
 
 
+def journal_acceptance(current, issue, reviewed_runtime, review, handoff, candidate):
+    """Consume original-reader-qualified Journal v3 evidence, never Engine history.
+
+    The caller has checked this exact review through _check_unit_review and
+    review_coverage. Reopen its actual reviewed origin and terminal receipt;
+    owner-selected context is an identity constraint, not an alternate reader.
+    """
+    from symphony_capacity import digest as journal_digest
+    require(candidate is None and handoff['source']['target'] == 'develop',
+            'journal_integration_only')
+    if review.get('decision', {}).get('status') == 'merge-intent' and 'origin' not in review:
+        return native_journal_acceptance(current,issue,reviewed_runtime,handoff,review=review)
+    require(review.get('origin') == 'retained-typed-review-v1', 'journal_review_origin')
+    _, manifest, _ = current.context(issue.identifier, review=True)
+    task = manifest['tasks'][issue.identifier]
+    runtime, spec, selected, state, _ = current.reviewed_origin(issue.identifier, task)
+    require(str(runtime) == reviewed_runtime and spec['version'] == 3,
+            'journal_owner_runtime')
+    receipt_path = runtime / 'validation-receipt.json'
+    terminal_receipt = current._check_reviewed_terminal(
+        spec, state, task['stage_binding']['inputs'], receipt_path=receipt_path)
+    source = handoff['source']
+    outputs = {item['path']: item['sha256'] for item in handoff['outputs']}
+    require(handoff['issue_id'] == issue.id == spec['issue_id']
+            and handoff['project_id'] == manifest['project_id']
+            and handoff['owner'] == spec['owner'] == current.config['owner']
+            and all(source[key] == spec[key] for key in ('head', 'base', 'branch'))
+            and outputs == spec['outputs'], 'journal_handoff_binding')
+    # review_coverage binds the original reader's independently qualified tree,
+    # branch and outputs to this handoff; the Journal binds the executed source.
+    review_coverage(review, handoff, None)
+    operation = handoff.get('operation')
+    require(type(operation) is dict, 'journal_operation_missing')
+    ref = operation['receipt']
+    require(ref['path'] == str(receipt_path)
+            or task['stage_binding']['inputs'].get(ref['path']) == ref['sha256'],
+            'journal_receipt_pin')
+    receipt = pinned_private(current, ref)
+    require(receipt == terminal_receipt == review['validation_receipt']
+            and journal_digest(receipt) == state['receipt_sha256']
+            and operation['id'] == selected['operation_key']
+            and operation['job_id'] == state['logical_job_id'] == receipt['job_id']
+            and operation['policy_sha256'] == spec['policy_sha256']
+            and operation['runner_sha256'] == spec['runner_sha256'] == receipt['runner_sha256']
+            and operation['command_sha256'] == receipt['command_sha256']
+            and operation['status'] == 'succeeded', 'journal_operation_binding')
+    return {'origin': 'reviewed-source-journal-v3',
+            'runtime': reviewed_runtime, 'operation_id': selected['operation_key'],
+            'job_id': receipt['job_id'], 'receipt': ref,
+            'source_sha256': fingerprint(source), 'outputs_sha256': fingerprint(outputs)}
+
+
+def native_journal_acceptance(current, issue, native_runtime, handoff, *, review=None):
+    """Original native-v1 reader; no Engine/retained-origin substitution."""
+    import hashlib
+    import sqlite3
+    from symphony_capacity import digest as journal_digest
+    from stokowski_adapter import read_record
+    from stokowski_operations import bridge_arguments
+    runtime,manifest,_=current.context(issue.identifier,review=True,observation=True)
+    require('stage' not in manifest['tasks'][issue.identifier] and str(runtime) == native_runtime
+            and handoff['source']['target'] == 'develop', 'native_journal_origin')
+    qualified,_=current.validation_binding(issue.identifier,current.entries[issue.identifier])
+    require(qualified == runtime, 'native_journal_runtime')
+    selected=read_record(runtime/'validation-bindings.json')['issues'][issue.identifier]
+    with sqlite3.connect((runtime/'operations/operations.sqlite').as_uri()+'?mode=ro',uri=True) as db:
+        row=db.execute('SELECT spec,state FROM operations WHERE key=?',(selected['operation_key'],)).fetchone()
+    require(row is not None, 'native_journal_missing')
+    spec,state=map(json.loads,row)
+    operation=handoff.get('operation');require(type(operation) is dict,'native_journal_operation')
+    ref=operation['receipt']
+    require(ref['path'] == str(runtime/'validation-receipt.json'), 'native_journal_receipt_path')
+    receipt=pinned_private(current,ref)
+    outputs={v['path']:v['sha256'] for v in handoff['outputs']};source=handoff['source']
+    require(spec['version'] == 1 and spec['profile'] == 'enrichment-resilience-focused'
+        and handoff['issue_id'] == issue.id == spec['issue_id'] and handoff['project_id'] == manifest['project_id']
+        and handoff['owner'] == spec['owner'] == current.config['owner']
+        and all(source[k] == spec[k] for k in ('head','base','branch')) and outputs == spec['outputs']
+        and state.get('status') == 'succeeded' and state.get('cancel_requested') is False
+        and not state.get('observation_intent') and not state.get('reconcile_required')
+        and state.get('accepted_output_sha256') == outputs
+        and state.get('acceptance_sha256') == spec['acceptance_sha256']
+        and state.get('receipt_sha256') == journal_digest(receipt)
+        and receipt.get('status') == 'succeeded' and receipt.get('exit_code') == 0
+        and receipt.get('child_tree_gone') is True and receipt.get('reconcile_required') is False
+        and receipt.get('job_id') == state['logical_job_id'] == operation['job_id']
+        and receipt.get('runner_sha256') == spec['runner_sha256'] == operation['runner_sha256']
+        and receipt.get('capacity_policy_sha256') == spec['policy_sha256'] == operation['policy_sha256']
+        and receipt.get('command_sha256') == operation['command_sha256']
+        == hashlib.sha256(bridge_arguments(spec)['command'].encode()).hexdigest()
+        and operation['id'] == selected['operation_key'] and operation['status'] == 'succeeded',
+        'native_journal_terminal_binding')
+    if review is not None:
+        require(review['validation_receipt'] == receipt,'native_journal_review_receipt')
+        review_coverage(review,handoff,None)
+    return dict(origin='native-journal-v1',runtime=native_runtime,operation_id=selected['operation_key'],
+        job_id=receipt['job_id'],receipt=ref,source_sha256=fingerprint(source),outputs_sha256=fingerprint(outputs))
+
+
 async def consume_boundary(current, issue, *, binding=None, adapters=None):
     """Call under CurrentWork's existing exclusive lock, at most ONE transaction.
 
@@ -144,12 +248,12 @@ async def consume_boundary(current, issue, *, binding=None, adapters=None):
         current.guard()
         require(await resolved(adapters.authorize(current, issue, binding)) is True,
                 'owner_authority_missing')
+        _, original_manifest, _ = current.context(issue.identifier, review=True, observation=True)
         require(issue.id == binding.issue_id
                 and current.entries[issue.identifier]['issue_id'] == issue.id
-                and current.route['project_id'] == binding.project_id
+                and original_manifest['project_id'] == binding.project_id
                 and current.config['owner'] == binding.owner, 'native_identity')
         # Preserve every existing manifest/admission/resource/provider/receipt gate.
-        current.context(issue.identifier, review=True, observation=True)
         unit = current.gate_binding(issue, observation=True)
         require(unit['issue_id'] == binding.issue_id
                 and unit['project_id'] == binding.project_id
@@ -181,6 +285,12 @@ async def consume_boundary(current, issue, *, binding=None, adapters=None):
         if binding.phase != 'linear':
             require(dependency['dependencies_satisfied'], 'linear_dependencies_held')
             require(not metadata['holds'], 'linear_effect_reconciliation_required')
+        if adapters.prepare_unit is not None:
+            require(binding.phase == 'integration' and candidate is None,'native_preparation_phase')
+            preparation=await resolved(adapters.prepare_unit(binding,handoff))
+            if preparation is not None:
+                return {**result,'status':'preparing-unit','effect':transaction(preparation,binding),
+                        'next_action':'existing-native-publication-and-review'}
         # Observe BEFORE requesting any next transaction. Readback is authoritative.
         observed = transaction(await resolved(adapters.observe(binding)), binding)
         context = {'handoff': handoff, 'candidate': candidate, 'linear': metadata,
@@ -198,11 +308,16 @@ async def consume_boundary(current, issue, *, binding=None, adapters=None):
             context['action'] = actions[0]  # one exact owner-bound metadata transaction
             require(binding.operation_id == actions[0]['action_id'], 'linear_transaction_identity')
         else:
-            engine = await resolved(adapters.engine(binding))
-            context['engine'] = engine_acceptance(engine, handoff, candidate)
+            journal = binding.phase == 'integration' and adapters.integration_acceptance is not None
+            if not journal:
+                engine = await resolved(adapters.engine(binding))
+                context['engine'] = engine_acceptance(engine, handoff, candidate)
             review = await resolved(adapters.review(current, issue, binding))
             require(current._check_unit_review(review) == unit, 'independent_review_binding')
             context['review'] = review_coverage(review, handoff, candidate)
+            if journal:
+                context['validation'] = await resolved(
+                    adapters.integration_acceptance(binding, review, handoff, candidate))
             if binding.phase == 'release':
                 require(candidate is not None and packet['release'] is not None, 'release_evidence_missing')
                 release = packet['release']
@@ -437,11 +552,41 @@ def owner_adapters(current, issue, binding, selection, *, linear_client=None):
                 and set(actual) == {'binding', 'packet', 'context'}
                 and actual['binding'] == asdict(binding), 'owner_selection_drift')
         context = actual['context']
+        journal_context = (binding.phase == 'integration' and type(context) is dict
+                           and set(context) - {'publisher_invocation','publisher_continuation'} ==
+                           {'reviewed_runtime', 'unit_review'})
+        native_context = (binding.phase == 'integration' and type(context) is dict
+                          and set(context) - {'publisher_continuation'} ==
+                          {'native_runtime','pending_unit_review','publisher_invocation'})
         require(type(context) is dict and (set(context) in (
                     {'engine_root', 'engine_task', 'unit_review'},
                     {'engine_root', 'engine_task', 'unit_review', 'publisher_invocation'})
-                or (binding.phase == 'linear' and context == {})),
+                or journal_context or native_context or (binding.phase == 'linear' and context == {})),
                 'owner_context_fields')
+        if journal_context:
+            require(type(context['reviewed_runtime']) is str
+                    and current.private(context['reviewed_runtime']).is_dir(),
+                    'journal_owner_runtime')
+        if native_context:
+            import stokowski_unit_review as writer
+            require(current.config['source_sha256'].get('tools/delivery/stokowski_unit_review.py') ==
+                    hashlib.sha256(Path(writer.__file__).read_bytes()).hexdigest(), 'native_review_writer_pin')
+            c=context['pending_unit_review']
+            original_runtime,_,_=current.context(issue.identifier,review=True,observation=True)
+            require(context['native_runtime'] == str(original_runtime) and c['runtime'] == str(current.runtime)
+                    and c['issue'] == issue.identifier and c['actor_uid'] == 1000
+                    and c['source_head'] == current.config['source_head']
+                    and c['source_sha256'] == current.config['source_sha256']
+                    and c['unit_binding'] == current.gate_binding(issue,observation=True)
+                    and c['publisher_review']['request'] == publisher_request(binding,pinned_private(current,actual['packet']), 'observe')
+                    and fingerprint(c['publisher_review_binding']) == bound.operation_id,
+                    'native_review_owner_context')
+        if 'publisher_continuation' in context:
+            require((journal_context or native_context) and 'publisher_invocation' in context,
+                    'publisher_continuation_context')
+            import native_publisher_invocation as helper
+            grant=helper.continuation(context['publisher_continuation'],asdict(binding))
+            require(('pre_admission_refusal' in grant) == native_context,'publisher_continuation_origin')
         if 'publisher_invocation' in actual['context']:
             require(binding.phase in ('integration', 'release'), 'publisher_invocation_phase')
             invocation_capability(actual['context']['publisher_invocation'])
@@ -475,7 +620,16 @@ def owner_adapters(current, issue, binding, selection, *, linear_client=None):
     def review(owner, native_issue, bound):
         authorize(owner, native_issue, bound)
         require(bound.phase in ('integration', 'release'), 'review_owner_phase')
+        if 'native_runtime' in selected['context']:
+            from stokowski_adapter import read_record
+            return read_record(current.private(str(current.runtime/('unit-review-'+issue.identifier+'.json'))))
         return pinned_private(current, selected['context']['unit_review'])
+    def integration_acceptance(bound, review_packet, handoff, candidate):
+        authorize(current, issue, bound)
+        require(bound.phase == 'integration', 'journal_integration_only')
+        runtime=selected['context'].get('native_runtime',selected['context'].get('reviewed_runtime'))
+        return journal_acceptance(current, issue, runtime,
+                                  review_packet, handoff, candidate)
     def linear(bound, context=None):
         packet = load(bound)
         actions = plan_delivery(packet['linear'], packet['policy'])['actions']
@@ -518,7 +672,51 @@ def owner_adapters(current, issue, binding, selection, *, linear_client=None):
         require(fingerprint(current.gate_binding(issue, observation=True)) == bound.unit_sha256,
                 'publisher_invocation_unit_drift')
         return True
-    return OwnerAdapters(authorize, load, engine, review, observe, step)
+    async def prepare_unit(bound,handoff):
+        authorize(current,issue,bound)
+        context=selected['context']
+        native_journal_acceptance(current,issue,context['native_runtime'],handoff)
+        incoming=current.runtime/('unit-review-'+issue.identifier+'.json')
+        if incoming.exists():
+            packet=review(current,issue,bound)
+            require(current._check_unit_review(packet) == current.gate_binding(issue,observation=True),
+                    'native_prepared_review_binding')
+            current._consume_unit_reviews()  # Original normal gate consumer only.
+            gate=current.state['tasks'][issue.identifier].get('unit_gate',{})
+            require(gate.get('disposition') == 'approved' and not gate.get('accepted_delivery'),
+                    'native_unit_gate_unapproved')
+            return None
+        # One supervised publisher invocation per normal boundary. Alternate
+        # fresh observe and publication-only requests using original receipts.
+        record=current.state.get(INVOCATIONS,{}).get(bound.operation_id,{})
+        invocations=record.get('invocations',[])
+        latest=invocations[-1] if invocations else None
+        mode='observe'
+        if (latest and latest.get('status') == 'complete' and latest.get('result')
+            and latest['envelope']['request']['mode'] == 'observe'
+            and (latest['result'].get('response') or {}).get('status') == 'ready'):
+            mode='publish'
+        effect=await invocation_transaction(current,bound,load(bound),selected,mode,
+                                            helper_calls,helper_authorize)
+        if mode == 'publish' and effect['status'] == 'ready' and effect['child_tree_gone']:
+            from symphony_capacity import AdmissionError
+            import stokowski_unit_review as writer
+            try:
+                writer.publish_protected_pending(context['pending_unit_review'])
+            except AdmissionError as error:
+                if str(error) != 'local_review_pending':
+                    raise
+            else:
+                current._consume_unit_reviews()
+        return effect  # Never merge in the preparation boundary.
+    journal_context = (binding.phase == 'integration' and
+                       set(selected['context']) - {'publisher_invocation','publisher_continuation'} ==
+                       {'reviewed_runtime', 'unit_review'})
+    native_context=(binding.phase == 'integration' and set(selected['context']) - {'publisher_continuation'} ==
+                    {'native_runtime','pending_unit_review','publisher_invocation'})
+    return OwnerAdapters(authorize, load, engine, review, observe, step,
+                         integration_acceptance if journal_context or native_context else None,
+                         prepare_unit if native_context else None)
 
 
 # Optional existing-host capability. No selector or identity comes from JSON.
@@ -595,6 +793,157 @@ def invocation_projection(module, value, envelope, capability, phase):
                 child_tree_gone=True)
 
 
+def pre_admission_history(module, grant, record, binding, packet):
+    """Exact first observation refused before privileged admission, never success."""
+    from dataclasses import asdict
+    require(binding.phase == 'integration' and record.get('version') == 1
+        and set(record) == {'version','binding','selection_sha256','capability','invocations'}
+        and record['binding'] == asdict(binding) and len(record['invocations']) == 1,
+        'pre_admission_original_record')
+    old=record['invocations'][0];ref=grant['pre_admission_refusal']
+    require(set(old) == {'envelope','last_request','status','result'}
+        and old['status'] == 'unknown' and old['result'] is None,'pre_admission_unknown_only')
+    original=module.request(module.wire(old['envelope']))
+    last=module.request(module.wire(old['last_request']))
+    require(original['mode'] == 'invoke' and original['request'] == publisher_request(binding,packet,'observe')
+        and original['invocation_id'] == ref['invocation_id'] == last['invocation_id']
+        and last['request'] == original['request'] and last['mode'] in ('invoke','observe')
+        and module.fingerprint(original['request']) == ref['request_sha256'],
+        'pre_admission_original_observe')
+    return original
+
+
+def recovery_observation(module, epoch, binding, packet):
+    original=pre_admission_history(module,epoch['continuation'],epoch['history'][0],binding,packet)
+    observed=epoch['recovery_observation']
+    if observed is None:
+        return original,False
+    require(type(observed) is dict and set(observed) == {'envelope','result'}
+        and observed['envelope'] == {**original,'mode':'observe'},'pre_admission_observation')
+    if observed['result'] is None:
+        return original,False
+    value=module.validate_result(observed['result'],observed['envelope'],epoch['capability']['closure_sha256'])
+    require(value['status'] == 'not-found' and value['receipt'] is None and value['response'] is None,
+            'pre_admission_privileged_record_exists')
+    return original,True
+
+
+def invocation_epochs(module, record, binding, packet, *, complete=False):
+    """Validate retained epochs with EACH original capability, never today's pin."""
+    from dataclasses import asdict
+    epochs, cursor, refused_history, recovered_ids = [], record, set(), set()
+    fields = {'version','binding','selection_sha256','capability','invocations'}
+    while True:
+        pre=(type(cursor) is dict and cursor.get('version') == 2
+             and 'pre_admission_refusal' in cursor.get('continuation',{}))
+        require(type(cursor) is dict and type(cursor.get('version')) is int
+            and cursor['version'] in (1,2) and set(cursor) == (fields if cursor['version'] == 1
+                else fields | {'history','continuation'} | ({'recovery_observation'} if pre else set())), 'publisher_invocation_record')
+        require(cursor['binding'] == asdict(binding) and type(cursor['invocations']) is list
+            and len(cursor['invocations']) <= 128, 'publisher_invocation_binding')
+        invocation_capability(cursor['capability'])
+        epochs.append(cursor)
+        require(len(epochs) <= 8, 'publisher_continuation_bound')
+        if cursor['version'] == 1:
+            break
+        require(type(cursor['history']) is list and len(cursor['history']) == 1,
+                'publisher_continuation_history')
+        previous = cursor['history'][0]
+        grant = module.continuation(cursor['continuation'], asdict(binding))
+        require(module.fingerprint(previous) == grant['previous_record_sha256']
+            and previous['selection_sha256'] == grant['previous_selection_sha256']
+            and previous['capability'] == grant['previous_capability'], 'publisher_continuation_history_pin')
+        if pre:
+            original,absent=recovery_observation(module,cursor,binding,packet)
+            require(not cursor['invocations'] or absent,'pre_admission_absence_required')
+            if cursor['invocations']:
+                require(cursor['invocations'][0]['envelope'] == original,'pre_admission_same_uuid')
+            refused_history.add(id(previous));recovered_ids.add(original['invocation_id'])
+        cursor = previous
+    refs, ids = [], []
+    for epoch in reversed(epochs):
+        historical = epoch is not record
+        refused=id(epoch) in refused_history
+        require(epoch['invocations'] or (epoch['version'] == 2 and not historical),
+                'publisher_invocation_empty_history')
+        for old in epoch['invocations']:
+            require(type(old) is dict and set(old) == {'envelope','last_request','status','result'}
+                and old['status'] in ('pending','unknown','complete'), 'publisher_invocation_record')
+            original = module.request(module.wire(old['envelope']))
+            require(original['mode'] == 'invoke' and original['request'] ==
+                publisher_request(binding,packet,original['request']['mode']), 'publisher_invocation_original_request')
+            last = module.request(module.wire(old['last_request']))
+            require(last['invocation_id'] == original['invocation_id'] and last['request'] == original['request'],
+                    'publisher_invocation_transport_request')
+            ids.append(original['invocation_id'])
+            value = (module.validate_result(old['result'],original,epoch['capability']['closure_sha256'])
+                     if old['result'] is not None else None)
+            if value and value['receipt'] is not None:
+                require(value['receipt']['body']['intent']['phase'] == binding.phase, 'publisher_invocation_phase')
+                refs.append(dict(invocation_id=original['invocation_id'],
+                    closure_sha256=epoch['capability']['closure_sha256'],receipt_sha256=value['receipt']['sha256']))
+            if value and value['response'] is not None:
+                publisher_response(value['response'],original['request'],binding.phase)
+            if old['status'] == 'complete' or ((historical or complete) and not refused):
+                require(old['status'] == 'complete' and value is not None and value['status'] == 'complete',
+                        'publisher_invocation_completion')
+            if (historical or complete) and not refused:
+                terminal = value['receipt']['body']['terminal']
+                require(terminal['child_tree_gone'] is True and
+                    ((terminal['response'] is None and original['request']['mode'] == 'observe') or
+                     (terminal['response'] is not None and terminal['response']['status'] not in ('pending','unknown'))),
+                    'publisher_continuation_unknown_effect')
+        require(all(old['status'] == 'complete' for old in epoch['invocations'][:-1]),
+                'publisher_invocation_prior_unresolved')
+    require(len(ids) <= 128 and all(ids.count(v) == 1 or (v in recovered_ids and ids.count(v) == 2)
+                                   for v in set(ids)), 'publisher_invocation_duplicate_identity')
+    # Every historical grant remains checkable after restart, with no history rewrite.
+    for epoch in epochs[:-1]:
+        if 'pre_admission_refusal' in epoch['continuation']:
+            continue  # The pinned old unknown has no privileged receipt at all.
+        allowed = {r['invocation_id']:r for r in epoch['continuation']['receipts']}
+        prior_ids = set()
+        previous = epoch['history'][0]
+        while True:
+            prior_ids.update(v['envelope']['invocation_id'] for v in previous['invocations'])
+            if previous['version'] == 1: break
+            previous = previous['history'][0]
+        actual = {r['invocation_id']:r for r in refs if r['invocation_id'] in prior_ids}
+        require(actual == allowed, 'publisher_continuation_history_receipts')
+    return refs
+
+
+def invocation_continuation_record(current, binding, packet, selection):
+    """Propose one atomic normal-owner state transition from a sealed grant."""
+    import native_publisher_invocation as module
+    from dataclasses import asdict
+    require(current.owner_custody and binding.phase == 'integration', 'publisher_continuation_owner')
+    grant = module.continuation(selection['context'].get('publisher_continuation'),asdict(binding))
+    record = current.state.get(INVOCATIONS,{}).get(binding.operation_id)
+    require(record is not None and module.fingerprint(record) == grant['previous_record_sha256']
+        and record['selection_sha256'] == grant['previous_selection_sha256']
+        and record['capability'] == grant['previous_capability'], 'publisher_continuation_record_pin')
+    capability = invocation_capability(selection['context']['publisher_invocation'])
+    require(capability['closure_sha256'] != record['capability']['closure_sha256'],
+            'publisher_continuation_new_closure')
+    if 'pre_admission_refusal' in grant:
+        pre_admission_history(module,grant,record,binding,packet)
+        return dict(version=2,binding=asdict(binding),selection_sha256=fingerprint(selection),
+            capability=capability,invocations=[],history=[json.loads(json.dumps(record))],
+            continuation=json.loads(json.dumps(grant)),recovery_observation=None)
+    refs = invocation_epochs(module,record,binding,packet,complete=True)
+    require({r['invocation_id']:r for r in refs} == {r['invocation_id']:r for r in grant['receipts']},
+            'publisher_continuation_receipt_pins')
+    depth, cursor = 1, record
+    while cursor['version'] == 2:
+        depth += 1
+        cursor = cursor['history'][0]
+    require(depth < 8 and len(refs) < 128, 'publisher_continuation_bound')
+    return dict(version=2,binding=asdict(binding),selection_sha256=fingerprint(selection),
+        capability=capability,invocations=[],history=[json.loads(json.dumps(record))],
+        continuation=json.loads(json.dumps(grant)))
+
+
 async def invocation_transaction(current, binding, packet, selection, mode, calls, authorize):
     """One helper call per constructed finite boundary; same-UUID recovery only."""
     from dataclasses import asdict
@@ -611,37 +960,28 @@ async def invocation_transaction(current, binding, packet, selection, mode, call
     require(type(records) is dict, 'publisher_invocation_custody')
     record = records.get(binding.operation_id)
     if record is not None:
-        require(type(record) is dict and set(record) == {
-            'version', 'binding', 'selection_sha256', 'capability', 'invocations'}
-            and type(record['version']) is int and record['version'] == 1
-            and record['binding'] == asdict(binding) and record['selection_sha256'] == selected_sha
+        require(record['selection_sha256'] == selected_sha
             and record['capability'] == capability and type(record['invocations']) is list
-            and 1 <= len(record['invocations']) <= 128, 'publisher_invocation_rebind')
-        for old in record['invocations']:
-            require(type(old) is dict and set(old) == {'envelope', 'last_request', 'status', 'result'}
-                    and old['status'] in ('pending', 'unknown', 'complete'), 'publisher_invocation_record')
-            original = module.request(module.wire(old['envelope']))
-            require(original['mode'] == 'invoke'
-                    and original['request'] == publisher_request(binding, packet, original['request']['mode']),
-                    'publisher_invocation_original_request')
-            last = module.request(module.wire(old['last_request']))
-            require(last['invocation_id'] == original['invocation_id']
-                    and last['request'] == original['request'], 'publisher_invocation_transport_request')
-            if old['result'] is not None:
-                validated = module.validate_result(old['result'], original, capability['closure_sha256'])
-                if validated['receipt'] is not None:
-                    require(validated['receipt']['body']['intent']['phase'] == binding.phase,
-                            'publisher_invocation_phase')
-                if validated['response'] is not None:
-                    publisher_response(validated['response'], original['request'], binding.phase)
-            if old['status'] == 'complete':
-                require(old['result'] is not None and old['result']['status'] == 'complete',
-                        'publisher_invocation_completion')
-        require(all(old['status'] == 'complete' for old in record['invocations'][:-1]),
-                'publisher_invocation_prior_unresolved')
-        ids = [old['envelope']['invocation_id'] for old in record['invocations']]
-        require(len(ids) == len(set(ids)), 'publisher_invocation_duplicate_identity')
-    latest = record['invocations'][-1] if record else None
+            and len(record['invocations']) <= 128, 'publisher_invocation_rebind')
+        invocation_epochs(module,record,binding,packet)
+    recovered_original=None
+    if (record and record['version'] == 2 and not record['invocations']
+        and 'pre_admission_refusal' in record['continuation']):
+        recovered_original,absent=recovery_observation(module,record,binding,packet)
+        require(mode == 'observe','pre_admission_observe_only')
+        if not absent:
+            require(not calls[0],'publisher_next_boundary_required')
+            envelope={**recovered_original,'mode':'observe'}
+            record['recovery_observation']=dict(envelope=envelope,result=None)
+            current.save()  # Read intent, never a manufactured complete receipt.
+            calls[0]+=1
+            raw=await fixed_invocation_wire(envelope)
+            value=module.validate_result(module.decode(raw),envelope,capability['closure_sha256'])
+            record['recovery_observation']['result']=value
+            current.save()  # Retain an existing/unknown receipt too, then hold.
+            recovery_observation(module,record,binding,packet)
+            return dict(operation_id=binding.operation_id,status='pending',child_tree_gone=False)
+    latest = record['invocations'][-1] if record and record['invocations'] else None
     reobserve = False
     if mode == 'observe' and latest and latest['status'] == 'complete':
         try:
@@ -664,7 +1004,7 @@ async def invocation_transaction(current, binding, packet, selection, mode, call
         # Observe this UUID with the ORIGINAL inner request, even if it was step.
         envelope = {**latest['envelope'], 'mode': 'observe'}
     else:
-        if mode == 'step':
+        if mode in ('step','publish'):
             require(latest is not None and latest['envelope']['request']['mode'] == 'observe'
                     and invocation_projection(module, latest['result'], latest['envelope'],
                                               capability, binding.phase)['status'] == 'ready',
@@ -675,14 +1015,20 @@ async def invocation_transaction(current, binding, packet, selection, mode, call
             # never verified and cannot authorize another step/action replay.
             proven = module.validate_result(latest['result'], latest['envelope'], capability['closure_sha256'])
             require(proven['status'] == 'complete', 'publisher_invocation_unresolved')
-        envelope = dict(version=1, mode='invoke', invocation_id=str(uuid4()),
-                        request=publisher_request(binding, packet, mode))
+        envelope = (recovered_original if recovered_original is not None else
+                    dict(version=1, mode='invoke', invocation_id=str(uuid4()),
+                         request=publisher_request(binding, packet, mode)))
         module.request(module.wire(envelope))
         if record is None:
             record = dict(version=1, binding=asdict(binding), selection_sha256=selected_sha,
                           capability=capability, invocations=[])
             current.state.setdefault(INVOCATIONS, {})[binding.operation_id] = record
-        require(len(record['invocations']) < 128, 'publisher_invocation_budget')
+        total, cursor = 0, record
+        while True:
+            total += len(cursor['invocations'])
+            if cursor['version'] == 1: break
+            cursor = cursor['history'][0]
+        require(total < 128, 'publisher_invocation_budget')
         latest = dict(envelope=json.loads(json.dumps(envelope)),
                       last_request=json.loads(json.dumps(envelope)), status='pending', result=None)
         record['invocations'].append(latest)

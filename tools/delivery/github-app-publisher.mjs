@@ -66,8 +66,9 @@ export function protectedRead(path,{uid=0,gid,mode=0o440,max=LIMIT,io=fs}={}) {
   } finally {io.closeSync(fd);}
 }
 export function validateConfig(c, identity) {
+  const optional=['integration_admission','nativeContinuation'].filter(k=>Object.hasOwn(c,k));
   check(exact(c,['version','appId','installationId','repositoryId','publisherUid','publisherGid',
-    'logicalOwner','sourceHead','codePins','pythonSha256','binding','snapshot','plan','workspace']));
+    'logicalOwner','sourceHead','codePins','pythonSha256','binding','snapshot','plan','workspace',...optional]));
   check([1,2].includes(c.version) && [c.appId,c.installationId,c.publisherUid,c.publisherGid].every(positive) &&
     ![0,1000].includes(c.publisherUid) && ![0,1000].includes(c.publisherGid) &&
     c.repositoryId===1416253963 && identity.uid===c.publisherUid && identity.euid===c.publisherUid &&
@@ -85,13 +86,142 @@ export function validateConfig(c, identity) {
     'tools/delivery/integration-gateway.mjs','src/offmenu/delivery/integration.py',
     'src/offmenu/delivery/engine.py','src/offmenu/__init__.py','src/offmenu/delivery/__init__.py'];
   if(c.version===2) required.push('tools/delivery/native_harness_contract.py','contracts/schemas/delivery-handoff-v1.schema.json','tools/delivery/release_qualification.py');
+  if(c.version===1 && Object.hasOwn(c.binding,'source_projection')) required.push('src/offmenu/delivery/identity_source_projection.py');
   check(c.codePins && required.every(p=>hex(c.codePins[p])) &&
     Object.entries(c.codePins).every(([p,h])=>required.includes(p)&&hex(h)) &&
     typeof c.workspace==='string' && c.workspace.startsWith('/') && !c.workspace.includes('/../') &&
     (c.version===2 || /^(feature|bugfix)\/[a-z0-9][a-z0-9/-]{0,159}$/.test(c.binding.head_branch) &&
     !c.binding.head_branch.includes('//') && !c.binding.head_branch.endsWith('/')));
   bytesJSON(c);
+  qualifySourceProjection(c);
+  qualifyIntegrationAdmission(c);
+  qualifyNativeContinuation(c);
   return c;
+}
+
+/** Root-sealed permission and original review association, not future API facts. */
+export function qualifyIntegrationAdmission(c) {
+  if(!Object.hasOwn(c,'integration_admission')) return null;
+  const a=c.integration_admission,p=qualifySourceProjection(c),n=c.snapshot.native_runtime;
+  if (!p) return qualifyNativeSourceAdmission(c);
+  check(p && exact(a,['version','kind','binding_sha256','unit_sha256','review_sha256',
+    'permission_sha256','automatic_integration_enabled']) && a.version===1 &&
+    a.kind==='native-reviewed-integration-v1' && a.binding_sha256===fingerprint(c.binding) &&
+    a.unit_sha256===n.unit_sha256 && a.unit_sha256===p.unit_sha256 &&
+    a.review_sha256===p.review_sha256 && a.review_sha256===c.snapshot.review.evidence_source?.sha256 &&
+    hex(a.review_sha256) && hex(a.permission_sha256) &&
+    a.automatic_integration_enabled===true && c.snapshot.review.independent===true &&
+    c.snapshot.review.verdict==='accept' && same(c.snapshot.review.findings,[]) &&
+    typeof c.snapshot.review.evidence_id==='string' && c.snapshot.review.evidence_id.length>0);
+  return a;
+}
+
+function qualifyNativeSourceAdmission(c) {
+  const b=c.binding,s=c.snapshot,a=c.integration_admission,n=s.native_runtime,o=a?.native_origin;
+  const ref=r=>exact(r,['path','sha256']) && hex(r.sha256) && typeof r.path==='string' &&
+    /^\/[a-zA-Z0-9_./-]{1,511}$/.test(r.path) && !r.path.includes('//') &&
+    !r.path.split('/').some(v=>v==='.'||v==='..');
+  check(c.version===1 && b.version===2 && !Object.hasOwn(b,'source_projection') &&
+    exact(a,['version','kind','binding_sha256','unit_sha256','review_sha256',
+      'permission_sha256','automatic_integration_enabled','native_origin']) && a.version===1 &&
+    a.kind==='native-source-reviewed-integration-v1' && a.binding_sha256===fingerprint(b) &&
+    hex(a.permission_sha256) && a.automatic_integration_enabled===true &&
+    exact(n,['issue_id','project_id','owner','unit_sha256','packet_sha256','source']) &&
+    n.owner===b.owner && n.issue_id===b.issue_id && (!b.project_id || n.project_id===b.project_id) &&
+    [n.issue_id,n.project_id].every(v=>typeof v==='string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)) &&
+    hex(n.unit_sha256) && hex(n.packet_sha256) && a.unit_sha256===n.unit_sha256 &&
+    same(n.source,{repository:b.repository,branch:b.head_branch,base:b.base,head:b.head,
+      tree:b.tree,target:'develop',policy_sha256:n.source?.policy_sha256}) && hex(n.source.policy_sha256) &&
+    exact(o,['version','kind','profile','source_sha256','packet_sha256','validation_operation_key',
+      'outputs','native_receipt','validation_receipt']) && o.version===1 && o.kind==='native-v1' &&
+    o.profile==='enrichment-resilience-focused' && o.source_sha256===fingerprint(n.source) &&
+    o.packet_sha256===n.packet_sha256 && o.validation_operation_key===b.validation_operation_key &&
+    same(o.outputs,b.outputs) && Object.keys(b.outputs).length>0 &&
+    Object.entries(b.outputs).every(([p,h])=>pathOK(p) && hex(h) &&
+      !['docs/development/','tools/delivery/','tests/delivery/','src/offmenu/delivery/'].some(v=>p.startsWith(v))) &&
+    ref(o.native_receipt) && ref(o.validation_receipt) &&
+    same(o.native_receipt,s.native_receipt_source) && same(o.validation_receipt,s.validation_receipt_source) &&
+    same(s.validation,{operation_key:b.validation_operation_key,status:'succeeded',head:b.head,base:b.base,
+      outputs:b.outputs,capacity_policy_sha256:b.capacity_policy_sha256,child_tree_gone:true,reconcile_required:false}) &&
+    s.publisher_owner===b.owner && s.source_tree===b.tree && s.source_clean===true &&
+    s.policy_sha256===b.policy_sha256 && s.capacity_policy_sha256===b.capacity_policy_sha256 &&
+    s.publication_triggers_actions===false && !s.cancel_requested && same(s.unresolved_findings,[]) &&
+    s.review.head===b.head && s.review.base===b.base && same(s.review.outputs,b.outputs) &&
+    s.review.independent===true && s.review.verdict==='accept' && same(s.review.findings,[]) &&
+    typeof s.review.evidence_id==='string' && s.review.evidence_id.length>0 &&
+    typeof s.review.reviewer==='string' && s.review.reviewer.length>0 &&
+    s.review.author===b.owner && s.review.reviewer!==s.review.author &&
+    ['model','provider','requested_model','requested_provider'].every(k=>
+      typeof s.review[k]==='string' && s.review[k].length>0) &&
+    ((s.review.resolution_status==='unknown' && s.review.resolved_model===null) ||
+      (s.review.resolution_status==='observed' && typeof s.review.resolved_model==='string' && s.review.resolved_model.length>0)) &&
+    ref(s.review.evidence_source) && a.review_sha256===s.review.evidence_source.sha256 &&
+    s.review.evidence_sha256===fingerprint(Object.fromEntries(Object.entries(s.review).filter(([k])=>k!=='evidence_sha256'))));
+  return a;
+}
+
+export function qualifyNativeContinuation(c) {
+  if(!Object.hasOwn(c,'nativeContinuation')) return null;
+  const a=c.nativeContinuation,n=c.snapshot.native_runtime;
+  check(qualifySourceProjection(c) && exact(a,['version','operation_id','unit_sha256','packet_sha256',
+    'claim_sha256','previous_selection_sha256','previous_capability','previous_record_sha256','receipts']) &&
+    a.version===1 && a.operation_id===fingerprint(c.binding) && a.unit_sha256===n.unit_sha256 &&
+    a.packet_sha256===n.packet_sha256 && hex(a.packet_sha256) &&
+    [a.claim_sha256,a.previous_selection_sha256,a.previous_record_sha256].every(v=>hex(v)) &&
+    exact(a.previous_capability,['version','closure_sha256','host_confirmation_sha256']) &&
+    a.previous_capability.version===1 && hex(a.previous_capability.closure_sha256) &&
+    hex(a.previous_capability.host_confirmation_sha256) && Array.isArray(a.receipts) &&
+    a.receipts.length>0 && a.receipts.length<=128 &&
+    a.receipts.every(r=>exact(r,['invocation_id','closure_sha256','receipt_sha256']) &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(r.invocation_id) &&
+      hex(r.closure_sha256) && hex(r.receipt_sha256)) &&
+    new Set(a.receipts.map(r=>r.invocation_id)).size===a.receipts.length);
+  return a;
+}
+
+function qualifyFreshIntegrationFacts(c,facts) {
+  const b=c.binding;
+  check(exact(facts,['head','base','reviews','findings','qualification']) &&
+    facts.head===b.head && facts.base===b.base &&
+    facts.qualification==='facts-only-requires-independent-owner-review-and-thread-resolution' &&
+    Array.isArray(facts.findings) && facts.findings.length===0 && Array.isArray(facts.reviews) &&
+    facts.reviews.every(r=>exact(r,['id','reviewer_id','state','head']) && positive(r.id) &&
+      positive(r.reviewer_id) && r.head===b.head && ['APPROVED','COMMENTED','DISMISSED'].includes(r.state)));
+}
+
+/** Optional sealed association: original reviewed commit, distinct API target.
+ * Git/Journal/unit proof qualification remains with the authenticated owner.
+ * This never relabels the original validation or manufactures a new candidate.
+ */
+export function qualifySourceProjection(c) {
+  const b=c.binding;
+  if(!Object.hasOwn(b,'source_projection')) return null;
+  const p=b.source_projection,s=p?.source,t=p?.target,n=c.snapshot.native_runtime;
+  check(c.version===1 && exact(p,['version','profile','source','target','merge_tree','outputs',
+    'unit_sha256','operation_key','receipt','review_sha256']) && p.version===1 &&
+    p.profile==='identity-client-focused' && exact(s,['head','base','tree','branch']) &&
+    exact(t,['base','tree']) && [s.head,s.base,s.tree,t.base,t.tree,p.merge_tree].every(v=>hex(v,40)) &&
+    s.head===b.head && s.tree===b.tree && s.branch===b.head_branch && t.base===b.base &&
+    same(p.outputs,b.outputs) && p.outputs && Object.getPrototypeOf(p.outputs)===Object.prototype &&
+    Object.entries(p.outputs).length>0 && Object.entries(p.outputs).every(([path,pin])=>
+      pathOK(path) && hex(pin) && !['docs/development/','tools/delivery/','tests/delivery/',
+        'src/offmenu/delivery/'].some(prefix=>path.startsWith(prefix))) &&
+    hex(p.unit_sha256) && hex(p.review_sha256) &&
+    hex(p.operation_key) && p.operation_key===b.validation_operation_key &&
+    exact(p.receipt,['path','sha256']) && hex(p.receipt.sha256) &&
+    typeof p.receipt.path==='string' && /^\/[a-zA-Z0-9_./-]{1,511}$/.test(p.receipt.path) &&
+    !p.receipt.path.includes('//') && !p.receipt.path.split('/').some(v=>v==='.'||v==='..') &&
+    n?.unit_sha256===p.unit_sha256 && n.source?.base===s.base &&
+    n.source?.head===s.head && n.source?.tree===s.tree && n.source?.branch===s.branch &&
+    c.snapshot.source_tree===s.tree &&
+    c.snapshot.validation?.head===s.head && c.snapshot.validation?.base===s.base &&
+    c.snapshot.validation?.operation_key===p.operation_key &&
+    same(c.snapshot.validation?.outputs,p.outputs) &&
+    c.snapshot.review?.head===s.head && c.snapshot.review?.base===s.base &&
+    c.snapshot.review?.independent===true && c.snapshot.review?.verdict==='accept' &&
+    same(c.snapshot.review?.findings,[]));
+  return p;
 }
 export function loadProtectedConfig({io=fs,identity={uid:process.getuid(),euid:process.geteuid(),
   gid:process.getgid(),egid:process.getegid()}}={}) {
@@ -155,6 +285,7 @@ const objectOperation=(kind,expected,body)=>({kind,method:'POST',path:`${ROOT}/g
  */
 export async function qualifyCandidate(c,{readObject,readChangedFile,branchHead}) {
   const b=c.binding;
+  const projection=qualifySourceProjection(c),sourceBase=projection?.source.base ?? b.base;
   check(branchHead===b.head && exact(c.plan,['operations','changedFiles']) &&
     Array.isArray(c.plan.operations) && c.plan.operations.length<=128);
   const object=async(type,id)=>{
@@ -162,10 +293,14 @@ export async function qualifyCandidate(c,{readObject,readChangedFile,branchHead}
     const raw=await readObject(type,id);check(Buffer.isBuffer(raw)&&raw.length<=LIMIT&&objectHash(type,raw)===id);return raw;
   };
   const commit=parseCommit(await object('commit',b.head));
-  check(commit.tree===b.tree && same(commit.parents,[b.base]));
+  check(commit.tree===b.tree && same(commit.parents,[sourceBase]));
   // Base headers can be signed/merge commits; only its immutable tree is needed.
-  const baseRaw=await object('commit',b.base);
+  const baseRaw=await object('commit',sourceBase);
   const baseTree=/^tree ([0-9a-f]{40})\n/.exec(baseRaw.toString('utf8'))?.[1];check(baseTree);
+  if(projection) {
+    const target=await object('commit',b.base);
+    check(/^tree ([0-9a-f]{40})\n/.exec(target.toString('utf8'))?.[1]===projection.target.tree);
+  }
   const operations=[],changedFiles={},seen=new Set();
   const add=operation=>{if(!seen.has(operation.expected)){seen.add(operation.expected);operations.push(operation);}};
   async function trees(head,base,prefix='',depth=0) {
@@ -189,7 +324,8 @@ export async function qualifyCandidate(c,{readObject,readChangedFile,branchHead}
   }
   await trees(commit.tree,baseTree);
   check(Object.keys(changedFiles).length>0 && same(changedFiles,c.plan.changedFiles) &&
-    Object.entries(b.outputs).every(([p,h])=>changedFiles[p]===h));
+    Object.entries(b.outputs).every(([p,h])=>changedFiles[p]===h) &&
+    (!projection || same(changedFiles,b.outputs)));
   operations.push(objectOperation('commit',b.head,commit));
   const tail=c.plan.operations.slice(operations.length);
   check(tail.length>=2 && tail.length<=3 && tail[0].kind==='ref' && tail[1].kind==='create-pr' &&
@@ -215,8 +351,10 @@ function canonicalObject(operation,result) {
   }
   // Verify exact author/committer identity and raw-object SHA returned by GitHub.
   return result.tree?.sha===operation.body.tree &&
-    same(result.parents?.map(p=>p.sha),operation.body.parents) && typeof result.message==='string' &&
-    result.message.replace(/\n?$/, '\n')===operation.body.message.replace(/\n?$/, '\n') &&
+    same(result.parents?.map(p=>p.sha),operation.body.parents) &&
+    // GitHub can omit one final LF; preserve all other message bytes.
+    (result.message===operation.body.message ||
+      (typeof result.message==='string' && result.message+'\n'===operation.body.message)) &&
     ['author','committer'].every(role=>result[role]?.name===operation.body[role].name &&
       result[role]?.email===operation.body[role].email &&
       Date.parse(result[role]?.date)===Date.parse(operation.body[role].date));
@@ -289,6 +427,7 @@ export async function publicationStep({config:c,controller,adapterFactory,qualif
  * Root-admitted exact review facts must still match fresh canonical API facts.
  */
 export async function integrationStep({config:c,controller,adapterFactory,advanceIntegration,readOnly=false}) {
+  const admission=qualifyIntegrationAdmission(c);
   const state=await controller(readOnly?'observe':'status');
   const number=state.publication?.pr_number;
   check(state.publication?.effect==='verified' && positive(number));
@@ -318,8 +457,16 @@ export async function integrationStep({config:c,controller,adapterFactory,advanc
       snapshot.develop_contains_merge=facts.develop_contains_merge;
     } else {
       const facts=await github.readExactHeadReviewFacts();
-      check(hex(c.snapshot.github_review_facts_sha256) &&
-        fingerprint(facts)===c.snapshot.github_review_facts_sha256);
+      if(admission) {
+        qualifyFreshIntegrationFacts(c,facts);
+        snapshot.github_review_facts=structuredClone(facts);
+        snapshot.github_review_facts_sha256=fingerprint(facts);
+        snapshot.integration_admission_sha256=fingerprint(admission);
+        snapshot.automatic_integration_enabled=admission.automatic_integration_enabled;
+      } else {
+        check(hex(c.snapshot.github_review_facts_sha256) &&
+          fingerprint(facts)===c.snapshot.github_review_facts_sha256);
+      }
     }
     return snapshot;
   }
@@ -374,13 +521,15 @@ export function parseNativeRequest(raw) {
   const keys=[...raw.matchAll(/("(?:[^"\\]|\\.)*")\s*:/g)].map(m=>JSON.parse(m[1]));
   check(keys.length===nativeKeys.length && new Set(keys).size===keys.length);
   const request=JSON.parse(raw);reviewWireBytes(request);
-  check(exact(request,nativeKeys) && request.version===1 && ['observe','step'].includes(request.mode));
+  check(exact(request,nativeKeys) && request.version===1 && ['observe','step','publish'].includes(request.mode));
   return request;
 }
 export function qualifyNativeRequest(c,request) {
   reviewWireBytes(request);check(exact(request,nativeKeys) && request.version===1 &&
-    ['observe','step'].includes(request.mode));
+    ['observe','step','publish'].includes(request.mode));
   const n=c.snapshot.native_runtime,b=c.binding,s=n?.source;
+  const projection=qualifySourceProjection(c);
+  if(request.mode==='publish') check(qualifyIntegrationAdmission(c)?.kind==='native-source-reviewed-integration-v1');
   check(exact(n,['issue_id','project_id','owner','unit_sha256','packet_sha256','source']) &&
     hex(n.unit_sha256) && hex(n.packet_sha256) &&
     n.owner===c.logicalOwner && n.owner===b.owner && n.issue_id===b.issue_id &&
@@ -389,13 +538,14 @@ export function qualifyNativeRequest(c,request) {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v)) &&
     s && s.repository===b.repository &&
     (c.version===2 ? same(s,b.candidate.source) && s.branch==='develop' && s.target==='main' :
-      s.branch===b.head_branch && s.base===b.base && s.head===b.head && s.tree===b.tree && s.target==='develop'));
+      s.branch===b.head_branch && s.base===(projection?.source.base ?? b.base) &&
+      s.head===b.head && s.tree===b.tree && s.target==='develop'));
   const identity={operation_id:fingerprint(b),issue_id:n.issue_id,project_id:n.project_id,owner:n.owner,
     unit_sha256:n.unit_sha256,packet_sha256:n.packet_sha256,source_sha256:fingerprint(s)};
   check(Object.entries(identity).every(([key,value])=>request[key]===value));
   return {...identity,phase:c.version===2?'release':'integration'};
 }
-export function nativeJournalStatus(view,release=false) {
+export function nativeJournalStatus(view,release=false,native=false) {
   check(exact(view,['state','claim_current','claim_available']) &&
     typeof view.claim_current==='boolean' && typeof view.claim_available==='boolean');
   const s=view.state;check(s && typeof s.status==='string');
@@ -410,7 +560,8 @@ export function nativeJournalStatus(view,release=false) {
   } else {
     if(s.status==='merge-verified' && s.merge_effect==='verified') return 'verified';
     if(s.merge_effect==='unknown' || s.publication?.effect==='unknown') return 'unknown';
-    if(s.merge_effect==='pending') return s.helper_consumed?'unknown':'pending';
+    if(s.merge_effect==='pending') return s.helper_consumed?'unknown':
+      native && s.status==='merge-intent' && s.publication?.effect==='verified'?'ready':'pending';
     if(s.publication?.effect==='pending') return 'pending';
   }
   return ['prepared','publication-ready','publication-verified','release-tag-intent'].includes(s.status)?'ready':'pending';
@@ -423,8 +574,10 @@ export function nativeJournalStatus(view,release=false) {
 export async function nativePublisherRequest({config:c,request,controller,adapterFactory,qualify}) {
   const identity=qualifyNativeRequest(c,request);
   const release=c.version===2;
+  const native=c.integration_admission?.kind==='native-source-reviewed-integration-v1';
+  const publicationOnly=request.mode==='publish';
   let view=await controller('observe');
-  let status=nativeJournalStatus(view,release);
+  let status=nativeJournalStatus(view,release,native);
   const reconcile=request.mode==='observe' || status!=='ready';
   async function controlled(op,data) {
     if(op==='observe') return (await controller('observe')).state;
@@ -451,12 +604,14 @@ export async function nativePublisherRequest({config:c,request,controller,adapte
     } else if(!release && view.state.publication?.effect==='verified' &&
         (!reconcile || view.state.merge_effect)) {
       if(!reconcile) await qualify();
-      await integrationStep({config:c,controller:controlled,adapterFactory:factory,advanceIntegration,readOnly:reconcile});
+      await integrationStep({config:c,controller:publicationOnly ?
+        ((op,data)=>controlled(op==='step'?'observe-step':op,data)):controlled,
+        adapterFactory:factory,advanceIntegration,readOnly:reconcile || publicationOnly});
     } else if(!release && (!reconcile || ['pending','unknown'].includes(view.state.publication?.effect))) {
       await publicationStep({config:c,controller:controlled,adapterFactory:publicationFactory,
         qualify:reconcile?async()=>{}:qualify,readOnly:reconcile});
     }
-    view=await controller('observe');status=nativeJournalStatus(view,release);
+    view=await controller('observe');status=nativeJournalStatus(view,release,native);
   }
   // Process cleanup is intentionally absent: the caller must wait/reap the
   // fixed child and establish that fact independently of this JSON response.

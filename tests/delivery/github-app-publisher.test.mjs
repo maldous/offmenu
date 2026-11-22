@@ -26,14 +26,14 @@ const codePaths=['tools/delivery/github-app-publisher.mjs','tools/delivery/githu
 const clone=structuredClone;
 const objectOp=(kind,sha,body)=>({kind,method:'POST',path:`${ROOT}/git/${{blob:'blobs',tree:'trees',commit:'commits'}[kind]}`,
   body,readPath:`${ROOT}/git/${{blob:'blobs',tree:'trees',commit:'commits'}[kind]}/${sha}`,expected:sha});
-function fixture() {
+function fixture(message='reviewed candidate\n') {
   const objects=new Map(), raw=Buffer.from('synthetic candidate\n');
   const add=(type,b)=>{const sha=gitHash(type,b);objects.set(sha,{type,raw:b});return sha;};
   const blob=add('blob',raw), empty=add('tree',Buffer.alloc(0));
   const identity=`Dummy <dummy@example.invalid> ${epoch} +0000`;
   const base=add('commit',Buffer.from(`tree ${empty}\nauthor ${identity}\ncommitter ${identity}\n\nbase\n`));
   const tree=add('tree',Buffer.concat([Buffer.from('100644 a.txt\0'),Buffer.from(blob,'hex')]));
-  const head=add('commit',Buffer.from(`tree ${tree}\nparent ${base}\nauthor ${identity}\ncommitter ${identity}\n\nreviewed candidate\n`));
+  const head=add('commit',Buffer.from(`tree ${tree}\nparent ${base}\nauthor ${identity}\ncommitter ${identity}\n\n${message}`));
   const who={name:'Dummy',email:'dummy@example.invalid',date:'2026-10-31T00:00:00+00:00'};
   const binding={version:2,repository:repo.full_name,pr_number:null,
     issue_id:'8daac134-01ab-4a02-a4d2-c0c417d0bd32',owner:'synthetic-owner',
@@ -49,7 +49,7 @@ function fixture() {
     automatic_integration_enabled:true};
   const operations=[objectOp('blob',blob,{content:raw.toString('base64'),encoding:'base64'}),
     objectOp('tree',tree,{tree:[{path:'a.txt',mode:'100644',type:'blob',sha:blob}]}),
-    objectOp('commit',head,{message:'reviewed candidate\n',tree,parents:[base],author:who,committer:who}),
+    objectOp('commit',head,{message,tree,parents:[base],author:who,committer:who}),
     {kind:'ref',method:'POST',path:`${ROOT}/git/refs`,body:{ref:`refs/heads/${binding.head_branch}`,sha:head},
       readPath:`${ROOT}/git/ref/heads/${binding.head_branch}`,expected:null},
     {kind:'create-pr',method:'POST',path:`${ROOT}/pulls`,
@@ -181,7 +181,7 @@ function syntheticHTTP(f,controller) {
       status=options.method==='POST'?201:200;
       if(operation.kind==='blob') data={sha:operation.expected,encoding:'base64',content:body.content};
       else if(operation.kind==='tree') data={sha:operation.expected,truncated:false,tree:body.tree};
-      else if(operation.kind==='commit') data={...body,sha:operation.expected,tree:{sha:body.tree},parents:body.parents.map(sha=>({sha}))};
+      else if(operation.kind==='commit') data={...body,message:body.message.replace(/\n$/,''),sha:operation.expected,tree:{sha:body.tree},parents:body.parents.map(sha=>({sha}))};
       else if(operation.kind==='ref') data={ref:`refs/heads/${f.config.binding.head_branch}`,object:{type:'commit',sha:body.sha}};
       else if(operation.kind==='create-pr') {pr=prValue(body);data=pr;}
       else {Object.assign(pr,{title:body.title,body:body.body});data=pr;}
@@ -567,4 +567,53 @@ test('native integration reconciles a consumed unknown merge by GET even when lo
     adapterFactory:repositoryFactory(net.http),qualify:async()=>{qualified++;throw Error('SYNTHETIC-SOURCE-DRIFT');}});
   assert.equal(result.status,'verified');assert.equal(qualified,1,'GET-only recovery must not requalify or replay');
   assert.equal(net.calls.filter(c=>c.method==='PUT').length,1);
+});
+
+test('commit canonical readback accepts only the exact message or one omitted final LF',()=>{
+  const f=fixture(),op=f.config.plan.operations[2];
+  const exact={...clone(op.body),sha:op.expected,tree:{sha:op.body.tree},
+    parents:op.body.parents.map(sha=>({sha}))};
+  assert.equal(canonicalPublication(op,exact,f.config.binding,null),true);
+  assert.equal(canonicalPublication(op,{...exact,message:op.body.message.slice(0,-1)},f.config.binding,null),true);
+  for(const message of [op.body.message+'\n',op.body.message+'x',op.body.message.slice(0,-2),
+      op.body.message.replace('candidate','Candidate'),op.body.message.slice(0,-1)+'\r',null,42])
+    assert.equal(canonicalPublication(op,{...exact,message},f.config.binding,null),false);
+  for(const change of [r=>r.sha='0'.repeat(40),r=>r.tree.sha='0'.repeat(40),
+      r=>r.parents=[],r=>r.parents[0].sha='0'.repeat(40),
+      r=>r.author.name='Other',r=>r.author.email='other@example.invalid',
+      r=>r.author.date='2026-10-31T00:00:01Z',r=>r.committer.name='Other',
+      r=>r.committer.email='other@example.invalid',r=>r.committer.date='invalid']) {
+    const bad=clone(exact);bad.message=op.body.message.slice(0,-1);change(bad);
+    assert.equal(canonicalPublication(op,bad,f.config.binding,null),false);
+  }
+});
+
+test('consumed unknown commit reconciles projected message by GET without another POST',async t=>{
+  const f=fixture(),ctl=await actualController(t,f),net=syntheticHTTP(f,ctl);
+  await net.step();await net.step();
+  const operation=f.config.plan.operations[2];
+  await ctl('intent',{index:2,action:operation});await ctl('consume',{intent:operation});
+  assert.equal((await ctl.state()).publication.effect,'unknown');
+  const remote={...clone(operation.body),message:operation.body.message.slice(0,-1),
+    sha:operation.expected,tree:{sha:operation.body.tree},parents:operation.body.parents.map(sha=>({sha}))};
+  net.remote.set(operation.readPath,remote);
+  const result=await net.step();assert.equal(result.status,'publication-ready');
+  const state=await ctl.state();assert.equal(state.publication.next,3);assert.equal(state.publication.effect,'ready');
+  assert.equal(net.calls.filter(c=>c.method==='POST'&&c.path===operation.path).length,0);
+});
+
+test('qualified raw commits with multiple terminal LFs accept exactly one omitted LF',async()=>{
+  for(const count of [1,2,3]) {
+    const f=fixture('reviewed candidate'+'\n'.repeat(count));
+    await f.qualify();
+    const op=f.config.plan.operations[2];
+    const exact={...clone(op.body),sha:op.expected,tree:{sha:op.body.tree},
+      parents:op.body.parents.map(sha=>({sha}))};
+    assert.equal(canonicalPublication(op,exact,f.config.binding,null),true);
+    assert.equal(canonicalPublication(op,{...exact,message:op.body.message.slice(0,-1)},
+      f.config.binding,null),true,'one omitted LF from '+count+' terminal LFs');
+    for(const message of [op.body.message+'\n',op.body.message.slice(0,-2),
+        op.body.message.slice(0,-1)+'\r'])
+      assert.equal(canonicalPublication(op,{...exact,message},f.config.binding,null),false);
+  }
 });

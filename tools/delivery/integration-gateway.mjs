@@ -56,20 +56,27 @@ export function reviewWireBytes(value) {
 async function fixedUnitReviewWriter(context) {
   reviewWireBytes(context);
   context = structuredClone(context);
-  if (sha(readFileSync(realpathSync(reviewPython))) !== context.python_sha256) throw Error('local_review_refused');
+  const installed = reviewSource === '/opt/offmenu-stokowski-current/source';
+  const python = installed ? '/opt/offmenu-stokowski-current/venv/bin/python' : reviewPython;
+  const gitTrust = installed ? ['-c',`safe.directory=${reviewSource}`] : [];
+  const gitEnvironment = installed ? {GIT_CONFIG_COUNT:'1',GIT_CONFIG_KEY_0:'safe.directory',GIT_CONFIG_VALUE_0:reviewSource} : {};
+  if (sha(readFileSync(realpathSync(python))) !== context.python_sha256) throw Error('local_review_refused');
   const required = [reviewEntry, 'tools/delivery/integration-gateway.mjs',
     'src/offmenu/delivery/integration.py', 'stokowski_stage',
     'stokowski_adapter','stokowski_worker','stokowski_prepare','stokowski_operations',
     'symphony_capacity','symphony_tasks','symphony_workspace','symphony_codex',
     'symphony_protocol','windmill_runner'].map(n=>n.includes('/')?n:`tools/delivery/${n}.py`);
+  if (context.publisher_review) required.push('tools/delivery/native_publisher_invocation.py');
   if (!/^[0-9a-f]{40}$/.test(context.source_head) ||
       required.some(n=>!context.source_sha256[n])) throw Error('local_review_refused');
-  const git = async args => (await promisify(execFile)('/usr/bin/git', ['-C',reviewSource,...args], {
+  const git = async args => (await promisify(execFile)('/usr/bin/git', [...gitTrust,'-C',reviewSource,...args], {
     env:{PATH:'/usr/bin:/bin',LANG:'C.UTF-8'},timeout:2000,maxBuffer:reviewLimit,encoding:'buffer'
   })).stdout;
   if ((await git(['rev-parse','HEAD'])).toString().trim()!==context.source_head) throw Error('local_review_refused');
+  const policyFiles = ['config/delivery-release-policy.json',
+    'contracts/schemas/delivery-handoff-v1.schema.json','repository-standard.json'];
   for (const [name,hash] of Object.entries(context.source_sha256)) {
-    if (!/^(?:tools\/delivery|src\/offmenu\/delivery)\/[a-z0-9_./-]+$/.test(name) ||
+    if (!(/^(?:tools\/delivery|src\/offmenu\/delivery)\/[a-z0-9_./-]+$/.test(name) || policyFiles.includes(name)) ||
         name.split('/').some(p=>p==='.' || p==='..') ||
         realpathSync(`${reviewSource}/${name}`)!==`${reviewSource}/${name}` ||
         sha(readFileSync(`${reviewSource}/${name}`))!==hash ||
@@ -79,8 +86,8 @@ async function fixedUnitReviewWriter(context) {
     const input = JSON.stringify({version:2,mode,payload,evidence});
     if (Buffer.byteLength(input) > reviewLimit) throw Error('local_review_refused');
     return await new Promise((resolve,reject)=>{
-      const child = spawn(reviewPython, ['-B', `${reviewSource}/${reviewEntry}`], {
-        cwd:reviewSource, shell:false, detached:true, env:{PATH:'/usr/bin:/bin', PYTHONPATH:`${reviewSource}/src`, LANG:'C.UTF-8'},
+      const child = spawn(python, ['-B', `${reviewSource}/${reviewEntry}`], {
+        cwd:reviewSource, shell:false, detached:true, env:{PATH:'/usr/bin:/bin', PYTHONPATH:`${reviewSource}/src`, LANG:'C.UTF-8',...gitEnvironment},
         stdio:['pipe','pipe','pipe']
       });
       let output=[], size=0, failed=false;
@@ -107,7 +114,9 @@ async function fixedUnitReviewWriter(context) {
       if(raw.length>reviewLimit || sha(raw)!==ref.sha256) throw Error('local_review_refused');
       return JSON.parse(raw);
     }
-    const binding = context.completed_native_source ?
+    // The UID1000 fixed writer obtains the original protected binding itself.
+    // This projection is owner-admitted context, not authority for that reader.
+    const binding = context.publisher_review ? context.publisher_review_binding : context.completed_native_source ?
       pinnedJSON(pinnedJSON(context.completed_native_source).integration_binding) :
       context.qualification_source ? pinnedJSON(context.qualification_source).integration_binding :
       JSON.parse(readFileSync(`${context.controller_directory}/binding.json`));
@@ -196,9 +205,18 @@ export async function reviewCompletedNativeValidation({observe, reviewedCurrentU
  * Existing authenticated adapters supply observations. Persisted controller
  * intent precedes mutations; canonical readback alone certifies their effects.
  */
-export async function advanceIntegration({controller, github, linear, observe, unitReviewWriter, reviewedCurrentUnit}) {
+export async function advanceIntegration({controller, github, linear, observe, unitReviewWriter, reviewedCurrentUnit,
+  integrationMode = 'issue-bound'}) {
+  if (!['issue-bound','merge-only'].includes(integrationMode)) throw Error('invalid-integration-mode');
+  // The authenticated caller derives this from the immutable binding. No Linear
+  // adapter is needed for merge-only; refuse even an unexpected typed action.
+  const guard = decision => {
+    if (integrationMode === 'merge-only' && decision.action?.kind === 'update-linear')
+      throw Error('merge-only-linear-action');
+    return decision;
+  };
   let snapshot = await observe();
-  let decision = await controller.step(snapshot);
+  let decision = guard(await controller.step(snapshot));
   // Only the fresh controller qualification may cross this seam; repair and
   // reconciliation decisions never become unit verdicts. Normal flow is unchanged.
   if ((reviewedCurrentUnit || unitReviewWriter) && decision.status === 'merge-intent' &&
@@ -266,7 +284,7 @@ export async function advanceIntegration({controller, github, linear, observe, u
       // Repairs are work packets, never report-supplied executable commands.
       return decision;
     }
-    decision = await controller.step(await observe());
+    decision = guard(await controller.step(await observe()));
   }
   if (decision.action?.kind === 'update-linear') {
     // Defensive bound: do not strand a newly persisted but unconsumed intent.
