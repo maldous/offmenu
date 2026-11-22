@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4092,
-  "arabicTranslated": 643,
-  "arabicMissing": 3449,
+  "messages": 4098,
+  "arabicTranslated": 646,
+  "arabicMissing": 3452,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -1399,6 +1399,13 @@
       "sources": [
         "apps/web/server/handler.mjs",
         "apps/web/server/integrations.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./checkout-browse.js": {
+      "sources": [
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -4233,6 +4240,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Back to checkout": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Back to community": {
       "sources": [
         "apps/web/src/care-ui.js"
@@ -4629,6 +4644,14 @@
         "apps/web/src/data-ui.js"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Browse menus": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Browse source ↗": {
@@ -6829,6 +6852,13 @@
     "Could not load your requests.": {
       "sources": [
         "apps/web/src/care-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Could not look up this barcode. Item kept for review.": {
+      "sources": [
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -14610,6 +14640,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "No details returned for this barcode. Item kept for review.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "No entered dates or estimated reminders due today.": {
       "sources": [
         "apps/web/src/freshness-ui.js"
@@ -17269,7 +17306,8 @@
     },
     "Product not found.": {
       "sources": [
-        "apps/web/server/handler.mjs"
+        "apps/web/server/handler.mjs",
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -24883,7 +24921,6 @@
     },
     "Unknown product kept on your receipt. Keep scanning; review it at the end.": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -25593,6 +25630,14 @@
         "apps/web/assets/index.html"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "View pantry": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Viewer · read kitchen only": {
