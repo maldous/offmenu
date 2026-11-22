@@ -8,7 +8,8 @@ class Node {
  prepend(node){this.children.unshift(node);}
  replaceChildren(...nodes){this.children=nodes;}
  setAttribute(){}
- focus(){this.focusCount=(this.focusCount||0)+1;}
+ focus(){document.activeElement=this;this.focusCount=(this.focusCount||0)+1;}
+ contains(node){return this===node||this.children.some(child=>child.contains(node));}
  add(option){this.options.push(option);}
  addEventListener(name,handler){this.listeners[name]=handler;}
 }
@@ -18,7 +19,7 @@ function fixture(t){
  const node=id=>{if(!nodes.has(id))nodes.set(id,new Node());return nodes.get(id);};
  const install=(key,value)=>{globals[key]=Object.getOwnPropertyDescriptor(globalThis,key);Object.defineProperty(globalThis,key,{configurable:true,value});};
  t.after(()=>{for(const [key,descriptor] of Object.entries(globals))if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];});
- install('document',{getElementById:node,createElement:()=>new Node()});install('setInterval',()=>{});
+ install('document',{activeElement:null,getElementById:node,createElement:()=>new Node()});install('setInterval',()=>{});
  install('Option',class{constructor(text,value){Object.assign(this,{text,value});}});
  install('localStorage',{getItem:k=>stored.get(k),setItem:(k,v)=>stored.set(k,v)});
  node('account-dialog').open=node('recipe-copies').open=true;
@@ -38,7 +39,7 @@ function fixture(t){
   review:()=>node('recipe-copy-inbox').children[0].onclick(),
   release:()=>resolveBody({...message,recipes:[{...recipe,hiddenNotes:'in-app fixture only'}]}),
   revoke:()=>{listed=false;},library:()=>library,recipe,downloads,saved,setLibrary,
-  selectFile:read=>{readLocal=read;const input=node('recipe-copy-import');input.files=[{}];return input.onchange();}};
+  selectFile:read=>{readLocal=read;const input=node('recipe-copy-import');document.activeElement=input;input.files=[{}];return input.onchange();}};
 }
 for(const action of ['cancel','revoke','import'])test('queued preview through account controls: '+action,async t=>{
  const f=fixture(t);await f.open();
@@ -68,6 +69,7 @@ test('portable preview requires explicit confirmation and saves culinary fields 
    ingredients:[{ingredient:'rice',privateNote:'sender'}]}]));
  const preview=f.node('recipe-copy-preview');
  assert.equal(f.saved.length,0);
+ document.activeElement=preview.children[1];
  await preview.children[1].onclick();
  assert.equal(f.saved.length,1);
  assert.equal(f.node('recipe-copy-import').focusCount,1);
@@ -103,7 +105,9 @@ test('portable cancellation invalidates pending reads and prepared previews',asy
  assert.equal(input.focusCount,1);
  await f.selectFile(async()=>pack([f.recipe]));
  const stale=f.node('recipe-copy-preview').children[1];
- f.node('recipe-copy-preview').children[2].onclick();
+ const cancel=f.node('recipe-copy-preview').children[2];
+ document.activeElement=cancel;
+ cancel.onclick();
  await stale.onclick();
  assert.equal(input.focusCount,2);
  assert.deepEqual(f.saved,[]);
@@ -134,5 +138,20 @@ test('terminal portable affordance does not move focus after the panel closes',a
  f.view.reset();
  awaitFile.resolve(pack([f.recipe]));await reading;
  assert.equal(f.node('recipe-copy-import').focusCount,undefined);
+ assert.deepEqual(f.saved,[]);
+});
+
+test('late portable read failure does not take focus from a sibling control',async t=>{
+ const f=fixture(t);await f.open();
+ const pending=Promise.withResolvers();
+ const reading=f.selectFile(()=>pending.promise);
+ const sibling=f.node('other-account-control');
+ sibling.focus();
+ pending.reject(Error('Unreadable fixture'));
+ await reading;
+ assert.equal(document.activeElement,sibling);
+ assert.equal(f.node('recipe-copy-import').focusCount,undefined);
+ assert.match(f.node('recipe-copy-status').textContent,/Unreadable fixture/);
+ assert.equal(f.node('recipe-copy-preview').children.length,0);
  assert.deepEqual(f.saved,[]);
 });

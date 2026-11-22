@@ -12,8 +12,10 @@ export function setupRecipeCopies({identity,available,onlineAccount,recipes,save
  const button=(label,click)=>{const node=element('button',label);node.type='button';node.className='outline';node.onclick=click;return node;};
  function cancel(){requests.cancel();activeMessage=null;preview.replaceChildren();file.value='';}
  function closePortable(){
+  const active=document.activeElement;
+  const ownsFocus=active===file||preview.contains(active);
   cancel();
-  if(dialog.open&&panel.open&&!file.disabled&&available())file.focus();
+  if(ownsFocus&&dialog.open&&panel.open&&!file.disabled&&available())file.focus();
  }
  function reset(){file.disabled=true;generation++;refreshId++;cancel();controls.replaceChildren();inbox.replaceChildren();status.textContent='';}
  const pref=()=> 'offmenu-recipe-notices-'+(onlineAccount()||'local');
