@@ -1,4 +1,5 @@
 import {readRecipeAvailability} from './recipe-availability.js';
+import {setupCheckoutBrowse} from './checkout-browse.js';
 import {loadPriceObservations,renderSavedPriceObservations} from './saved-price-observations.js';
 import {PUBLIC_SCANNER_HANDOFF,SCANNER_COMPLETION,parsePublicScannerHandoff,publicHandoffFingerprint,validateScannerHandoffReceipts} from './scanner-kitchen-handoff.js';
 import {localizedField,localizedLotName,displayName,multilingualSearchText,normalizeSearchText,showLocalized,showUserText} from './content-locale.js';
@@ -396,6 +397,12 @@ if(user||lifecycleFixture||pendingScannerImport)openWorkspace();if(pendingScanne
 
 if(!lifecycleFixture)await access.checkConsent();
 
+if(!lifecycleFixture&&location.pathname==='/')setupCheckoutBrowse({
+ $,
+ getScope:()=>!user&&!demoMode&&!sharing.active()?{key:KEY,identity:requestIdentity,epoch:planScopeEpoch,session}:null,
+ setView,hasDialog:()=>!!document.querySelector('dialog[open]'),
+ observe:render=>{const observer=new MutationObserver(render);for(const view of ['workspace','checkout-page','meals-page','shelves-page'])observer.observe($(view),{attributes:true,attributeFilter:['hidden']});},
+});
 if(!lifecycleFixture&&new URLSearchParams(location.search).get('import')==='starter'){try{const pending=JSON.parse(sessionStorage.getItem('offmenu-starter-import')||'null');if(pending){if(!sharing.canWrite())throw Error(t('Open an editable kitchen before importing this starter.'));if(!/^[A-Z]{2}$/.test(pending.country)||!Array.isArray(pending.foods)||pending.foods.length>100||pending.foods.some(x=>typeof x!=='string'||x.length>200))throw Error(t('Invalid country starter'));profile.shopping=profile.shopping||[];for(const name of pending.foods){const id='starter:'+pending.country+':'+normalize(name);if(!profile.shopping.some(x=>x.id===id))profile.shopping.push({id,name,amount:'Choose quantity · '+pending.country+' editorial starter',checked:false});}persistProfile();sessionStorage.removeItem('offmenu-starter-import');openWorkspace();setView('integrations');}}catch(e){syncStatus(e.message,'pending');}}
 
 recipeLibrary=lifecycleFixture?{refresh(){}}:setupRecipeLibrary({today,inventory:()=>menuInventory(),download:fileDownload,saveRecipe:recipe=>{if(!sharing.canWrite())throw Error(t('Open an editable kitchen before saving a recipe.'));recipes=validateRecipes([...new Map([...recipes,recipe].map(r=>[r.id,r])).values()]);localStorage.setItem(RECIPES,JSON.stringify(recipes));markDirty();findMeals();}});

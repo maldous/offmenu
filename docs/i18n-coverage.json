@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4092,
-  "arabicTranslated": 643,
-  "arabicMissing": 3449,
+  "messages": 4096,
+  "arabicTranslated": 646,
+  "arabicMissing": 3450,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -1399,6 +1399,13 @@
       "sources": [
         "apps/web/server/handler.mjs",
         "apps/web/server/integrations.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./checkout-browse.js": {
+      "sources": [
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -4233,6 +4240,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Back to checkout": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Back to community": {
       "sources": [
         "apps/web/src/care-ui.js"
@@ -4629,6 +4644,14 @@
         "apps/web/src/data-ui.js"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Browse menus": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Browse source ↗": {
@@ -25593,6 +25616,14 @@
         "apps/web/assets/index.html"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "View pantry": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Viewer · read kitchen only": {
