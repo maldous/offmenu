@@ -41,3 +41,30 @@ test('late poll membership revocation cannot close a newer kitchen',async t=>{co
 test('same-account resume applies saved viewer kitchen and preserves private preferences',async t=>{const f=fixture(t);f.storage.set('synthetic-alice-inventory-shared-session',JSON.stringify({selected:kitchen('a'),original:state('private')}));await f.sharing.resume();assert.equal(f.sharing.active(),true);assert.equal(f.sharing.canWrite(),false);assert.match(f.getState().inventory[0].id,/kitchen-a/);assert.equal(f.getState().profile.privatePreference,'retained');});
 test('late invitation body cannot expose a code after reset',async t=>{const f=fixture(t);f.setHandler(url=>url==='/api/kitchens'?{ok:true,json:async()=>({kitchens:[kitchen('a','owner')]})}:undefined);await f.sharing.render();f.click('Synthetic a');await settle();const d=f.delay('/invites');const pending=f.click('Create a private invitation code');await settle();f.sharing.reset();await f.sharing.render();d.resolve({token:'synthetic-code'});await pending;assert.equal(f.all().some(n=>n.tag==='textarea'),false);});
 test('old selection cannot overwrite a reset and same-kitchen resume generation',async t=>{const f=fixture(t);await f.sharing.render();const d=f.delay('/state');f.click('Synthetic a');await settle();f.sharing.reset();f.storage.set('synthetic-alice-inventory-shared-session',JSON.stringify({selected:kitchen('a'),original:state('private')}));f.setHandler(()=>undefined);await f.sharing.resume();const count=f.applied.length,writes=f.writes.length;d.resolve({state:state('stale-same-kitchen'),revision:1});await settle();assert.equal(f.applied.length,count);assert.equal(f.writes.length,writes);assert.notEqual(f.getState().inventory[0].id,'stale-same-kitchen');});
+
+test('opening and leaving a kitchen preserves the recipient library and subsequent private edits',async t=>{
+ const f=fixture(t),own={id:'same',title:'My recipe'},foreign={id:'same',title:'Another account'};
+ f.setState({...state('private'),recipes:[own]});
+ f.setHandler(url=>url.endsWith('/state')?{ok:true,json:async()=>({state:{...state('shared'),recipes:[foreign]},revision:1})}:undefined);
+ await f.sharing.render();
+ await f.click('Synthetic a');
+ assert.deepEqual(f.getState().recipes,[own]);
+ const edited={...own,title:'My revision'};
+ f.setState({...f.getState(),recipes:[edited]});
+ await f.click('Return to my private kitchen');
+ assert.deepEqual(f.getState().recipes,[edited]);
+ assert.equal(f.getState().inventory[0].id,'private');
+});
+
+test('resuming a legacy session recovers the original account library once',async t=>{
+ const f=fixture(t),own={id:'private'},edited={id:'edited'};
+ f.storage.set('synthetic-alice-inventory-shared-session',JSON.stringify({
+  selected:kitchen('a'),original:{...state('private'),recipes:[own]}
+ }));
+ f.setState({...state('shared'),recipes:[{id:'from-old-kitchen'}]});
+ await f.sharing.resume();
+ assert.deepEqual(f.getState().recipes,[own]);
+ f.setState({...f.getState(),recipes:[edited]});
+ await f.sharing.resume();
+ assert.deepEqual(f.getState().recipes,[edited]);
+});
