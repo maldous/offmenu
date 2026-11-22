@@ -151,9 +151,17 @@ $('restore').onchange=async()=>{const started=requestIdentity;try{
 const resetRecipeImport = setupRecipeImport({
  input: $('recipe-import'), status: $('recipe-import-status'), titles: $('recipe-import-titles'),
  save: $('recipe-import-save'), cancel: $('recipe-import-cancel'),
- store(imported) {
+ getDestination() {
   if (sharing.active()) throw Error(t('Open your private kitchen to import recipes.'));
-  const next = validateRecipes([...new Map([...recipes, ...imported].map(recipe => [recipe.id, recipe])).values()]);
+  const raw = localStorage.getItem(RECIPES);
+  return {key:RECIPES, raw, records:raw === null ? [...recipes] : validateRecipes(JSON.parse(raw))};
+ },
+ store(imported, destination) {
+  if (sharing.active()) throw Error(t('Open your private kitchen to import recipes.'));
+  if (RECIPES !== destination.key || localStorage.getItem(RECIPES) !== destination.raw) {
+    throw Error(t('The recipe library changed. Choose the file again.'));
+  }
+  const next = validateRecipes([...destination.records, ...imported]);
   localStorage.setItem(RECIPES, JSON.stringify(next));
   recipes = next;
   markDirty();

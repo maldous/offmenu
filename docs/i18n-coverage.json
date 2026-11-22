@@ -1,8 +1,8 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4041,
-  "arabicTranslated": 578,
+  "messages": 4044,
+  "arabicTranslated": 581,
   "arabicMissing": 3463,
   "arabicComplete": false,
   "excludedTechnical": {
@@ -23547,12 +23547,29 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "The file contains a conflicting recipe ID. Nothing will be changed.": {
+      "sources": [
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-import.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "The owner must retain ownership": {
       "sources": [
         "apps/web/server/kitchens.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "The recipe library changed. Choose the file again.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-import.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "The retained scanner could not open in this tab. Nothing was added to inventory.": {
       "sources": [
@@ -23567,6 +23584,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "These recipes are already in your library. Nothing will be changed.": {
+      "sources": [
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-import.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Thing": {
       "sources": [
