@@ -100,8 +100,8 @@ const scanner=setupScanner({storage:localStorage,
 function editInventoryLot(item){
  let dialog=$('inventory-edit-dialog');
  if(!dialog){
-  dialog=document.createElement('dialog');dialog.id='inventory-edit-dialog';
-  dialog.innerHTML='<form id="inventory-edit-form"><h2>Edit pantry item</h2><p>Personal measurements and ingredient choice need review. Source claims are not dietary certification.</p><label>Product name<input name="name" required maxlength="240"></label><label>Ingredient for recipes<input name="ingredient" required maxlength="160"></label><label>Known quantity<input name="quantity" type="number" min="0" step="any" required></label><label>Unit<select name="unit"><option value="g">g</option><option value="ml">ml</option><option value="count">count</option></select></label><label>Expiry entered by you<input name="expires" type="date"></label><label>Storage area<input name="area" required maxlength="60"></label><label>Shelf / container<input name="shelf" required maxlength="60"></label><label><input name="reviewed" type="checkbox"> I reviewed the ingredient and amount for recipe matching</label><p id="inventory-edit-error" role="status"></p><div><button type="submit">Save item</button><button type="button" id="inventory-edit-cancel">Cancel</button></div></form>';
+  dialog=document.createElement('dialog');dialog.id='inventory-edit-dialog';dialog.setAttribute('aria-labelledby','inventory-edit-title');
+  dialog.innerHTML='<form id="inventory-edit-form"><h2 id="inventory-edit-title">Edit pantry item</h2><p>Personal measurements and ingredient choice need review. Source claims are not dietary certification.</p><label>Product name<input name="name" required maxlength="240"></label><label>Ingredient for recipes<input name="ingredient" required maxlength="160"></label><label>Known quantity<input name="quantity" type="number" min="0" step="any" required></label><label>Unit<select name="unit"><option value="g">g</option><option value="ml">ml</option><option value="count">count</option></select></label><label>Expiry entered by you<input name="expires" type="date"></label><label>Storage area<input name="area" required maxlength="60"></label><label>Shelf / container<input name="shelf" required maxlength="60"></label><label><input name="reviewed" type="checkbox"> I reviewed the ingredient and amount for recipe matching</label><p id="inventory-edit-error" role="status"></p><div><button type="submit">Save item</button><button type="button" id="inventory-edit-cancel">Cancel</button></div></form>';
   document.body.append(dialog);$('inventory-edit-cancel').onclick=()=>dialog.close();
  }
  const form=$('inventory-edit-form');for(const key of ['name','ingredient','quantity','unit','expires'])form.elements[key].value=item[key]??'';
@@ -222,6 +222,13 @@ $('exit-demo').onclick=()=>{demoMode=false;switchAccount(user);location.reload()
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=()=>$(b.dataset.close).close();
 for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('click',e=>{if(e.target===dialog){const r=dialog.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();}});
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>setView(b.dataset.view);
+document.querySelector('.app-tabs').addEventListener('focusin',event=>{
+ const button=event.target,nav=event.currentTarget;
+ if(!button.matches('button[data-view]:focus-visible')||nav.scrollWidth<=nav.clientWidth)return;
+ const outer=nav.getBoundingClientRect(),inner=button.getBoundingClientRect(),edge=3;
+ const left=inner.left-outer.left-edge,right=inner.right-outer.right+edge;
+ if(left<0||right>0)nav.scrollBy({left:left<0?left:right,behavior:'instant'});
+});
 for(const b of document.querySelectorAll('[data-area]'))b.onclick=()=>setArea(b.dataset.area);
 $('mode-shelf').onclick=()=>setMode('shelf');$('mode-shopping').onclick=()=>setMode('shopping');$('mode-waste').onclick=()=>setMode('waste');$('start-checkout').onclick=startCheckout;
 $('change-shelf').onclick=()=>{stop();$('checkout-run').hidden=true;$('checkout-setup').hidden=false;setLocalizedText($('start-checkout'),session?.items.length?t('Resume or start checkout ↗'):t('Open my checkout ↗'));};
