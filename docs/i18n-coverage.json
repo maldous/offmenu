@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
-  "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "messages": 4045,
+  "arabicTranslated": 588,
+  "arabicMissing": 3457,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -3412,6 +3412,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Advertising": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Advertising requires an approved site, slot and configured TCF consent.": {
       "sources": [
         "apps/web/server/service-config.mjs"
@@ -3729,6 +3736,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Analytics": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Analytics requires a configured Zaraz consent purpose.": {
       "sources": [
@@ -7580,6 +7594,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Diagnostics": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Diagnostics hourly limit": {
       "sources": [
@@ -13452,6 +13473,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Manage privacy preferences": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Managed hosting is required.": {
       "sources": [
         "apps/web/server/service-config.mjs"
@@ -16795,10 +16824,27 @@
     },
     "Privacy": {
       "sources": [
+        "apps/web/src/locales/ar.js",
         "apps/web/src/services-ui.js"
       ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Privacy & cookies": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Privacy preferences": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Private appeal encryption is unavailable.": {
       "sources": [
@@ -19424,10 +19470,11 @@
     },
     "Revoke all optional services": {
       "sources": [
+        "apps/web/src/locales/ar.js",
         "apps/web/src/services-ui.js"
       ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Revoke an existing connection before creating more.": {
       "sources": [
@@ -19919,10 +19966,11 @@
     },
     "Save service choices": {
       "sources": [
+        "apps/web/src/locales/ar.js",
         "apps/web/src/services-ui.js"
       ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Save serving": {
       "sources": [
@@ -20904,10 +20952,11 @@
     },
     "Service choices saved.": {
       "sources": [
+        "apps/web/src/locales/ar.js",
         "apps/web/src/services-ui.js"
       ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Service configuration is too large.": {
       "sources": [
@@ -20954,10 +21003,11 @@
     },
     "Services, privacy & support": {
       "sources": [
+        "apps/web/src/locales/ar.js",
         "apps/web/src/services-ui.js"
       ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Serving event ID required": {
       "sources": [
@@ -22537,6 +22587,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Support": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Support email": {
       "sources": [
         "apps/web/server/service-config.mjs",
@@ -23671,6 +23728,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "This privacy notice is available in English only.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "This provider adapter is not implemented yet.": {
       "sources": [

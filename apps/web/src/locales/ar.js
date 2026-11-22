@@ -1,5 +1,18 @@
 // Source text is preserved when a translation is not yet available.
 export const ARABIC = Object.freeze({
+  "Privacy & cookies":"الخصوصية وملفات تعريف الارتباط",
+  "Privacy preferences":"تفضيلات الخصوصية",
+  "Manage privacy preferences":"إدارة تفضيلات الخصوصية",
+  "This privacy notice is available in English only.":"إشعار الخصوصية هذا متاح باللغة الإنجليزية فقط.",
+  "Services, privacy & support":"الخدمات والخصوصية والدعم",
+  "Privacy":"الخصوصية",
+  "Analytics":"التحليلات",
+  "Diagnostics":"التشخيص",
+  "Support":"الدعم",
+  "Advertising":"الإعلانات",
+  "Save service choices":"حفظ خيارات الخدمات",
+  "Revoke all optional services":"إلغاء كل الخدمات الاختيارية",
+  "Service choices saved.":"حُفظت خيارات الخدمات.",
   'Offline resource unavailable':'المورد غير متاح دون اتصال',
   'Translation is stale; showing the original source text.':'الترجمة قديمة؛ يُعرض نص المصدر الأصلي.',
   'Common corpus graph loaded for local preview. Source identities, citations and quantities are preserved; nothing is saved.':'تم تحميل بيانات المجموعة للمعاينة المحلية. تبقى هويات المصادر والاستشهادات والكميات كما هي؛ لم تُحفظ أي تغييرات.',
