@@ -1,7 +1,12 @@
-# Repository standard 2.3.1
+# Repository standard 2.5.6
 
-Status: adopted through reviewed integration after independent source review and
-real retained-extraction validation. Changes enter `develop`
+Version 2.5.6 adds the Impeccable product record and shared workflow settings
+described in [ADR 0016](../adr/0016-impeccable-project-context.md). It builds
+on the 2.5.5 runtime-installation candidate, preserving the 2.5.4
+environment-policy distribution candidate and the 2.5.3 merge-only amendment
+candidate based on accepted source 349dbf9. Previous standard status: adopted
+through reviewed integration after independent source review and real
+retained-extraction validation. Changes enter `develop`
 through the reviewed GitFlow integration process. The machine-readable contract is
 [`repository-standard.json`](../../repository-standard.json). This document
 explains decisions; historical handovers do not override it.
@@ -81,7 +86,12 @@ Before acceptance, record the base/head, exact changed paths, check results,
 unrun checks and blockers. A clean checkout, pushed commit or preserved source
 is not proof that application behavior works. Confirm the remote feature ref
 and reviewed file content after pushing. Merge feature work into `develop`
-through review; promote accepted `develop` to `main` through release review.
+through review. Freeze the accepted release candidate from `develop`, and promote
+that exact candidate through `release/candidate-<candidate fingerprint>` to
+`main` with separate release review. Exhaustive release checks remain bound to
+the candidate's source, tree and artifacts while `develop` advances. A repair
+creates a new candidate; it never rewrites prior evidence. Verify the resulting
+`main` tree and immutable release tag. Keep `main` static between approved releases.
 Never merge unqualified historical work simply because its branch exists.
 
 The workflows inspected at adoption are manual, except the narrowly scoped
@@ -145,3 +155,64 @@ Standard 2.3.1 adds the bounded completed-native evidence consumer in
 native admission, coding receipt, Engine validation and completed integration
 retain distinct identities. This does not create a Journal, replay execution,
 close a parent outcome, or grant new publication, provider or service authority.
+
+## Native-platform harness and frozen releases
+
+Standard 2.4.0 adopts the source and ownership contract in
+[ADR 0009](../adr/0009-native-platform-harness.md) and
+[`delivery-release-policy.json`](../../config/delivery-release-policy.json).
+Linear retains outcomes and dependencies, Stokowski admitted coding, LangGraph
+finite workflow state, Windmill deterministic jobs, and GitHub source/review and
+release facts. Shared handoffs preserve distinct origins and original operation
+identities; an uncertain effect must be reconciled before another write.
+
+Coherent source review and meaningful validation precede installation. The
+[adoption procedure](../development/native-harness-adoption.md) retains original
+installer receipts, rollback custody and actual host confirmations. Component
+tests, source integration and a service start do not establish useful BAU or
+legacy retirement. Exact installed, active and functional evidence is required
+before retiring the obsolete lane. This source standard grants no product
+deployment, CIX execution, Actions, new credentials or spend.
+
+## Conditional validation source activation
+
+[ADR 0011](../adr/0011-conditional-independent-validation.md) records separate
+owner adoption of integration policy v2, integrated into `develop` by PR #217.
+Its exact reviewed bytes are in `integration-policy.json`. Exact-source candidates
+with independently reviewed, explicitly
+Foo-independent scope may use an independent cloud receipt. Foo-dependent or
+unclassified work still requires Windmill. Historical v1/v2 bindings retain their
+existing semantics. This source activation changes no installed publisher, host
+or security configuration and cannot certify its own integration.
+
+## Shared agent instructions
+
+[ADR 0014](../adr/0014-environment-owned-operating-policy.md) changes shared
+instruction distribution to an optional environment-owned UIF policy 2.0.0
+bundle and an OffMenu profile reference. Project source/toolchain/review contracts
+remain self-contained. Source adoption and actual environment installation are
+separate. The previous full local policy and manifest remain unchanged in
+`docs/agents/history/`.
+
+[ADR 0010](../adr/0010-shared-worker-policy.md) and
+[ADR 0012](../adr/0012-cloud-routing-policy-1-2.md) retain the historical local-copy
+decisions. Their independent cloud/scoped MCP distinctions remain applicable.
+The distribution amendment changes no runtime capacity, typed admission,
+resource, review, integration or publication authority.
+
+## Explicit merge-only existing PRs
+
+[ADR 0013](../adr/0013-merge-only-existing-pr.md) proposes the narrow amendment
+to ADR 0005's issue-association requirement. A v4 existing-PR binding may select
+`integration_mode: "merge-only"` with an explicit `issue_id: null` only after
+this amendment/controller is accepted through its separately authorized bootstrap.
+Such a binding rejects project/full-issue acceptance fields, never publishes or
+completes Linear work, and ends at canonical `merge-verified`. Existing issue-bound
+records and their fingerprints are unchanged. No candidate can adopt itself.
+
+## Explicit Windmill runtime installation
+
+[ADR 0015](../adr/0015-explicit-windmill-runtime-installation.md) defines the
+proposed explicit installed `.offmenu-runtime/` location. It preserves private
+`.delivery/` staging and existing runtime holds until a verified consumer handoff.
+The source candidate does not install, select, or activate that runtime.
