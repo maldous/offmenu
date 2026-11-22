@@ -33,13 +33,22 @@ function normalizedItem(item){
  return {operationId:item.operationId,barcode:item.barcode,name:item.name,brand:item.brand,publicProductReference:copyPublicProductReference(item.publicProductReference,item.barcode)};
 }
 export function publicHandoffFingerprint(item){return JSON.stringify(normalizedItem(item));}
+export function retainedHandoffFingerprint(item){
+ const ref=item.sourceObservationReference;
+ return JSON.stringify({
+  schema:'offmenu-scanner-kitchen-handoff/1',operationId:item.operationId,barcode:item.barcode,
+  sourceId:item.sourceId,releaseId:item.releaseId,name:item.name,brand:item.brand,
+  sourceObservationReference:ref
+ },(key,value)=>value&&typeof value==='object'&&!Array.isArray(value)
+  ?Object.fromEntries(Object.keys(value).sort().map(k=>[k,value[k]])):value);
+}
 export function validateScannerHandoffReceipts(value,operations){
  if(value===undefined)return {};
  if(!value||typeof value!=='object'||Array.isArray(value))throw Error('Scanner handoff receipt history is invalid.');
  const result={};
  for(const [id,fingerprint] of Object.entries(value)){
   if(!uuid(id)||!operations.includes(id)||typeof fingerprint!=='string'||fingerprint.length>HANDOFF_LIMIT)throw Error('Scanner handoff receipt history is invalid.');
-  const item=JSON.parse(fingerprint);if(item.operationId!==id||publicHandoffFingerprint(item)!==fingerprint)throw Error('Scanner handoff receipt history is invalid.');
+  const item=JSON.parse(fingerprint);const canonical=item.schema==='offmenu-scanner-kitchen-handoff/1'?retainedHandoffFingerprint(item):publicHandoffFingerprint(item);if(item.operationId!==id||canonical!==fingerprint)throw Error('Scanner handoff receipt history is invalid.');
   result[id]=fingerprint;
  }
  return result;

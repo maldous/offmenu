@@ -162,7 +162,7 @@ test('scope change invalidates an open editor and controls remain in existing lo
  const sharingSetup=ast.body.find(n=>n.type==='VariableDeclaration'&&n.declarations.some(d=>d.id.name==='sharing'));
  const callback=sharingSetup.declarations[0].init.arguments[0].properties.find(p=>p.key.name==='onScopeChange').value;
  const f=fixture();f.open();
- Object.assign(f.context,{autoSync:{resume(){}},sharing:{active:()=>false,canWrite:()=>true}});
+ Object.assign(f.context,{resetPantryDrafts(){},discardBasketLookups(){},session:null,openWorkspace(){},autoSync:{resume(){}},sharing:{active:()=>false,canWrite:()=>true}});
  f.$('workspace').classList={toggle(){}};
  vm.runInContext('('+source.slice(callback.start,callback.end)+')()',f.context);
  f.save();assert.equal(f.writes.length,0);assert.match(f.$('member-notice').textContent,/changed/);

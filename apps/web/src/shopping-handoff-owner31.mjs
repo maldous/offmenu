@@ -35,7 +35,17 @@ export function createShoppingHandoff({read, now, helper}) {
     if (!required(req.id) || req.kind !== 'retailer' || !required(req.destinationId)) throw Error('Retailer proposal required');
     if (!state.data || !Array.isArray(state.bindings)) throw Error('Source bindings required');
     const {profile, recipes, inventory, products, date, usePantry} = state.data;
-    const items = shoppingItems(profile, recipes, inventory, products, date, usePantry).filter(item => !item.checked);
+    // Existing handoff callers predate named lists and supply reviewed line
+    // bindings for the old checklist. Keep their undated items available on
+    // that contract. Modern callers bind the particular list in their readback.
+    const listId = state.data.listId;
+    const rows = shoppingItems(profile, recipes, inventory, products, date, usePantry, listId);
+    if (listId === undefined && !profile.shoppingLists) {
+      const previouslyChecked = new Set(profile.shoppingChecked || []);
+      for (const row of rows) row.checked ||= previouslyChecked.has(row.id);
+      if (profile.shopping?.length) rows.push(...shoppingItems(profile, recipes, inventory, products, date, usePantry, 'legacy'));
+    }
+    const items = rows.filter(item => !item.checked);
     if (!items.length || items.length > 100 || new Set(items.map(i => i.id)).size !== items.length) throw Error('Supply 1–100 unique uncollected shopping lines');
     const records = new Map();
     const lines = items.map(item => {
@@ -52,7 +62,7 @@ export function createShoppingHandoff({read, now, helper}) {
         uncertainty:item.quantity == null || !item.unit ? ['Source quantity/unit unresolved'] : [], sourceRecordIds:bindings.map(b => b.record.id)};
     });
     const draft = {id:req.id, scope:JSON.stringify([state.accountId,state.kitchenId]), revision:state.revision, kind:'retailer', records:[...records.values()],
-      detail:{destinationId:req.destinationId, sessionEpoch:state.sessionEpoch, date, usePantry, lines}};
+      detail:{destinationId:req.destinationId, sessionEpoch:state.sessionEpoch, date, usePantry, ...(listId===undefined?{}:{listId}), lines}};
     return {draft, options:{now:now(), policies:state.policies, market:profile.country || ''}};
   }
   return {

@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {writeKitchenEntries} from '../../apps/web/src/kitchen-storage.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -27,13 +28,13 @@ function fixture(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'offmenu-scan
 function harness(store,tab,{writable=true,key='generated-pantry-A',owner=null,restore=false}={}){
  const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
  const ctx={...handoff,$,crypto,Date,URLSearchParams,TextEncoder,KEY:key,PROFILE:'generated-profile-A',PRODUCTS:'generated-products-A',SELECTIONS:'generated-selections-A',requestIdentity:{owner},applicationDefaults:{batches:[],locations:[]},authResolved:false,syncReady:false,applyFeedbackSettings(){},
- session:null,pendingScannerImport:null,scannerHandoffOperations:[],scannerHandoffReceipts:{},scannerHandoffStateValid:true,KITCHEN_HANDOFF:handoff.SCANNER_HANDOFF_KEY,lifecycleFixture:false,location:{search:'?scan=staged'},
+ session:null,pendingScannerImport:null,pendingScannerScope:null,scannerHandoffOperations:[],scannerHandoffReceipts:{},scannerHandoffStateValid:true,KITCHEN_HANDOFF:handoff.SCANNER_HANDOFF_KEY,lifecycleFixture:false,location:{search:'?scan=staged'},
  lots:JSON.parse(store.getItem(key)||'[]').map(validateLot),profile:JSON.parse(store.getItem('generated-profile-A')||'{"batches":[],"locations":[]}'),products:{},feedback:{},latestAcceptedId:null,selectedMode:'shopping',selectedArea:'Pantry',demoMode:false,user:null,lastReceipt:null,editingId:null,
- document:{createElement:()=>new Element(),querySelectorAll:()=>[]},window:{scrollTo(){}},localStorage:store,sessionStorage:tab,sharing:{canWrite:()=>writable},syncStatus(){},
+ document:{createElement:()=>new Element(),querySelectorAll:()=>[]},window:{scrollTo(){}},localStorage:store,sessionStorage:tab,sharing:{canWrite:()=>writable,kitchenId:()=>null},getKitchenScope:()=>ctx.KEY,checkoutLookups:new WeakMap(),AbortController,writeKitchenEntries,syncStatus(){},
  finishInventory,makeAutoLot,locationKey,validateLot,validSourceObservationReference,reconcileCookedStock,t,setLocalizedText,getLanguage,
  localizedLotName:item=>({value:item.name}),localizedField:(item,key='name')=>({value:item[key]}),showLocalized:(el,value)=>{el.textContent=value.value;},suggest:()=>'',
  markDirty(){},stop(){},setView(){},showRun(){},beep(){},pantry(){},findMeals(){},scanFeedback(){},displayAccepted(){},msg(value){ctx.message=value;},persistProfile(){},DEFAULT_LOCATIONS:[],confirm:()=>false,getProduct(){throw Error('No provider calls in generated persistence checks');}};
- const names=['draftKey','saveDraft','readScannerImport','completeScannerHandoff','scannerScopeMatches','today','save','canEditCheckout','autoAccept','trustedIngredient','mappedIngredient','openWorkspace','startCheckout','renderBasket','saveReceipt','renderFinalReceipt','editReceiptItem','loadProfile'];
+ const names=['commitKitchenChanges','discardBasketLookups','voidBasketItems','draftKey','saveDraft','readScannerImport','completeScannerHandoff','scannerScopeMatches','today','save','canEditCheckout','autoAccept','trustedIngredient','mappedIngredient','openWorkspace','startCheckout','renderBasket','renderFinalReceipt','editReceiptItem','loadProfile'];
  const functions=nodes.filter(n=>n.type==='FunctionDeclaration'&&names.includes(n.id.name));
  const handlers=nodes.filter(n=>n.type==='ExpressionStatement'&&n.expression.type==='AssignmentExpression'&&n.expression.left.type==='MemberExpression'&&n.expression.left.object.type==='CallExpression'&&['confirm-finish','finish-checkout','add'].includes(n.expression.left.object.arguments[0]?.value));
  vm.createContext(ctx);vm.runInContext([...functions,...handlers].map(n=>app.slice(n.start,n.end)).join('\n'),ctx);
@@ -71,9 +72,9 @@ test('actual receiver, Correct and finish callbacks persist only after review, r
  const next=harness(new DiskStorage(store.file),new DiskStorage(tab.file),{restore:true});assert.equal(next.ctx.lots.length,2);assert.equal(next.ctx.lots[0].publicProductReference.schema,handoff.PUBLIC_PRODUCT_REFERENCE);stage(next,tab);assert.equal(next.ctx.session,null);assert.equal(JSON.parse(store.getItem(next.ctx.KEY)).length,2);
  const conflict={schema:handoff.PUBLIC_SCANNER_HANDOFF,items:[{...inputs[0],name:'Conflicting replay'}]};tab.setItem(handoff.SCANNER_HANDOFF_KEY,JSON.stringify(conflict));next.ctx.pendingScannerImport=next.ctx.readScannerImport();next.ctx.startCheckout();assert.match(next.ctx.message,/conflict/i);assert.equal(JSON.parse(store.getItem(next.ctx.KEY)).length,2);
 });
-test('inventory write followed by receipt failure can reload and retry exactly once; conflicting stock retry is rejected',t=>{
+test('receipt failure retains the committed pantry; reload and retry saves once and rejects conflicting stock',t=>{
  const {store,tab}=fixture(t),h=harness(store,tab);stage(h,tab);review(h);let fail=true;store.fail=(k,v)=>k==='generated-profile-A'&&JSON.parse(v).lastReceipt&&fail;
- h.$('confirm-finish').onclick();assert.equal(JSON.parse(store.getItem(h.ctx.KEY)).length,2);assert.ok(h.ctx.session);fail=false;
+ h.$('confirm-finish').onclick();assert.equal(store.getItem(h.ctx.KEY),null);assert.equal(h.ctx.lots.length,0);assert.ok(h.ctx.session);fail=false;
  const next=harness(new DiskStorage(store.file),new DiskStorage(tab.file),{restore:true});next.$('confirm-finish').onclick();assert.equal(next.ctx.session,null);assert.equal(JSON.parse(store.getItem(next.ctx.KEY)).length,2);
  const receipt=next.ctx.profile.lastReceipt,existing=next.ctx.lots;assert.deepEqual(finishInventory(existing,receipt),existing);
  assert.throws(()=>finishInventory(existing,{...receipt,items:receipt.items.map((i,n)=>n?i:{...i,quantity:26})}),/conflict/i);

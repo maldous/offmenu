@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {writeKitchenEntries} from '../../apps/web/src/kitchen-storage.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
@@ -14,10 +15,10 @@ import * as handoff from '../../apps/web/src/scanner-kitchen-handoff.js';
 // doubles intentionally make no browser, camera, network, or cloud-sync claim.
 const source=readFileSync(new URL('../../apps/web/src/app.js',import.meta.url),'utf8');
 const nodes=parse(source,{ecmaVersion:'latest',sourceType:'module'}).body;
-const names=['draftKey','saveDraft','readScannerImport','completeScannerHandoff','scannerScopeMatches','today','save','canEditCheckout','autoAccept','trustedIngredient','mappedIngredient','openWorkspace','startCheckout','renderBasket','saveReceipt','renderFinalReceipt','editReceiptItem'];
+const names=['offerScannerShoppingReview','commitKitchenChanges','discardBasketLookups','voidBasketItems','draftKey','saveDraft','readScannerImport','completeScannerHandoff','scannerScopeMatches','today','save','canEditCheckout','autoAccept','trustedIngredient','mappedIngredient','openWorkspace','startCheckout','renderBasket','renderFinalReceipt','editReceiptItem'];
 const functions=names.flatMap(name=>nodes.filter(n=>n.type==='FunctionDeclaration'&&n.id.name===name).map(n=>source.slice(n.start,n.end)));
 for(const name of names)assert.equal(nodes.filter(n=>n.type==='FunctionDeclaration'&&n.id.name===name).length,1,name);
-const handlers=['void-last','finish-checkout','confirm-finish','add'];
+const handlers=['void-basket','void-last','finish-checkout','confirm-finish','add'];
 const assignments=handlers.map(id=>{
  const found=nodes.filter(n=>n.type==='ExpressionStatement'&&n.expression.type==='AssignmentExpression'&&n.expression.left.type==='MemberExpression'&&n.expression.left.property.name===(id==='add'?'onsubmit':'onclick')&&n.expression.left.object.type==='CallExpression'&&n.expression.left.object.callee.name==='$'&&n.expression.left.object.arguments[0]?.value===id);
  assert.equal(found.length,1,id);return source.slice(found[0].start,found[0].end);
@@ -37,10 +38,10 @@ const draft=(items=[],mode='shelf')=>({mode,area:'Pantry',shelf:'Shelf 1',items,
 function harness({inventory=[inventoryLot('old'),inventoryLot('other','Shelf 2')],session=draft(),store=new Map(),lookup=()=>Promise.reject(Error('Unknown')),writable=true}={}){
  const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
  const cancel=new Element();cancel.dataset.close='finish-dialog';let dirty=0;
- const ctx={...handoff,$,KEY:'test-pantry',PROFILE:'test-profile',requestIdentity:{owner:null},session:copy(session),pendingScannerImport:null,scannerHandoffOperations:[],scannerHandoffReceipts:{},scannerHandoffStateValid:true,KITCHEN_HANDOFF:'offmenu-scanner-kitchen-pending-v1',validSourceObservationReference,lifecycleFixture:false,location:{search:'?scan=staged'},URLSearchParams,lots:copy(inventory),profile:{batches:[],locations:[]},products:{},feedback:{},latestAcceptedId:null,selectedMode:'shelf',selectedArea:'Pantry',demoMode:false,user:null,lastReceipt:null,editingId:null,crypto,Date,
+ const ctx={...handoff,$,KEY:'test-pantry',PROFILE:'test-profile',requestIdentity:{owner:null},session:copy(session),pendingScannerImport:null,pendingScannerScope:null,scannerHandoffOperations:[],scannerHandoffReceipts:{},scannerHandoffStateValid:true,KITCHEN_HANDOFF:'offmenu-scanner-kitchen-pending-v1',validSourceObservationReference,lifecycleFixture:false,location:{search:'?scan=staged'},URLSearchParams,lots:copy(inventory),profile:{batches:[],locations:[]},products:{},feedback:{},latestAcceptedId:null,selectedMode:'shelf',selectedArea:'Pantry',demoMode:false,user:null,lastReceipt:null,editingId:null,crypto,Date,
   document:{createElement:()=>new Element(),querySelectorAll:selector=>selector==='[data-close]'?[cancel]:[]},window:{scrollTo(){}},
   localStorage:{getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)},
-  sharing:{canWrite:()=>writable},syncStatus:()=>{},finishInventory,locationKey,makeAutoLot,validateLot,reconcileCookedStock,t,setLocalizedText,getLanguage,
+  sharing:{canWrite:()=>writable,kitchenId:()=>null},getKitchenScope:()=>ctx.KEY,checkoutLookups:new WeakMap(),AbortController,writeKitchenEntries,syncStatus:()=>{},finishInventory,locationKey,makeAutoLot,validateLot,reconcileCookedStock,t,setLocalizedText,getLanguage,
   localizedLotName:item=>({value:item.name}),localizedField:(item,key='name')=>({value:item[key]}),showLocalized:(el,text)=>{el.textContent=text.value;},suggest:()=>'',
   getProduct:lookup,markDirty:()=>dirty++,stop(){},setView(){},showRun(){},beep(){},pantry(){},findMeals(){},scanFeedback(){},displayAccepted(){},msg(){},persistProfile(){},DEFAULT_LOCATIONS:[],confirm:()=>false,
  };
@@ -140,4 +141,86 @@ test('read-only final confirmation cannot write inventory or a receipt',()=>{
  const h=harness({session:draft([inventoryLot('new')])});h.ctx.saveDraft();h.$('finish-checkout').onclick();h.setWritable(false);
  h.$('confirm-finish').textContent='✓ Confirm shelf receipt';h.$('confirm-finish').onclick();
  assert.equal(h.store.has('test-pantry'),false);assert.equal(h.store.has('test-profile'),false);assert.equal(h.ctx.session.items.length,1);assert.equal(h.dirty(),0);
+});
+
+test('voiding the basket aborts every pending lookup and a failed draft save leaves them active',async()=>{
+ const requests=[];
+ const h=harness({lookup:(_code,signal,isCurrent)=>new Promise(resolve=>requests.push({signal,isCurrent,resolve}))});
+ h.ctx.confirm=()=>true;
+ for(const code of ['0000000000001','0000000000002'])h.ctx.autoAccept(code);
+ const before=h.store.get('test-pantry-checkout'),write=h.ctx.localStorage.setItem;
+ h.ctx.localStorage.setItem=()=>{throw Error('storage full');};
+ h.$('void-basket').onclick();
+ assert.equal(h.store.get('test-pantry-checkout'),before);
+ assert.equal(h.ctx.session.items.length,2);
+ assert.ok(requests.every(r=>r.isCurrent()&&!r.signal.aborted));
+ h.ctx.localStorage.setItem=write;h.$('void-basket').onclick();
+ assert.ok(requests.every(r=>!r.isCurrent()&&r.signal.aborted));
+ for(const r of requests)r.resolve({name:'Late'});
+ await tick();
+ assert.equal(JSON.parse(h.store.get('test-pantry-checkout')).items.length,0);
+ assert.equal(h.dirty(),0);
+});
+
+test('retained scanner replay with a changed selection cannot alter the saved draft',()=>{
+ const h=scannerHandoffFixture();
+ h.ctx.startCheckout();
+ const before=[...h.store],count=h.removed.length;
+ h.ctx.pendingScannerImport={...h.handoff,name:'Updated by replay'};
+ h.ctx.msg=message=>{h.ctx.message=message;};
+ h.ctx.startCheckout();
+ assert.match(h.ctx.message,/conflicts/i);
+ assert.deepEqual([...h.store],before);
+ assert.equal(h.removed.length,count);
+});
+
+test('scanned shopping items enter list review with the original kitchen binding and leave inventory untouched',()=>{
+ const h=scannerHandoffFixture();
+ let scope='private',review,permission=true;
+ const binding={listId:'week:2026-11-16',scope},previews=[],errors=[];
+ h.ctx.getKitchenScope=()=>scope;
+ h.ctx.sharing.canWrite=()=>permission;
+ h.ctx.insights={shopping:{capture:()=>binding,reviewRows:(rows,b)=>previews.push({rows,b})}};
+ h.$('setup-help').after=el=>{review=el;};
+ h.ctx.msg=m=>errors.push(m);
+ h.ctx.offerScannerShoppingReview(h.handoff);
+ assert.equal(previews.length,0);
+ scope='shared';review.onclick();assert.match(errors.pop(),/kitchen/i);
+ scope='private';permission=false;review.onclick();assert.equal(previews.length,0);
+ permission=true;review.onclick();assert.equal(previews.length,1);
+ assert.equal(previews[0].b,binding);assert.equal(previews[0].rows[0].barcode,h.handoff.barcode);
+ assert.equal(previews[0].rows[0].sourceKey,'scan:'+h.handoff.operationId);
+ assert.equal(h.store.size,0);assert.equal(h.ctx.pendingScannerImport,h.handoff);
+ h.ctx.pendingScannerImport={...h.handoff,name:null};
+ h.ctx.offerScannerShoppingReview(h.ctx.pendingScannerImport);
+ review.onclick();assert.match(errors.pop(),/manually/i);assert.equal(previews.length,1);
+});
+
+test('shared receipt rechecks membership before stock commit and isolates the kitchen draft key',async()=>{
+ const h=harness({session:{...draft([inventoryLot('new')],'shopping'),kitchenId:'one'}});
+ h.ctx.sharing.kitchenId=()=>'one';h.ctx.saveDraft();
+ assert.ok(h.store.has('test-pantry-kitchen-one-checkout'));
+ const before=[...h.store];
+ h.ctx.sharing.verifyWrite=async()=>{throw Error('Editing access withdrawn');};
+ await h.$('confirm-finish').onclick();
+ assert.match(h.$('finish-explanation').textContent,/withdrawn/);
+ assert.deepEqual([...h.store],before);
+ h.ctx.sharing.kitchenId=()=>'two';await h.$('confirm-finish').onclick();
+ assert.deepEqual([...h.store],before);
+});
+
+test('a late product response for the final voided row cannot populate the kitchen product cache',async()=>{
+ const h=harness(),node=nodes.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='getProduct');
+ let resolve,signal;
+ h.ctx.PRODUCTS='test-products';
+ h.ctx.jsonFetch=(_url,s)=>{signal=s;return new Promise(r=>{resolve=r;});};
+ vm.runInContext(source.slice(node.start,node.end),h.ctx);
+ h.ctx.autoAccept('0000000000001');
+ h.$('void-last').onclick();
+ assert.equal(signal.aborted,true);
+ resolve({status:1,product:{product_name:'Late fixture'}});
+ await tick();
+ assert.equal(h.store.has('test-products'),false);
+ assert.deepEqual(h.ctx.products,{});
+ assert.equal(h.ctx.session.items.length,0);
 });

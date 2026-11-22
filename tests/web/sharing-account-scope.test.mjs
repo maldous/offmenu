@@ -41,3 +41,34 @@ test('late poll membership revocation cannot close a newer kitchen',async t=>{co
 test('same-account resume applies saved viewer kitchen and preserves private preferences',async t=>{const f=fixture(t);f.storage.set('synthetic-alice-inventory-shared-session',JSON.stringify({selected:kitchen('a'),original:state('private')}));await f.sharing.resume();assert.equal(f.sharing.active(),true);assert.equal(f.sharing.canWrite(),false);assert.match(f.getState().inventory[0].id,/kitchen-a/);assert.equal(f.getState().profile.privatePreference,'retained');});
 test('late invitation body cannot expose a code after reset',async t=>{const f=fixture(t);f.setHandler(url=>url==='/api/kitchens'?{ok:true,json:async()=>({kitchens:[kitchen('a','owner')]})}:undefined);await f.sharing.render();f.click('Synthetic a');await settle();const d=f.delay('/invites');const pending=f.click('Create a private invitation code');await settle();f.sharing.reset();await f.sharing.render();d.resolve({token:'synthetic-code'});await pending;assert.equal(f.all().some(n=>n.tag==='textarea'),false);});
 test('old selection cannot overwrite a reset and same-kitchen resume generation',async t=>{const f=fixture(t);await f.sharing.render();const d=f.delay('/state');f.click('Synthetic a');await settle();f.sharing.reset();f.storage.set('synthetic-alice-inventory-shared-session',JSON.stringify({selected:kitchen('a'),original:state('private')}));f.setHandler(()=>undefined);await f.sharing.resume();const count=f.applied.length,writes=f.writes.length;d.resolve({state:state('stale-same-kitchen'),revision:1});await settle();assert.equal(f.applied.length,count);assert.equal(f.writes.length,writes);assert.notEqual(f.getState().inventory[0].id,'stale-same-kitchen');});
+test('confirmation rechecks the current editor membership before writing shopping state',async t=>{
+ const f=fixture(t);
+ let role='editor';
+ f.setHandler(url=>url==='/api/kitchens'?{ok:true,json:async()=>({kitchens:[kitchen('a',role)]})}:undefined);
+ await f.sharing.render();await f.click('Synthetic a');
+ assert.equal(await f.sharing.verifyWrite(),true);
+ const committed=structuredClone(f.getState());
+ role='viewer';
+ await assert.rejects(f.sharing.verifyWrite(),/withdrawn/);
+ assert.equal(f.sharing.canWrite(),false);
+ assert.deepEqual(f.getState(),committed);
+});
+
+test('a membership response after a kitchen switch cannot authorize the old selection',async t=>{
+ const f=fixture(t);await f.sharing.render();await f.click('Synthetic a');
+ const d=f.delay('/api/kitchens'),pending=f.sharing.verifyWrite();
+ await settle();f.sharing.reset();
+ d.resolve({kitchens:[kitchen('a','owner')]});
+ await assert.rejects(pending,/Stale/);
+});
+test('opening and leaving a shared kitchen isolates the private last receipt and named lists',async t=>{
+ const f=fixture(t),personal=state('personal-stock');
+ personal.profile.lastReceipt={id:'private-receipt'};
+ personal.profile.shoppingLists={revision:'personal',lists:[]};
+ f.setState(personal);await f.sharing.render();await f.click('Synthetic a');
+ assert.equal(f.getState().profile.lastReceipt,undefined);
+ assert.equal(f.getState().profile.shoppingLists,undefined);
+ await f.click('Return to my private kitchen');
+ assert.deepEqual(f.getState().profile.lastReceipt,personal.profile.lastReceipt);
+ assert.deepEqual(f.getState().profile.shoppingLists,personal.profile.shoppingLists);
+});

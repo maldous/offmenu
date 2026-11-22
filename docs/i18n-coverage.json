@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
+  "messages": 4185,
   "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "arabicMissing": 3610,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -41,6 +41,14 @@
     "\nReported allergens: ": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    " (full pack assumed)": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/pantry-workflow.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -138,6 +146,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    " Stock changed. Select updated items again.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     " THEN 'committed' ELSE 'conflict' END,'acknowledged',json(CASE WHEN ": {
       "sources": [
         "apps/web/server/session-state-d1-owner04.mjs"
@@ -218,13 +233,6 @@
     " down_votes,": {
       "sources": [
         "apps/web/server/recipe-community.mjs"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    " editorial starter": {
-      "sources": [
-        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -468,6 +476,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    " selected · ": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     " served; ": {
       "sources": [
         "apps/web/src/documents.js"
@@ -478,6 +493,20 @@
     " setting.": {
       "sources": [
         "apps/web/server/service-config.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    " shopping rows received.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    " shown.": {
+      "sources": [
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -847,6 +876,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    " · requested ": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     " · required role reasons": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -906,6 +942,13 @@
       "classification": "explicit-ui"
     },
     "#finish-items input[data-waste-id]": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "#inventory input[type=checkbox]": {
       "sources": [
         "apps/web/src/app.js"
       ],
@@ -1565,6 +1608,7 @@
         "apps/web/src/integration-owner03.mjs",
         "apps/web/src/journey-ui.js",
         "apps/web/src/model.js",
+        "apps/web/src/named-shopping-ui.js",
         "apps/web/src/owned-backup-account-ui.js",
         "apps/web/src/personal-ai-ui.js",
         "apps/web/src/recipe-community-ui.js",
@@ -1623,7 +1667,8 @@
     "./integrations.js": {
       "sources": [
         "apps/web/src/documents.js",
-        "apps/web/src/insights-ui.js"
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -1636,6 +1681,13 @@
       "classification": "heuristic-candidate"
     },
     "./journey-ui.js": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./kitchen-storage.js": {
       "sources": [
         "apps/web/src/app.js"
       ],
@@ -1679,6 +1731,8 @@
         "apps/web/src/insights-model.js",
         "apps/web/src/insights-ui.js",
         "apps/web/src/integrations.js",
+        "apps/web/src/named-shopping-ui.js",
+        "apps/web/src/named-shopping.js",
         "apps/web/src/recipe-ingredient-coverage.js",
         "apps/web/src/unified-data.js"
       ],
@@ -1695,12 +1749,29 @@
         "apps/web/src/menu-model.js",
         "apps/web/src/pantry-backup.js",
         "apps/web/src/pantry-duration-optimizer.js",
+        "apps/web/src/pantry-workflow.js",
         "apps/web/src/product-visual-association.js",
         "apps/web/src/recipe-ingredient-coverage.js",
         "apps/web/src/recipe-review.js",
         "apps/web/src/scanner-product-visuals.js",
         "apps/web/src/shelf-scanner.js",
         "apps/web/src/stock-transition-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./named-shopping-ui.js": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./named-shopping.js": {
+      "sources": [
+        "apps/web/src/insights-model.js",
+        "apps/web/src/integrations.js",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -1761,6 +1832,15 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "./pantry-workflow.js": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/insights-model.js",
+        "apps/web/src/received-stock-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "./personal-ai-ui.js": {
       "sources": [
         "apps/web/src/app.js"
@@ -1802,6 +1882,13 @@
         "apps/web/server/integrations.mjs",
         "apps/web/server/personal-ai.mjs",
         "apps/web/server/service-support.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./received-stock-ui.js": {
+      "sources": [
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -1924,6 +2011,7 @@
     },
     "./scanner-model.js": {
       "sources": [
+        "apps/web/src/named-shopping-ui.js",
         "apps/web/src/scanner-decode.js",
         "apps/web/src/scanner-ui.js"
       ],
@@ -3076,6 +3164,21 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Acquired ": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/pantry-workflow.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Acquired on (optional)": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Acquisition and modelled baskets are not observed consumption. Unknown amounts are not zero.": {
       "sources": [
         "apps/web/src/basket-model.js"
@@ -3161,6 +3264,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Add from recipes, meal plans or barcodes": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Add household member +": {
       "sources": [
@@ -3447,10 +3557,27 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Aisle": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Aisle ": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/pantry-workflow.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "All": {
       "sources": [
         "apps/web/assets/index.html",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -3587,6 +3714,21 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Already received · ": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Alternative": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Ambiguous alias or conflicting canonical role": {
       "sources": [
         "apps/web/server/business-identity-owner27.mjs"
@@ -3606,7 +3748,8 @@
         "apps/web/assets/index.html",
         "apps/web/src/documents.js",
         "apps/web/src/insights-ui.js",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -3632,6 +3775,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Amount received": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Amount remaining": {
       "sources": [
         "apps/web/assets/index.html"
@@ -3642,6 +3792,13 @@
     "Amount to discard ({v0})": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Amount unspecified": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -3712,6 +3869,13 @@
     "An input dependency does not permit reuse": {
       "sources": [
         "apps/web/src/record-policy.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "An item with this identity already exists in the destination.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -3877,6 +4041,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Archive list": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Archived member": {
       "sources": [
@@ -4246,7 +4417,9 @@
     "Barcode": {
       "sources": [
         "apps/web/assets/index.html",
+        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js",
+        "apps/web/src/named-shopping-ui.js",
         "apps/web/src/shelf-scanner.js"
       ],
       "arabic": true,
@@ -4358,6 +4531,13 @@
     "Basket lines": {
       "sources": [
         "apps/web/assets/data-workspace.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Basket voided": {
+      "sources": [
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -4887,7 +5067,8 @@
     "Cancel": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -5117,6 +5298,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Change the search or filters.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Changes: ": {
       "sources": [
         "apps/web/src/admin-ui.js"
@@ -5189,6 +5377,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Check the lot ": {
+      "sources": [
+        "apps/web/src/model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Check the package for ingredients and allergens.": {
       "sources": [
         "apps/web/src/app.js"
@@ -5218,6 +5413,14 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Checked ": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/pantry-workflow.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Checking account service…": {
       "sources": [
@@ -5355,6 +5558,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Choose a recipe": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Choose a setup, then open the camera.": {
       "sources": [
         "apps/web/assets/index.html",
@@ -5399,6 +5609,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Choose alternative": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Choose an image smaller than 20 MB.": {
       "sources": [
         "apps/web/src/scanner-ui.js"
@@ -5412,6 +5629,20 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Choose an ordered date range.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Choose another list.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Choose at least one scope.": {
       "sources": [
@@ -5443,9 +5674,16 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Choose quantity · ": {
+    "Choose shopping items to receive.": {
       "sources": [
-        "apps/web/src/app.js"
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Choose shopping rows to receive.": {
+      "sources": [
+        "apps/web/src/pantry-workflow.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -5503,6 +5741,7 @@
     "Choose unit": {
       "sources": [
         "apps/web/src/locales/ar.js",
+        "apps/web/src/received-stock-ui.js",
         "apps/web/src/recipe-library-ui.js"
       ],
       "arabic": true,
@@ -5544,6 +5783,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Chosen alternative": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Cineon": {
       "sources": [
@@ -5594,6 +5840,20 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Clear collected": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Clear selected": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Clear this device’s account copy? Cloud data stays available. Export pending changes first.": {
       "sources": [
@@ -5832,7 +6092,23 @@
     },
     "Collected": {
       "sources": [
-        "apps/web/src/insights-ui.js"
+        "apps/web/src/documents.js",
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Combine compatible measured items": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Combined quantity is too large.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -6235,6 +6511,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Confirm add to this list": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Confirm basis and preparation against the product label.": {
       "sources": [
         "apps/web/src/unified-data.js"
@@ -6278,6 +6561,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Confirm received stock": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Confirm the details below": {
       "sources": [
@@ -6660,6 +6950,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Copy selected": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Copy this token now. Treat it as a password; it grants the selected access. It will not be shown again.": {
       "sources": [
         "apps/web/assets/index.html"
@@ -6733,6 +7030,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Country starter ": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Country starters, source evidence, comparable nutrients, company lookups and private health records. Public research is available without login. Sign in through My kitchen for private storage.": {
       "sources": [
@@ -6833,6 +7137,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Create list": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Create or revise a confirmed public care update.": {
       "sources": [
@@ -7426,6 +7737,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Demo kitchen": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Demo kitchen · separate sample data.": {
       "sources": [
         "apps/web/src/app.js",
@@ -7503,6 +7821,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Destination list": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Detail backend": {
       "sources": [
@@ -8016,6 +8341,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Duplicate shopping identity.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Duplicate source identity or record ID": {
       "sources": [
         "apps/web/server/health-import-owner28.mjs"
@@ -8150,7 +8482,8 @@
     },
     "Edit item": {
       "sources": [
-        "apps/web/src/app.js"
+        "apps/web/src/app.js",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -8170,6 +8503,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Editing access to this kitchen was withdrawn.": {
+      "sources": [
+        "apps/web/src/sharing-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Editor authored": {
       "sources": [
@@ -8489,6 +8829,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Enter a positive received amount, unit, storage area and shelf, and check the dates.": {
+      "sources": [
+        "apps/web/src/pantry-workflow.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Enter a positive serving count.": {
       "sources": [
         "apps/web/src/model.js"
@@ -8547,6 +8894,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Enter between 1 and 100 shopping items.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Enter nutrient totals actually consumed, not per 100 g. Leave unknown values blank. Completion is recorded for context; it does not scale these entered totals.": {
       "sources": [
         "apps/web/assets/index.html"
@@ -8586,6 +8940,13 @@
     "Entered ": {
       "sources": [
         "apps/web/src/freshness-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Entered expiry (optional)": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -8776,6 +9137,13 @@
     "Evaluated against current scoped assertions": {
       "sources": [
         "apps/web/src/evidence-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Every selected row has already been received.": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -9075,6 +9443,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Expiry ": {
+      "sources": [
+        "apps/web/src/pantry-workflow.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Expiry (optional)": {
       "sources": [
@@ -10343,6 +10718,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Group by": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Guest data is saved in this browser.": {
       "sources": [
         "apps/web/src/app.js",
@@ -11414,6 +11796,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Invalid acquisition date.": {
+      "sources": [
+        "apps/web/src/model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Invalid administrative authority.": {
       "sources": [
         "apps/web/server/admin-mcp.mjs"
@@ -11543,6 +11932,13 @@
     "Invalid clock or retention deadline": {
       "sources": [
         "apps/web/src/receipt-review-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid collected state.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -11951,6 +12347,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Invalid or conflicting stock receipt.": {
+      "sources": [
+        "apps/web/src/pantry-workflow.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Invalid or decreasing clock": {
       "sources": [
         "apps/web/server/cache-invalidation-owner29.mjs"
@@ -11961,6 +12364,13 @@
     "Invalid or duplicate lot identity.": {
       "sources": [
         "apps/web/src/stock-transition-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid or full stock receipt history.": {
+      "sources": [
+        "apps/web/src/pantry-workflow.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -12000,6 +12410,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Invalid pantry lot details.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Invalid personal AI preferences.": {
       "sources": [
         "apps/web/server/personal-ai.mjs"
@@ -12010,6 +12427,13 @@
     "Invalid photo bounds": {
       "sources": [
         "apps/web/server/off-photos.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid planned item edits.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -12373,6 +12797,27 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Invalid shopping list.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid shopping lists.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid shopping text.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Invalid source operation.": {
       "sources": [
         "apps/web/server/admin-operations.mjs"
@@ -12554,7 +12999,15 @@
     },
     "Item": {
       "sources": [
-        "apps/web/src/documents.js"
+        "apps/web/src/documents.js",
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Item name": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -12710,6 +13163,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Kitchen access or stock changed. Review the current item.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Kitchen access unavailable": {
       "sources": [
         "apps/web/server/kitchens.mjs"
@@ -12761,6 +13221,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Kitchen or receipt changed. Review the current checkout.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Kitchen request failed": {
       "sources": [
@@ -13032,6 +13499,20 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "List name": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "List order": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "List pending public community items without private owner data.": {
       "sources": [
         "apps/web/server/admin-mcp.mjs"
@@ -13230,6 +13711,13 @@
     "Location not supplied": {
       "sources": [
         "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Location unassigned": {
+      "sources": [
+        "apps/web/src/pantry-workflow.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -13438,6 +13926,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Manage lists": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Manage locations": {
       "sources": [
         "apps/web/assets/index.html"
@@ -13455,6 +13950,13 @@
     "Managed hosting is required.": {
       "sources": [
         "apps/web/server/service-config.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Manual": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -13620,6 +14122,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Meal plan": {
+      "sources": [
+        "apps/web/src/integrations.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Meal plan & recipe booklet": {
       "sources": [
         "apps/web/assets/index.html"
@@ -13667,6 +14176,13 @@
     "Measured quantity/unit required": {
       "sources": [
         "apps/web/server/waste-observation-owner24.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Measured unit": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -13988,6 +14504,27 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Move list earlier": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Move list later": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Move selected": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Multilingual ingredients, source quantities and instructions, plus historical cookbooks. Unknown measures and food matches require review.": {
       "sources": [
         "apps/web/src/sources.js"
@@ -14018,10 +14555,12 @@
     },
     "My kitchen": {
       "sources": [
-        "apps/web/server/kitchens.mjs"
+        "apps/web/server/kitchens.mjs",
+        "apps/web/src/app.js",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
-      "classification": "heuristic-candidate"
+      "classification": "explicit-ui"
     },
     "My kitchen ↗": {
       "sources": [
@@ -14411,6 +14950,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "No grouping": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "No hint · exact lexical lookup": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
@@ -14441,6 +14987,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "No items match this filter.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "No known ingredient conflict for the selected diners": {
       "sources": [
         "apps/web/src/app.js"
@@ -14468,6 +15021,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "No matching pantry items.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "No matching source observation in the selected index and completed query plan · not global absence.": {
       "sources": [
@@ -14593,6 +15153,13 @@
     "No rule selected": {
       "sources": [
         "apps/web/src/evidence-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "No saved product matches this barcode. Enter the item manually.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -14799,7 +15366,9 @@
     },
     "Notes": {
       "sources": [
-        "apps/web/src/documents.js"
+        "apps/web/src/documents.js",
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -15722,6 +16291,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Order by": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Ordinary JSON required": {
       "sources": [
         "apps/web/src/meal-context-model.js"
@@ -16073,6 +16649,21 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Pantry summary": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/pantry-workflow.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Pantry summary copied.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Pantry, fridge or freezer. One satisfying": {
       "sources": [
         "apps/web/assets/index.html",
@@ -16123,6 +16714,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Paste items, one per line (optional tab before amount)": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Pause": {
       "sources": [
@@ -16492,12 +17090,12 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Plan a meal in My week, or add a shopping item below.": {
+    "Plan end": {
       "sources": [
-        "apps/web/src/insights-ui.js"
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
-      "classification": "explicit-ui"
+      "classification": "heuristic-candidate"
     },
     "Plan meals on 7 different dates": {
       "sources": [
@@ -16512,6 +17110,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Plan start": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Planned food totals": {
       "sources": [
@@ -16712,6 +17317,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Preview received stock": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Preview recipe": {
       "sources": [
         "apps/web/src/locales/ar.js",
@@ -16742,6 +17354,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Previous shopping": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Previously chosen for this barcode: ": {
       "sources": [
@@ -16784,6 +17403,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Print this list": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Prioritise recipes using my available ingredients": {
       "sources": [
@@ -17646,6 +18272,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Quantity unknown": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/pantry-workflow.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Quantity unknown · edit required": {
       "sources": [
         "apps/web/src/app.js"
@@ -18115,6 +18749,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Ready for the next item": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Ready now": {
       "sources": [
         "apps/web/src/recipe-ingredient-coverage-ui.js"
@@ -18221,6 +18862,27 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Receive collected": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Receive selected": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Received item": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Recent recipes": {
       "sources": [
         "apps/web/src/locales/ar.js",
@@ -18231,7 +18893,9 @@
     },
     "Recipe": {
       "sources": [
+        "apps/web/src/insights-ui.js",
         "apps/web/src/integrations.js",
+        "apps/web/src/named-shopping-ui.js",
         "apps/web/src/recipe-library-model.js"
       ],
       "arabic": false,
@@ -18298,6 +18962,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Recipe ingredient (optional)": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Recipe ingredient names must be explicit.": {
       "sources": [
         "apps/web/src/recipe-ingredient-coverage.js"
@@ -18324,6 +18995,13 @@
     "Recipe links": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Recipe name": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -18710,7 +19388,8 @@
     },
     "Remove item": {
       "sources": [
-        "apps/web/src/app.js"
+        "apps/web/src/app.js",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -18737,13 +19416,6 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Remove {v0}": {
-      "sources": [
-        "apps/web/src/insights-ui.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Remove {v0} from {v1}": {
       "sources": [
         "apps/web/src/app.js"
@@ -18757,6 +19429,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Rename list": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Repeated saved records cursor": {
       "sources": [
@@ -18987,6 +19666,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Restore list": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Restrict author": {
       "sources": [
         "apps/web/src/care-ui.js"
@@ -19196,9 +19882,37 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Review for my shopping list": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Review pasted items": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Review plan range": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Review preferences before saving.": {
       "sources": [
         "apps/web/src/care-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Review product": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -19217,6 +19931,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Review selected ingredients": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Review selected source in kitchen ↗": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
@@ -19225,9 +19946,17 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Review shopping items": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Review source quantity": {
       "sources": [
-        "apps/web/src/integrations.js"
+        "apps/web/src/integrations.js",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -19810,6 +20539,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Save item": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Save kitchen to cloud ↑": {
       "sources": [
         "apps/web/assets/index.html",
@@ -20053,6 +20789,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Saved product barcode": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Saved result identity or release does not match.": {
       "sources": [
@@ -20431,6 +21174,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Search list": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Search recipes": {
       "sources": [
         "apps/web/src/locales/ar.js"
@@ -20483,6 +21233,14 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Select ": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Select a recipe record": {
       "sources": [
         "apps/web/src/recipe-review.js"
@@ -20507,6 +21265,55 @@
     "Select a titled plain-text document.": {
       "sources": [
         "apps/web/server/service-support.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Select all": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Select between 1 and 1000 items to review.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Select collected": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Select none": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Select one or more rows.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Select pantry items to add to your shopping list.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Select rows from the current list and kitchen.": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -20696,6 +21503,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Selected item actions": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Selected observation availability and ordered role reasons": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -20706,6 +21520,13 @@
     "Selected observation changed": {
       "sources": [
         "apps/web/src/scanner-identity-v2.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Selected pantry stock changed. Select the current items again.": {
+      "sources": [
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -21126,6 +21947,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Sharing unavailable. Use Print shown stock.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Shelf / container": {
       "sources": [
         "apps/web/assets/index.html",
@@ -21139,6 +21967,13 @@
         "apps/web/src/app.js",
         "apps/web/src/household-model.js",
         "apps/web/src/journey-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Shelf or container": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -21157,6 +21992,14 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Shop": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Shop observation #": {
       "sources": [
@@ -21178,6 +22021,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Shopping access changed. Reopen an editable kitchen.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Shopping bags in.": {
       "sources": [
@@ -21203,14 +22053,36 @@
     },
     "Shopping list": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Shopping list capacity exceeded.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Shopping list copied. Paste it into your preferred app.": {
       "sources": [
         "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Shopping list unavailable.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Shopping lists": {
+      "sources": [
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -21225,7 +22097,8 @@
     "Show": {
       "sources": [
         "apps/web/assets/index.html",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -21840,6 +22713,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Source lot expiry": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Source namespace": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
@@ -22340,6 +23220,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Stock or receipt history is full.": {
+      "sources": [
+        "apps/web/src/pantry-workflow.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Stock removal is not a measured-waste or cost observation.": {
       "sources": [
         "apps/web/src/integration-owner03.mjs"
@@ -22373,7 +23260,8 @@
     "Storage area": {
       "sources": [
         "apps/web/assets/index.html",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/received-stock-ui.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -22533,6 +23421,13 @@
     "Supply 1–100 source records": {
       "sources": [
         "apps/web/src/shopping-handoff-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Supply a measured amount and unit.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -23511,9 +24406,65 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "The kitchen changed. Reopen the scanner from the current kitchen.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "The kitchen changed. Review your items in the current kitchen.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "The kitchen or lot changed. Open the current item again.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "The kitchen or scanner draft changed. Open the current list to review it again.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "The kitchen, list or its contents changed. Review the current list again.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "The list changed. Review your items again.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "The list, selection or kitchen changed. Open a new stock review.": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "The owner must retain ownership": {
       "sources": [
         "apps/web/server/kitchens.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "The received lot conflicts with existing stock.": {
+      "sources": [
+        "apps/web/src/pantry-workflow.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -23528,6 +24479,13 @@
     "The scanner item is saved. Browser cleanup failed; this handoff will not be added again.": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "The source items changed. Review them again.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -23577,6 +24535,13 @@
     "This camera/browser could not apply that control. Scanning continues with its current settings.": {
       "sources": [
         "apps/web/src/scanner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "This confirmation expired. Review your items again.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -23651,6 +24616,20 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "This kitchen cannot accept stock changes.": {
+      "sources": [
+        "apps/web/src/received-stock-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "This kitchen changed on another tab. Reload before saving your shopping changes.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "This kitchen has unsynced changes. Stay here until sync completes, or export a backup before resolving a conflict.": {
       "sources": [
         "apps/web/src/sharing-ui.js"
@@ -23665,9 +24644,31 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "This kitchen is read-only.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "This kitchen is read-only. Local edits are not shared.": {
       "sources": [
         "apps/web/src/sharing-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "This kitchen is view only.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "This list is empty.": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -23715,6 +24716,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "This scan has no product name. Enter the item manually in your shopping list.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "This scanner handoff is already saved.": {
       "sources": [
         "apps/web/src/app.js"
@@ -23743,9 +24751,30 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "This shopping row already has a different stock receipt.": {
+      "sources": [
+        "apps/web/src/pantry-workflow.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "This source does not cover the selected country.": {
       "sources": [
         "apps/web/server/provider-data.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "This source identifier is unsupported for shopping. Enter the item manually.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "This source item is already on this list.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -23810,6 +24839,13 @@
     "Title": {
       "sources": [
         "apps/web/src/care-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "To collect": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -23894,6 +24930,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Transfer amounts and units": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Transition already recorded.": {
       "sources": [
@@ -24159,6 +25202,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Unable to draft these pantry items.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Unable to read this page. Choose a retailer HTTPS product page and try again.": {
       "sources": [
         "apps/retailer-extension/popup-source.js"
@@ -24198,7 +25248,9 @@
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/app.js",
-        "apps/web/src/checkout-model.js"
+        "apps/web/src/checkout-model.js",
+        "apps/web/src/named-shopping-ui.js",
+        "apps/web/src/pantry-workflow.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -24277,6 +25329,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Undo last change": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Uneaten part of this serving": {
       "sources": [
@@ -24862,6 +25921,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Use an item name and one optional tab-separated amount.": {
+      "sources": [
+        "apps/web/src/named-shopping.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Use browser Print to save this view as PDF. Research dates, original source rights and unresolved gaps remain attached to exports.": {
       "sources": [
         "apps/web/assets/data-workspace.html"
@@ -25009,13 +26075,6 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "Uses the selected week and “Use existing ingredients” setting in My week. Unmeasured ingredients stay visible for review.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "Valid ID and revision required": {
@@ -25196,6 +26255,20 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Void basket": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Void every staged item in this checkout?": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Void {v0} from checkout": {
       "sources": [
         "apps/web/src/app.js"
@@ -25299,6 +26372,14 @@
     "Week of": {
       "sources": [
         "apps/web/src/documents.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Week of ": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js",
+        "apps/web/src/named-shopping.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -25951,7 +27032,7 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Your week’s shopping.": {
+    "Your weekly list uses the dates and pantry setting in My week.": {
       "sources": [
         "apps/web/assets/index.html"
       ],
@@ -26511,6 +27592,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "collected": {
+      "sources": [
+        "apps/web/src/named-shopping-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "comment:": {
       "sources": [
@@ -27282,7 +28370,8 @@
     "local:": {
       "sources": [
         "apps/web/src/cooking-model.js",
-        "apps/web/src/journey-ui.js"
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/pantry-workflow.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -27579,20 +28668,6 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "offmenu shopping list": {
-      "sources": [
-        "apps/web/src/insights-ui.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "offmenu shopping list\n": {
-      "sources": [
-        "apps/web/src/insights-ui.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     "offmenu · A little checkout. A better stocked home.": {
       "sources": [
         "apps/web/assets/index.html",
@@ -27810,7 +28885,9 @@
     },
     "planned:": {
       "sources": [
-        "apps/web/src/integrations.js"
+        "apps/web/src/integrations.js",
+        "apps/web/src/named-shopping-ui.js",
+        "apps/web/src/named-shopping.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -28147,7 +29224,9 @@
       "sources": [
         "apps/web/src/ingredients.js",
         "apps/web/src/integrations.js",
-        "apps/web/src/model.js"
+        "apps/web/src/model.js",
+        "apps/web/src/named-shopping-ui.js",
+        "apps/web/src/named-shopping.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -28188,6 +29267,13 @@
       "classification": "heuristic-candidate"
     },
     "saved source observation": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "scan:": {
       "sources": [
         "apps/web/src/app.js"
       ],
@@ -28436,13 +29522,6 @@
     "staff-message:": {
       "sources": [
         "apps/web/src/care-ui.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "starter:": {
-      "sources": [
-        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -28732,6 +29811,15 @@
     "water|tap water": {
       "sources": [
         "apps/web/src/ingredients.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "week:": {
+      "sources": [
+        "apps/web/src/integrations.js",
+        "apps/web/src/named-shopping-ui.js",
+        "apps/web/src/named-shopping.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"

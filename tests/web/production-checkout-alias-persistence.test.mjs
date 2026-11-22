@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {writeKitchenEntries} from '../../apps/web/src/kitchen-storage.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -26,13 +27,13 @@ function fixture(t){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'offmenu-scan
 function harness(store,tab,{writable=true,key='generated-pantry-A',owner=null,restore=false}={}){
  const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
  const ctx={...handoff,$,crypto,Date,URLSearchParams,TextEncoder,KEY:key,PROFILE:'generated-profile-A',PRODUCTS:'generated-products-A',SELECTIONS:'generated-selections-A',requestIdentity:{owner},applicationDefaults:{batches:[],locations:[]},authResolved:false,syncReady:false,applyFeedbackSettings(){},
- session:null,pendingScannerImport:null,scannerHandoffOperations:[],scannerHandoffReceipts:{},scannerHandoffStateValid:true,KITCHEN_HANDOFF:handoff.SCANNER_HANDOFF_KEY,lifecycleFixture:false,location:{search:'?scan=staged'},
+ session:null,pendingScannerImport:null,pendingScannerScope:null,scannerHandoffOperations:[],scannerHandoffReceipts:{},scannerHandoffStateValid:true,KITCHEN_HANDOFF:handoff.SCANNER_HANDOFF_KEY,lifecycleFixture:false,location:{search:'?scan=staged'},
  lots:JSON.parse(store.getItem(key)||'[]').map(validateLot),profile:JSON.parse(store.getItem('generated-profile-A')||'{"batches":[],"locations":[]}'),products:{},feedback:{},latestAcceptedId:null,selectedMode:'shopping',selectedArea:'Pantry',demoMode:false,user:null,lastReceipt:null,editingId:null,
- document:{createElement:()=>new Element(),querySelectorAll:()=>[]},window:{scrollTo(){}},localStorage:store,sessionStorage:tab,sharing:{canWrite:()=>writable},syncStatus(){},
+ document:{createElement:()=>new Element(),querySelectorAll:()=>[]},window:{scrollTo(){}},localStorage:store,sessionStorage:tab,sharing:{canWrite:()=>writable,kitchenId:()=>null},getKitchenScope:()=>ctx.KEY,checkoutLookups:new WeakMap(),AbortController,writeKitchenEntries,syncStatus(){},
  finishInventory,makeAutoLot,locationKey,validateLot,validSourceObservationReference,reconcileCookedStock,t,setLocalizedText,getLanguage,
  localizedLotName:item=>({value:item.name}),localizedField:(item,key='name')=>({value:item[key]}),showLocalized:(el,value)=>{el.textContent=value.value;},suggest:()=>'',
  markDirty(){},stop(){},setView(){},showRun(){},beep(){},pantry(){},findMeals(){},scanFeedback(){},displayAccepted(){},msg(value){ctx.message=value;},persistProfile(){},DEFAULT_LOCATIONS:[],confirm:()=>false,getProduct(){throw Error('No provider calls in generated persistence checks');}};
- const names=['draftKey','saveDraft','readScannerImport','completeScannerHandoff','scannerScopeMatches','today','save','canEditCheckout','autoAccept','trustedIngredient','mappedIngredient','openWorkspace','startCheckout','renderBasket','saveReceipt','renderFinalReceipt','editReceiptItem','loadProfile'];
+ const names=['commitKitchenChanges','discardBasketLookups','voidBasketItems','draftKey','saveDraft','readScannerImport','completeScannerHandoff','scannerScopeMatches','today','save','canEditCheckout','autoAccept','trustedIngredient','mappedIngredient','openWorkspace','startCheckout','renderBasket','renderFinalReceipt','editReceiptItem','loadProfile'];
  const functions=nodes.filter(n=>n.type==='FunctionDeclaration'&&names.includes(n.id.name));
  const handlers=nodes.filter(n=>n.type==='ExpressionStatement'&&n.expression.type==='AssignmentExpression'&&n.expression.left.type==='MemberExpression'&&n.expression.left.object.type==='CallExpression'&&['confirm-finish','finish-checkout','add'].includes(n.expression.left.object.arguments[0]?.value));
  vm.createContext(ctx);vm.runInContext([...functions,...handlers].map(n=>app.slice(n.start,n.end)).join('\n'),ctx);
@@ -70,7 +71,7 @@ for(const [raw,hint,matched] of [['080442957X','ISBN-10','9780804429573'],['0123
   assert.equal(h.ctx.session.items[0].needsReview,true);assert.equal(h.ctx.session.items[0].amountBasis,'package');assert.equal(store.getItem(h.ctx.KEY),null);
   h.$('confirm-finish').onclick();assert.equal(store.getItem(h.ctx.KEY),null);review(h);
   let fail=true;store.fail=(key,value)=>key==='generated-profile-A'&&JSON.parse(value).lastReceipt&&fail;
-  h.$('confirm-finish').onclick();assert.ok(h.ctx.session);assert.equal(JSON.parse(store.getItem(h.ctx.KEY)).length,1);fail=false;
+  h.$('confirm-finish').onclick();assert.ok(h.ctx.session);assert.equal(store.getItem(h.ctx.KEY),null);assert.equal(h.ctx.lots.length,0);fail=false;
   const cold=harness(new DiskStorage(store.file),new DiskStorage(tab.file),{restore:true});cold.$('confirm-finish').onclick();assert.equal(cold.ctx.session,null);
   const persisted=JSON.parse(store.getItem(cold.ctx.KEY));assert.equal(persisted.length,1);assert.equal(persisted[0].barcode,raw);assert.equal(persisted[0].quantity,25);assert.equal(persisted[0].unit,'g');assert.equal(persisted[0].publicProductReference.lexicalValue,matched);
   if(raw!==matched){assert.equal(persisted[0].publicProductReference.capturedLexicalValue,raw);assert.equal(persisted[0].publicProductReference.representationHint,hint);}

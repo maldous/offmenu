@@ -18,6 +18,14 @@ export function validateLot(value) {
     if(typeof value.location.area!=='string'||!value.location.area.trim()||value.location.area.length>60||typeof value.location.shelf!=='string'||!value.location.shelf.trim()||value.location.shelf.length>60)throw Error(t('Choose a valid storage area and shelf.'));
     lot.location={area:value.location.area,shelf:value.location.shelf.trim()};
   }
+  for (const [key,limit] of [['aisle',100],['notes',500]]) {
+    if (value[key] != null && (typeof value[key] !== 'string' || value[key].length > limit)) throw Error('Check the lot '+key+'.');
+    if (value[key]) lot[key]=value[key];
+  }
+  if(value.acquiredOn){
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(value.acquiredOn)||!Number.isFinite(Date.parse(value.acquiredOn))||new Date(value.acquiredOn).toISOString().slice(0,10)!==value.acquiredOn)throw Error('Invalid acquisition date.');
+    lot.acquiredOn=value.acquiredOn;
+  }
   if(value.checkedAt&&typeof value.checkedAt==='string')lot.checkedAt=value.checkedAt.slice(0,40);
   if(['full-pack','package','manual'].includes(value.amountBasis))lot.amountBasis=value.amountBasis;
   if(value.sourceObservationReference){if(!validSourceObservationReference(value.sourceObservationReference,lot.barcode))throw Error('Retained source reference is incomplete or does not match the barcode.');lot.sourceObservationReference=value.sourceObservationReference;}
@@ -31,7 +39,7 @@ export function validateLot(value) {
 }
 // Shared by readiness and consumption: only usable, measured stock can fund a meal.
 export function eligibleStock(item,today) {
-  return !item.needsReview&&!(item.expires&&item.expires<today)&&Number.isFinite(item.quantity)&&item.quantity>0&&['g','ml','count'].includes(item.unit)&&typeof item.ingredient==='string'&&!!normalize(item.ingredient)&&!normalize(item.ingredient).startsWith('review:');
+  return item.amountBasis!=='package'&&!item.needsReview&&!(item.expires&&item.expires<today)&&Number.isFinite(item.quantity)&&item.quantity>0&&['g','ml','count'].includes(item.unit)&&typeof item.ingredient==='string'&&!!normalize(item.ingredient)&&!normalize(item.ingredient).startsWith('review:');
 }
 export function matchMeals(inventory,recipes,servings,today,{forRestock=false}={}) {
   // Unlock suggestions are inputs to meal matching, not rounded display amounts.

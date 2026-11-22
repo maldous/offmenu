@@ -104,3 +104,24 @@ test('production setupInsights render invokes the consumer on existing completio
     const app=readFileSync(new URL('../../apps/web/src/app.js',import.meta.url),'utf8');assert.match(app,/import \{setupInsights\} from '.\/insights-ui.js'/);assert.match(app,/const insights=setupInsights/);
   } finally {setLanguage('en');globalThis.document=previous;}
 });
+test('viewing, sharing and exporting a shopping list leave the list and measured stock untouched',async t=>{
+ const previous=globalThis.document,nav=Object.getOwnPropertyDescriptor(globalThis,'navigator'),nodes=new Map();
+ const doc={createElement:tag=>new Node(tag,doc),getElementById:id=>{
+   if(!nodes.has(id))nodes.set(id,new Node('div',doc));return nodes.get(id);
+ }};
+ globalThis.document=doc;
+ let shared,csvText;
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{share:async data=>{shared=data;}}});
+ t.after(()=>{globalThis.document=previous;if(nav)Object.defineProperty(globalThis,'navigator',nav);else delete globalThis.navigator;});
+ const data={date:'2026-11-16',usePantry:true,inventory:[{id:'rice',ingredient:'rice',unit:'g',quantity:50}],
+   recipes:[],products:{},profile:{shoppingLists:{revision:'test',lists:[{id:'week:2026-11-16',name:'This week',archived:false,checks:[],hidden:[],rows:[
+     {id:'one',name:'Rice',amount:'1 kg',notes:'Brown rice',checked:false},{id:'two',name:'Oil',amount:'',checked:true}]}]}}};
+ const before=structuredClone(data);
+ const ui=setupInsights({getData:()=>data,today:()=>data.date,persist:()=>assert.fail('write during export'),download:(name,text)=>csvText=text});
+ ui.renderShopping();
+ await doc.getElementById('share-shopping').onclick();
+ doc.getElementById('shopping-csv').onclick();
+ assert.equal(shared.title,'This week');assert.match(shared.text,/Rice — 1 kg — Brown rice/);assert.doesNotMatch(shared.text,/Oil/);
+ assert.match(csvText,/Brown rice/);assert.match(csvText,/"Oil","","Yes"/);
+ assert.deepEqual(data,before);
+});
