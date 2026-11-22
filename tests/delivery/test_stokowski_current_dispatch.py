@@ -36,6 +36,10 @@ from symphony_tasks import runtime_lease_ids
 @unittest.skipUnless(importlib.util.find_spec('stokowski'), 'Use pinned Stokowski environment')
 class CurrentDispatchTests(unittest.TestCase):
     def setUp(self):
+        # Other integration suites compose this fixture directly, bypassing the
+        # TestCase class decorator. Refuse before installing process-wide mocks.
+        if importlib.util.find_spec('stokowski') is None:
+            self.skipTest('Optional Stokowski executor integration is not installed')
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.temp = Path(self.stack.enter_context(tempfile.TemporaryDirectory())).resolve()
@@ -216,6 +220,17 @@ class CurrentDispatchTests(unittest.TestCase):
             transport.control_custody(SimpleNamespace(owner_custody=None,catalog=catalog),1000,[source])
             with self.assertRaises(AdmissionError):
                 transport.control_custody(current,1000,[source])
+
+    def test_review_transport_interpreter_selected_only_by_fixed_imported_source(self):
+        entry=Path(__file__).resolve().parents[2]/'tools/delivery/stokowski_unit_review.py'
+        fixed=Path('/opt/offmenu-stokowski-current/source')
+        for source in (fixed, self.source, Path(str(fixed)+'-other')):
+            with self.subTest(source=source),patch.object(adapter,'SOURCE',source):
+                spec=importlib.util.spec_from_file_location('review_interpreter_fixture',entry)
+                module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
+                expected=(Path('/opt/offmenu-stokowski-current/venv/bin/python') if source==fixed
+                    else Path('/home/user/src/offmenu/.delivery/stokowski/venv/bin/python'))
+                self.assertEqual(module.PYTHON,expected)
 
     UIF_ROUTE = dict(project_id='ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0',
                      project_slug='21558318e036')
@@ -692,9 +707,9 @@ class CurrentDispatchTests(unittest.TestCase):
             path.write_text(code.replace(original, f'const reviewPython = {json.dumps(sys.executable)};'))
         elif path.name == 'stokowski_unit_review.py':
             code = path.read_text()
-            original = "PYTHON = Path('/home/user/src/offmenu/.delivery/stokowski/venv/bin/python')"
+            original = "Path('/home/user/src/offmenu/.delivery/stokowski/venv/bin/python')"
             assert code.count(original) == 1
-            path.write_text(code.replace(original, f'PYTHON = Path({sys.executable!r})'))
+            path.write_text(code.replace(original, f'Path({sys.executable!r})'))
         elif path.name == 'stokowski_adapter.py':
             # Child processes need the same installed-owner isolation as setUp.
             code = path.read_text()
@@ -2964,6 +2979,59 @@ class CurrentDispatchTests(unittest.TestCase):
             asyncio.run(self.turn(native,issue,runtime))
         self.assertEqual(mocked.call_count,1)
 
+    def test_owned_turn_private_exclusive_intent_under_permissive_umask(self):
+        from stokowski_completed import pinned
+        issue, runtime = self.qualify(138)
+        native, _, _ = self.adapted()
+        context = self.current.context(issue.identifier)
+        manifest = context[1]
+        task = manifest['tasks'][issue.identifier]
+        request = adapter.read_record(runtime/'requests'/(issue.identifier+'.json'))
+        binding = dict(branch=manifest['branch'], head=manifest['base_revision'],
+            owner=task['owner'], write_roots=task['allowed_paths'], resources=task['resources'],
+            task_sha256=adapter.digest(dict(runtime=str(runtime), manifest=manifest, request=request)))
+        lease = runtime_lease_ids(runtime, manifest)[issue.identifier]
+        directory = runtime/'attempts'/issue.identifier
+        intent = directory/'dispatch-intent.json'
+        captured = []
+
+        async def spawn(*args, **kwargs):
+            self.assertEqual(intent.stat().st_mode & 0o7777, 0o600)
+            captured.append(intent.read_bytes())
+            dispatch = pinned(dict(path=str(intent), sha256=adapter.file_sha(intent)), self.root)
+            self.assertEqual(dispatch, dict(entry_sha256=adapter.digest(self.entries[-1]),
+                request_sha256=adapter.file_sha(runtime/'requests'/(issue.identifier+'.json')),
+                manifest_sha256=adapter.file_sha(runtime/'manifest.json'),
+                provider_proof_sha256=adapter.file_sha(runtime/'provider-proof.json'),
+                expected_lease=lease, owner=self.current.config['owner'], pid=os.getpid()))
+            # Synthetic stopped worker evidence; the dispatch artifact is exclusively
+            # produced above by owned_turn, never by this fixture.
+            self.write(directory/'intent.json', dict(binding=binding, lease=lease))
+            self.write(directory/'receipt.json', dict(issue=issue.identifier, lease=lease,
+                binding_sha256=adapter.digest(binding), status='succeeded',
+                child_tree_gone=True, accepted_delivery=False))
+            return SimpleNamespace(pid=98765, returncode=0, communicate=AsyncMock())
+
+        previous_umask = os.umask(0o002)
+        try:
+            with patch.object(adapter.asyncio, 'create_subprocess_exec', side_effect=spawn) as mocked:
+                self.assertEqual(asyncio.run(self.turn(native, issue, runtime)).status, 'succeeded')
+                qualified = self.current.gate_binding(issue)
+                self.assertEqual(qualified['native_receipt_sha256'], adapter.file_sha(directory/'receipt.json'))
+                with self.assertRaises(AdmissionError):
+                    asyncio.run(self.turn(native, issue, runtime))
+                # Retain normal admission above, then isolate the exclusive-create
+                # barrier itself using the same previously qualified synthetic context.
+                with patch.object(self.current, 'context', return_value=context):
+                    with self.assertRaises(FileExistsError):
+                        asyncio.run(self.turn(native, issue, runtime))
+                self.assertEqual(mocked.call_count, 1)
+                self.assertEqual(intent.read_bytes(), captured[0])
+                self.assertEqual(intent.stat().st_mode & 0o7777, 0o600)
+                self.assertFalse((self.temp/'pool').exists())
+        finally:
+            os.umask(previous_umask)
+
     def test_worker_intent_receipt_and_lease_are_barriers_even_without_request_effect(self):
         issue, runtime = self.qualify(211)
         for name in ('intent.json','receipt.json'):
@@ -4017,6 +4085,19 @@ class ProtectedCatalogTransitionTests(unittest.TestCase):
         self.config['catalog']=str(self.coordinator/'catalog.json')
         with self.assertRaisesRegex(AdmissionError,'catalog_grants'):
             adapter.protected_catalog_bytes(self.config,self.seed_bytes)
+
+
+class OptionalExecutorFixtureTests(unittest.TestCase):
+    def test_composed_fixture_without_executor_skips_before_global_patches(self):
+        original = subprocess.check_output
+        fixture = CurrentDispatchTests(methodName='runTest')
+        self.addCleanup(fixture.doCleanups)
+        with patch.object(importlib.util, 'find_spec', return_value=None), \
+                patch.object(tempfile, 'TemporaryDirectory') as temporary:
+            with self.assertRaisesRegex(unittest.SkipTest, 'Optional Stokowski'):
+                fixture.setUp()
+        temporary.assert_not_called()
+        self.assertIs(subprocess.check_output, original)
 
 
 if __name__ == '__main__':
