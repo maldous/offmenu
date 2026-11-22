@@ -21,6 +21,8 @@ test('deferred lookup reconciles once on visible return or native dialog close, 
   let release, speech=0;const deferred=new Promise(r=>release=r),current={items:[],mode:'shelf'};
   let seq=0;
   const context={$:el,KEY:'fictional',requestIdentity:{},editingId:null,session:current,
+   // Today heading focus is scheduled by the surrounding UI and covered in Chromium.
+   requestAnimationFrame:()=>1,
    HTMLDialogElement,document:{
     querySelector(){return [...nodes.values()].find(n=>n instanceof HTMLDialogElement&&n.open)||null},
     querySelectorAll(){return []},
