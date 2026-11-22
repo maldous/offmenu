@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
-  "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "messages": 4041,
+  "arabicTranslated": 578,
+  "arabicMissing": 3463,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -1568,6 +1568,7 @@
         "apps/web/src/owned-backup-account-ui.js",
         "apps/web/src/personal-ai-ui.js",
         "apps/web/src/recipe-community-ui.js",
+        "apps/web/src/recipe-import.js",
         "apps/web/src/recipe-ingredient-coverage-ui.js",
         "apps/web/src/recipe-library-model.js",
         "apps/web/src/recipe-library-ui.js",
@@ -1696,6 +1697,7 @@
         "apps/web/src/pantry-backup.js",
         "apps/web/src/pantry-duration-optimizer.js",
         "apps/web/src/product-visual-association.js",
+        "apps/web/src/recipe-import.js",
         "apps/web/src/recipe-ingredient-coverage.js",
         "apps/web/src/recipe-review.js",
         "apps/web/src/scanner-product-visuals.js",
@@ -1833,6 +1835,13 @@
     "./recipe-discovery-client.js": {
       "sources": [
         "apps/web/src/recipe-library-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./recipe-import.js": {
+      "sources": [
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -4886,6 +4895,7 @@
     },
     "Cancel": {
       "sources": [
+        "apps/web/assets/index.html",
         "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js"
       ],
@@ -9649,7 +9659,8 @@
     },
     "File must be under 2 MB.": {
       "sources": [
-        "apps/web/src/app.js"
+        "apps/web/src/app.js",
+        "apps/web/src/recipe-import.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -10873,6 +10884,14 @@
         "apps/web/assets/data-workspace.html"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Import recipes": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Import recipes (offmenu JSON)": {
@@ -13185,7 +13204,8 @@
     },
     "Loading…": {
       "sources": [
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-import.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -15640,6 +15660,14 @@
         "apps/web/src/owned-backup-account-ui.js"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Open your private kitchen to import recipes.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Open: {v0} · {v1}": {
@@ -18404,8 +18432,16 @@
     },
     "Recipes imported.": {
       "sources": [
-        "apps/web/src/app.js",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-import.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Recipes in file: {count}. Showing {shown}.": {
+      "sources": [
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-import.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
