@@ -3,42 +3,58 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 
-test('deferred hydration resolves only the live announcement owned by the current drawer, scope and row',async()=>{
+test('deferred lookup reconciles once on visible return or receipt close, preserving newer input and review',async()=>{
  const source=readFileSync(new URL('../../apps/web/src/app.js',import.meta.url),'utf8');
  const isolate=(a,b)=>source.slice(source.indexOf(a),source.indexOf(b,source.indexOf(a)));
- const messaging=isolate('let scannerMessageRevision=0;','function canEditCheckout');
- assert.match(source,/onScopeChange:\(\)=>\{scannerMessageRevision\+\+/);
+ const messaging=isolate('let scannerMessageRevision=0','function canEditCheckout');
  const apply=isolate('function autoAccept(','async function lookup(');
- for(const scenario of ['same','new-input','new-error','new-item','void','scope','scope-reselect','identity','hidden','receipt','ended']){
-  const nodes=new Map();
-  const el=id=>{if(!nodes.has(id))nodes.set(id,{hidden:false,addEventListener(_,fn){this.input=fn}});return nodes.get(id)};
-  let respond;
-  const answer=new Promise(r=>respond=r), current={items:[],mode:'shelf'};
-  let nextId=0;
-  const context={$:el,KEY:'fictional-kitchen',requestIdentity:{},
-   setLocalizedText(node,text){node.textContent=text},session:current,
+ const display=isolate('function displayAccepted(','$(\'lookup\').onclick');
+ const setView=isolate('function setView(','function openWorkspace(');
+ const close=source.split('\n').find(line=>line.startsWith("$('finish-dialog').addEventListener('close'"));
+ const scopeChange=source.match(/onScopeChange:\(\)=>\{(scannerMessageRevision\+\+;settledLookupAnnouncement=null;)/)[1];
+ for(const scenario of ['visible','away','receipt','input','error','new-item','editing','review-dismissed','void','scope','ended']){
+  const nodes=new Map(),el=id=>{if(!nodes.has(id))nodes.set(id,{hidden:false,open:false,value:'',
+   addEventListener(event,cb){this[event]=cb}});return nodes.get(id)};
+  let release, speech=0;const deferred=new Promise(r=>release=r),current={items:[],mode:'shelf'};
+  let seq=0;
+  const context={$:el,KEY:'fictional',requestIdentity:{},editingId:null,session:current,
+   document:{querySelector(){return el('finish-dialog').open?el('finish-dialog'):null},querySelectorAll(){return []}},
    canEditCheckout:()=>true,scannerScopeMatches:()=>true,scannerHandoffOperations:[],scannerHandoffReceipts:{},
-   makeAutoLot:(_code,p)=>({id:String(++nextId),name:p?.name}),mappedIngredient:()=>null,trustedIngredient:()=>false,
-   saveDraft:()=>{},renderBasket:()=>{},scanFeedback:()=>{},displayAccepted(lot){context.latestAcceptedId=lot.id},
-   getProduct:()=>answer,t:x=>x,feedback:{},renderFinalReceipt:()=>{},
+   makeAutoLot:(code,p)=>({id:String(++seq),barcode:code,name:p?.name||'Pending'}),mappedIngredient:()=>null,trustedIngredient:()=>false,
+   saveDraft:()=>{},renderBasket:()=>{},scanFeedback:()=>{},getProduct:()=>deferred,t:x=>x,feedback:{speech:true},
+   setLocalizedText(node,text){node.textContent=text},showLocalized(node,text){node.textContent=text},
+   localizedLotName:lot=>lot.name,products:{},foodIcon:()=>'',renderNutrition:()=>{},pulseRegister:()=>{},
+   renderFinalReceipt:()=>{},speakProduct:()=>speech++,stop:()=>{},findMeals:()=>{},
   };
-  const fn=vm.runInNewContext(messaging+apply+';({autoAccept,msg})',context);
-  fn.autoAccept('0001');
-  if(scenario==='new-input')el('barcode').input();
-  if(scenario==='new-error')fn.msg('New error');
-  if(scenario==='new-item')fn.autoAccept('0002',{name:'Synthetic newer item'});
-  if(scenario==='void'){current.items.pop();fn.msg('Voided');}
-  if(scenario==='scope')context.KEY='other-kitchen';
-  if(scenario==='identity')context.requestIdentity={};
-  if(scenario==='hidden')el('checkout-page').hidden=true;
+  const api=vm.runInNewContext([messaging,apply,display,setView,close,'({autoAccept,msg,setView})'].join('\n'),context);
+  api.autoAccept('0001');const pending=el('message').textContent;
+  assert.equal(el('barcode').value,'0001','real displayAccepted wrote original code');
+  if(scenario==='away')api.setView('meals');
   if(scenario==='receipt')el('finish-dialog').open=true;
+  if(scenario==='input'){el('barcode').value='0123'; el('barcode').input();}
+  if(scenario==='error')api.msg('New error');
+  if(scenario==='new-item')api.autoAccept('0002',{name:'New review'});
+  if(scenario==='editing'){context.editingId='fictional edit';el('product-heading').textContent='User review';}
+  if(scenario==='review-dismissed')el('item-review').hidden=true;
+  if(scenario==='void'){current.items.pop();api.msg('Voided');}
+  if(scenario==='scope')vm.runInNewContext(scopeChange,context);
   if(scenario==='ended')context.session=null;
-  if(scenario==='scope-reselect')vm.runInNewContext('scannerMessageRevision++;',context);
-  const message=el('message').textContent;
-  respond({name:'Synthetic settled item'});
-  await Promise.resolve();await Promise.resolve();
-  assert.equal(el('message').textContent,scenario==='same'?'Accepted. Next item, please.':message,scenario);
-  if(scenario==='same')assert.equal(current.items[0].pending,false);
+  const expectedCode=el('barcode').value,expectedReview=el('product-heading').textContent,expectedMessage=el('message').textContent;
+  release({name:'Synthetic settled item'});await Promise.resolve();await Promise.resolve();
+  assert.equal(el('barcode').value,expectedCode,scenario);
+  assert.equal(el('message').textContent,scenario==='visible'?'Accepted. Next item, please.':expectedMessage,scenario);
+  assert.equal(speech,scenario==='visible'?1:0,scenario);
+  if(!['visible'].includes(scenario))assert.equal(el('product-heading').textContent,expectedReview,scenario);
+  if(scenario==='away'||scenario==='receipt'){
+   assert.equal(el('message').textContent,pending);
+   if(scenario==='away')api.setView('checkout');
+   else{el('finish-dialog').open=false;el('finish-dialog').close();}
+   assert.equal(el('message').textContent,'Accepted. Next item, please.');
+   assert.equal(el('product-heading').textContent,'Synthetic settled item');
+   assert.equal(speech,0);
+   api.msg('A later status');api.setView('checkout');
+   assert.equal(el('message').textContent,'A later status');
+  }
   if(scenario==='void')assert.equal(current.items.length,0);
  }
 });
