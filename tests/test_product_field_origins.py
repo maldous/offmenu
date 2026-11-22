@@ -79,6 +79,35 @@ class ProductFieldOriginsTest(unittest.TestCase):
         self.assertEqual(zero['data']['nutrients']['fat']['value'], 0)
         self.assertEqual(zero['data']['nutrientDispositions'], {})
 
+    def test_off_positive_underflow_withholds_only_the_unrepresentable_amount(self):
+        f = self.fixture
+        f.context = OffNutritionContext(**asdict(f.context),
+            permitted_nutrient_fields=('fat_100g', 'fiber_100g'))
+        path = f.root / 'products.gz'
+        with gzip.open(path, 'wt', encoding='utf-8') as stream:
+            for code, amount in [('00012345', '1e-400'), ('00012346', '0e-400')]:
+                stream.write('{"code":"%s","nutrition_data_per":"100g",'
+                             '"nutriments":{"fat_100g":%s,"fat_unit":"g","fiber_100g":2.5}}\n'
+                             % (code, amount))
+
+        emitter, rows = self.prepare(inputs={'products': path})
+        product, profile, _, zero = self.assert_covered(emitter, rows)
+        self.assertEqual(product['data']['identifiers'], [{'system': 'barcode', 'value': '00012345'}])
+        self.assertEqual(set(profile['data']['nutrients']), {'fibre'})
+        self.assertEqual(profile['data']['nutrients']['fibre']['value'], 2.5)
+        self.assertEqual(profile['data']['nutrientDispositions']['fat_100g'], {
+            'state': 'unknown', 'reason': 'invalid-numeric-amount',
+            'sourceAmount': '1e-400', 'sourceUnit': 'g',
+            'sourceBasis': '100g', 'sourceField': 'fat_100g'})
+        origins = profile['provenance']['fieldOrigins']
+        for key, pointer in [('sourceAmount', '/nutriments/fat_100g'), ('sourceUnit', '/nutriments/fat_unit'),
+                             ('sourceBasis', '/nutrition_data_per')]:
+            origin = origins['/data/nutrientDispositions/fat_100g/' + key]
+            self.assertEqual((origin['sourceField'], origin['line']), (pointer, 1))
+        self.assertEqual(zero['data']['nutrients']['fat']['value'], 0)
+        self.assertEqual(zero['data']['nutrients']['fat']['sourceAmount'], '0e-400')
+        self.assertEqual(zero['data']['nutrientDispositions'], {})
+
     def test_off_complete_replay_and_preserved_raw_pointers(self):
         e, rows = self.prepare(nutriments={'proteins_100g': 0, 'a/b~c': {'x': [None, 2]}})
         result = self.assert_covered(e, rows)
