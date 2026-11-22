@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4100,
+  "messages": 4112,
   "arabicTranslated": 643,
-  "arabicMissing": 3457,
+  "arabicMissing": 3469,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -3545,6 +3545,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "All items": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "All languages": {
       "sources": [
         "apps/web/assets/index.html",
@@ -4291,6 +4298,13 @@
       "classification": "heuristic-candidate"
     },
     "Backup restore failed and browser storage could not be fully restored. Keep your backup and reload before making changes.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Backup restored in this browser.": {
       "sources": [
         "apps/web/src/app.js"
       ],
@@ -5470,6 +5484,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Choose a valid JSON file and try again.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Choose a valid remainder action": {
       "sources": [
         "apps/web/src/cooking-model.js"
@@ -5934,10 +5955,11 @@
     },
     "Collected": {
       "sources": [
+        "apps/web/assets/index.html",
         "apps/web/src/insights-ui.js"
       ],
       "arabic": false,
-      "classification": "heuristic-candidate"
+      "classification": "explicit-ui"
     },
     "Come on in.": {
       "sources": [
@@ -7576,6 +7598,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Demo backup restored in this browser.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Demo changes stay separate from your kitchen.": {
       "sources": [
@@ -11073,6 +11102,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Import stopped: recipes with a matching ID contain different details. Existing recipes were kept.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Import unified JSON, OFF or USDA JSON, or map CSV columns. Private to your account; no public redistribution.": {
@@ -14624,6 +14660,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "No collected shopping items.": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "No current evidenced control path; absence is not independence": {
       "sources": [
         "apps/web/src/evidence-model.js"
@@ -14704,6 +14747,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "No matching menus in the recipes saved on this device. The catalogue update was not applied.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "No matching observations in the latest sample. Check the retailer directly.": {
       "sources": [
         "apps/web/src/insights-ui.js"
@@ -14745,6 +14795,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "No new recipes to import.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "No nutrient data for selected day": {
@@ -14883,6 +14940,13 @@
       "classification": "heuristic-candidate"
     },
     "No trophies earned yet. Pick a milestone below to get started.": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "No uncollected shopping items.": {
       "sources": [
         "apps/web/src/insights-ui.js"
       ],
@@ -21584,6 +21648,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Shopping status": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Shopping, settled.": {
       "sources": [
         "apps/web/src/app.js"
@@ -21627,6 +21698,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Showing recipes saved on this device. The catalogue update was not applied.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Showing the first 100 of {v0} records. Export retains the full batch.": {
       "sources": [
@@ -24717,6 +24795,13 @@
     "Unclosed CSV quote.": {
       "sources": [
         "apps/web/src/unified-data.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Uncollected": {
+      "sources": [
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
