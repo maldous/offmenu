@@ -68,7 +68,8 @@ class T(unittest.TestCase):
         self.assertEqual(grid(names=('Index', 'Fiber (g/100 g)', 'Another', 'Other'))['qualifiedNumericFields'], 0)
 
     def test_quantity_only_and_numbered_dish_names(self):
-        for label, count in [('100 g', 0), ('2.5 mg', 0), ('7 grain soup', 2)]:
+        for label, count in [('100 g', 0), ('2.5 mg', 0), ('2 tablespoons', 0),
+                             ('1 fluid ounce', 0), ('7 grain soup', 2)]:
             with self.subTest(label=label):
                 self.assertEqual(grid(vals=(label, '3', '0', '1'))['qualifiedNumericFields'], count)
 

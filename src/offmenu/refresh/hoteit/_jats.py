@@ -174,7 +174,8 @@ QUANTITY_WORDS = frozenset("""
     g gr gm gms gram grams gramme grammes kg kilogram kilograms mg milligram
     milligrams μg mcg microgram micrograms ml milliliter milliliters millilitre
     millilitres l liter liters litre litres oz ounce ounces lb lbs pound pounds
-    kcal kj iu cup cups tsp tbsp serving servings portion portions percent dv
+    kcal kj iu cup cups tsp tsps teaspoon teaspoons tbsp tbsps tablespoon
+    tablespoons fl fluid serving servings portion portions percent dv
     per to x
 """.split())
 
@@ -269,13 +270,18 @@ def mark(o, state):
 
 # Only a declaration governing the values as a whole can override a native
 # amount header. A caption describing several column groups supplies no basis.
+CAPTION_MASS_UNIT = r"(?:[µμmkn]?g|mcg|(?:micro|milli|kilo|nano)?gram(?:me)?s?)"
+PER_SERVING = (
+    rf"(?:{CAPTION_MASS_UNIT}\s+)?per[ -]+(?:a\s+)?"
+    rf"(?:\d+(?:\.\d+)?[ -]*{CAPTION_MASS_UNIT}[ -]+)?(?:serving|portion)"
+)
 TABLE_BASIS_DECLARATION = re.compile(
     r"\b(?:all\s+(?:values|measurements|results|amounts|data)\b|"
     r"(?:values|measurements|results|amounts|data)(?=\s+(?:are|were|reported|expressed)\b))\s*"
     r"(?:(?:in (?:this|the) table)\s+)?(?:(?:are|were)\s+|[:=]\s*|\s+)"
     r"(?:(?:reported|expressed|given|shown|presented|calculated)\s+)?"
     r"(?:(?:as|in|on|for)\s+)?(?:a\s+)?"
-    r"(?:per[ -](?:serving|portion)|(?:percent(?:ages?)?|%)\s*(?:of\s+)?"
+    rf"(?:{PER_SERVING}|(?:percent(?:ages?)?|%)\s*(?:of\s+)?"
     r"(?:(?:the|recommended)\s+)*daily\s+values?|%\s*DV)\b",
     re.I,
 )

@@ -101,12 +101,15 @@ class J(unittest.TestCase):
 
     def test_quantity_only_dish_identity(self):
         for label, count in [('100 g', 0), ('10–20 mg', 0), ('½ cup', 0),
+                             ('2 tablespoons', 0), ('1 fluid ounce', 0),
                              ('125 mL', 0), ('7 grain soup', 1), ('100 g bean stew', 1)]:
             with self.subTest(label=label):
                 self.assertEqual(one(xml(wrap(simple(s=label))))['qualifiedNumericFields'], count)
 
     def test_conflicting_caption_applies_only_to_its_table(self):
         for text in ('All values are per serving.', 'All values are percent daily value.',
+                     'All values are reported per 50 g serving.',
+                     'All values are expressed as mg per serving.',
                      'Measurements are expressed as percentages of the daily value.',
                      'All values reported as % of daily value.'):
             for placement in ('wrapper', 'table'):
