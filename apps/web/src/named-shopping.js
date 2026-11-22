@@ -18,6 +18,12 @@ export function shoppingRow(input, id=uuid()) {
   for (const [key,max] of Object.entries(limits)) {
     if (!['name','amount'].includes(key) && input[key] != null && input[key] !== '') row[key]=string(input[key],max);
   }
+  if (input.receiptOrigin != null) {
+    row.receiptOrigin = {
+      listId:string(input.receiptOrigin.listId,100,true),
+      rowId:string(input.receiptOrigin.rowId,500,true)
+    };
+  }
   if(input.overrides!=null){
     const editable=['name','notes','aisle','shop','recipe','alternative','amount','quantity','unit','source','sourceLotId','sourceKey','barcode'];
     if(!Array.isArray(input.overrides)||input.overrides.some(key=>!editable.includes(key))) throw Error('Invalid planned item edits.');
@@ -100,6 +106,7 @@ export function appendRows(list,rows,{consolidate=false}={}) {
   for(const input of rows){
     const row=shoppingRow(input);
     delete row.overrides;
+    delete row.receiptOrigin;
     if(row.sourceKey && list.rows.some(r=>r.sourceKey===row.sourceKey)) throw Error('This source item is already on this list.');
     // Preserve provenance, annotations and unknown quantities by keeping those rows separate.
     const compatible=consolidate && row.quantity>0 && !row.checked && !row.sourceKey && !row.sourceLotId && !row.lotDetails && list.rows.find(old=>

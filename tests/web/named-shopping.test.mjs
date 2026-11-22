@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {shoppingItems} from '../../apps/web/src/integrations.js';
 import {blankList,shoppingState,appendRows,parseShoppingLines,validateShoppingLists} from '../../apps/web/src/named-shopping.js';
+import {openReceivedStock} from '../../apps/web/src/received-stock-ui.js';
 import {setupShopping} from '../../apps/web/src/named-shopping-ui.js';
 
 const week='2026-11-16',nextWeek='2026-11-23';
@@ -33,14 +34,17 @@ test('multiline parsing and optional consolidation retain notes, units, measured
 });
 
 class Element {
-  constructor(tag){this.tag=tag;this.children=[];this.textContent='';this.value='';this.checked=false;this.dataset={};}
+  constructor(tag){this.tag=tag;this.style={};this.children=[];this.textContent='';this.value='';this.checked=false;this.dataset={};}
   append(...children){this.children.push(...children);}
   replaceChildren(...children){this.children=[...children];}
+  add(option){this.append(option);}
+  showModal(){this.open=true;}
+  close(){this.open=false;}
   setAttribute(key,value){this[key]=value;}
   *walk(){yield this;for(const child of this.children)yield* child.walk();}
   find(tag,label){return [...this.walk()].find(n=>n.tag===tag && n.textContent===label);}
 }
-function ui(t){
+function ui(t,options={}){
   const ids=new Map(['shopping-name','shopping-amount','shopping-add-form','shopping-workbench','shopping-checklist'].map(id=>[id,new Element('div')]));
   const old=globalThis.document;
   globalThis.document={getElementById:id=>ids.get(id),createElement:tag=>new Element(tag)};
@@ -49,7 +53,7 @@ function ui(t){
   const other=blankList('other','Other');
   const context={scope:'private',writable:true,verify:async()=>true,fail:false,
     data:{profile:{shoppingLists:{revision:'initial',lists:[list,other]}},date:week,inventory:[],products:{},recipes:[],usePantry:true}};
-  const shopping=setupShopping({getData:()=>context.data,canWrite:()=>context.writable,getKitchenScope:()=>context.scope,
+  const shopping=setupShopping({...options,getData:()=>context.data,canWrite:()=>context.writable,getKitchenScope:()=>context.scope,
     getKitchenName:()=>context.scope,verifyShoppingAccess:()=>context.verify(),commitShopping(patch){
       if(context.fail)throw Error('Storage full.');Object.assign(context.data.profile,patch);
     }});
@@ -141,4 +145,51 @@ test('a package with unknown contents cannot reduce a measured count deficit',()
  const lot={id:'carton',barcode:'1234',ingredient:'egg',quantity:1,unit:'count',amountBasis:'package',needsReview:false};
  assert.equal(shoppingItems(profile,[recipe],[lot],{},week)[0].quantity,2);
  assert.equal(shoppingItems(profile,[recipe],[{...lot,amountBasis:'manual'}],{},week)[0].quantity,1);
+});
+
+for(const planned of [false,true])test('receiving a '+(planned?'weekly planned':'manual')+' row survives moving it to another list',async t=>{
+  const {context,shopping,host,checklist,ids}=ui(t,{reviewReceived(rows,readCurrentRows,binding){
+    openReceivedStock({rows,readCurrentRows,binding,state:()=>context.data,current:()=>shopping.isCurrent(binding),
+      verifyWrite:async()=>true,commit:({inventory,profile})=>Object.assign(context.data,{inventory,profile}),saved(){}});
+  }});
+  const originalOption=globalThis.Option;
+  globalThis.Option=Element;
+  t.after(()=>{globalThis.Option=originalOption;});
+  for(const suffix of ['fields','form','preview','submit','back','status','cancel','']){
+    ids.set(suffix?'stock-intake-'+suffix:'stock-intake',new Element('div'));
+  }
+  if(planned){
+    context.data.recipes=[{id:'meal',title:'Soup',servings:1,ingredients:[{ingredient:'onion',quantity:100,unit:'g'}]}];
+    context.data.profile.plan=[{date:week,recipeId:'meal',servings:1}];
+  }
+  shopping.render();
+  const source=shopping.items()[0];
+  function selectFirst(){
+    const name=shopping.items()[0].name;
+    const box=checklist.children[0].find('label','Select '+name).children[0];
+    box.checked=true;box.onchange();
+  }
+  selectFirst();
+  await host.find('button','Receive selected').onclick();
+  const fields=ids.get('stock-intake-fields').children[0];
+  for(const [label,value] of [['Amount received','90'],['Measured unit','g'],['Storage area','Pantry'],['Shelf or container','Shelf']]){
+    fields.find('label',label).children[0].value=value;
+  }
+  const submit=()=>ids.get('stock-intake-form').onsubmit({preventDefault(){}});
+  await submit();await submit();
+  const savedLots=structuredClone(context.data.inventory), receipts=structuredClone(context.data.profile.stockReceipts);
+  assert.equal(savedLots.length,1);assert.equal(receipts.length,1);
+  host.find('label','Destination list').children[0].value='other';
+  await host.find('button','Move selected').onclick();
+  const picker=host.find('label','Shopping list').children[0];picker.value='other';picker.onchange();
+  const moved=shopping.items()[0];
+  assert.equal(moved.name,source.name);
+  assert.equal(moved.id===source.id,!planned);
+  selectFirst();
+  await host.find('button','Receive selected').onclick();
+  assert.equal(ids.get('stock-intake-submit').disabled,true);
+  assert.match(ids.get('stock-intake-status').textContent,/already been received/);
+  await submit();await submit();
+  assert.deepEqual(context.data.inventory,savedLots);
+  assert.deepEqual(context.data.profile.stockReceipts,receipts);
 });

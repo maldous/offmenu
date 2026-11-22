@@ -1,4 +1,5 @@
 import test from 'node:test';
+import {editLot} from '../../apps/web/src/pantry-workflow.js';
 import {writeKitchenEntries} from '../../apps/web/src/kitchen-storage.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -15,7 +16,7 @@ import * as handoff from '../../apps/web/src/scanner-kitchen-handoff.js';
 // doubles intentionally make no browser, camera, network, or cloud-sync claim.
 const source=readFileSync(new URL('../../apps/web/src/app.js',import.meta.url),'utf8');
 const nodes=parse(source,{ecmaVersion:'latest',sourceType:'module'}).body;
-const names=['offerScannerShoppingReview','commitKitchenChanges','discardBasketLookups','voidBasketItems','draftKey','saveDraft','readScannerImport','completeScannerHandoff','scannerScopeMatches','today','save','canEditCheckout','autoAccept','trustedIngredient','mappedIngredient','openWorkspace','startCheckout','renderBasket','renderFinalReceipt','editReceiptItem'];
+const names=['assertCurrentShoppingStorage','offerScannerShoppingReview','commitKitchenChanges','discardBasketLookups','voidBasketItems','draftKey','saveDraft','readScannerImport','completeScannerHandoff','scannerScopeMatches','today','save','canEditCheckout','autoAccept','trustedIngredient','mappedIngredient','openWorkspace','startCheckout','renderBasket','renderFinalReceipt','editReceiptItem'];
 const functions=names.flatMap(name=>nodes.filter(n=>n.type==='FunctionDeclaration'&&n.id.name===name).map(n=>source.slice(n.start,n.end)));
 for(const name of names)assert.equal(nodes.filter(n=>n.type==='FunctionDeclaration'&&n.id.name===name).length,1,name);
 const handlers=['void-basket','void-last','finish-checkout','confirm-finish','add'];
@@ -38,7 +39,7 @@ const draft=(items=[],mode='shelf')=>({mode,area:'Pantry',shelf:'Shelf 1',items,
 function harness({inventory=[inventoryLot('old'),inventoryLot('other','Shelf 2')],session=draft(),store=new Map(),lookup=()=>Promise.reject(Error('Unknown')),writable=true}={}){
  const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
  const cancel=new Element();cancel.dataset.close='finish-dialog';let dirty=0;
- const ctx={...handoff,$,KEY:'test-pantry',PROFILE:'test-profile',requestIdentity:{owner:null},session:copy(session),pendingScannerImport:null,pendingScannerScope:null,scannerHandoffOperations:[],scannerHandoffReceipts:{},scannerHandoffStateValid:true,KITCHEN_HANDOFF:'offmenu-scanner-kitchen-pending-v1',validSourceObservationReference,lifecycleFixture:false,location:{search:'?scan=staged'},URLSearchParams,lots:copy(inventory),profile:{batches:[],locations:[]},products:{},feedback:{},latestAcceptedId:null,selectedMode:'shelf',selectedArea:'Pantry',demoMode:false,user:null,lastReceipt:null,editingId:null,crypto,Date,
+ const ctx={...handoff,$,completedCorrection:null,editLot,showProduct(){},KEY:'test-pantry',PROFILE:'test-profile',requestIdentity:{owner:null},session:copy(session),pendingScannerImport:null,pendingScannerScope:null,scannerHandoffOperations:[],scannerHandoffReceipts:{},scannerHandoffStateValid:true,KITCHEN_HANDOFF:'offmenu-scanner-kitchen-pending-v1',validSourceObservationReference,lifecycleFixture:false,location:{search:'?scan=staged'},URLSearchParams,lots:copy(inventory),profile:{batches:[],locations:[]},products:{},feedback:{},latestAcceptedId:null,selectedMode:'shelf',selectedArea:'Pantry',demoMode:false,user:null,lastReceipt:null,editingId:null,crypto,Date,
   document:{createElement:()=>new Element(),querySelectorAll:selector=>selector==='[data-close]'?[cancel]:[]},window:{scrollTo(){}},
   localStorage:{getItem:key=>store.get(key)??null,setItem:(key,value)=>store.set(key,value),removeItem:key=>store.delete(key)},
   sharing:{canWrite:()=>writable,kitchenId:()=>null},getKitchenScope:()=>ctx.KEY,checkoutLookups:new WeakMap(),AbortController,writeKitchenEntries,syncStatus:()=>{},finishInventory,locationKey,makeAutoLot,validateLot,reconcileCookedStock,t,setLocalizedText,getLanguage,
@@ -223,4 +224,46 @@ test('a late product response for the final voided row cannot populate the kitch
  assert.equal(h.store.has('test-products'),false);
  assert.deepEqual(h.ctx.products,{});
  assert.equal(h.ctx.session.items.length,0);
+});
+
+test('completed receipt form corrects a name without replaying receipt measurements over pantry stock',()=>{
+ const original={...inventoryLot('bag'),amountBasis:'full-pack',expires:'2026-12-15'};
+ const h=harness({session:draft([original])});
+ h.$('confirm-finish').onclick();
+ const open=()=>{
+   h.ctx.renderFinalReceipt(h.ctx.lastReceipt,true);
+   h.$('finish-items').children[0].children.at(-1).children[0].onclick();
+ };
+ const correct=name=>{h.$('name').value=name;h.$('add').onsubmit({preventDefault(){}});};
+ open();
+ correct('Brown rice');
+ assert.equal(h.ctx.lots.at(-1).amountBasis,'full-pack');
+ assert.equal(h.ctx.lastReceipt.items[0].name,'Brown rice');
+ open();
+ const changed={...h.ctx.lots.at(-1),quantity:0,amountBasis:'manual',location:{area:'Freezer',shelf:'Drawer'},expires:'2027-01-12'};
+ h.ctx.commitKitchenChanges({inventory:[changed],profile:h.ctx.profile});
+ const committed=copy([...h.store]);
+ correct('Stale correction');
+ assert.deepEqual(copy([...h.store]),committed);
+ open();
+ correct('Rice bag');
+ assert.deepEqual(copy(h.ctx.lots),[{...copy(changed),name:'Rice bag'}]);
+ assert.equal(h.ctx.lastReceipt.items[0].quantity,100);
+ assert.equal(h.ctx.lastReceipt.items[0].amountBasis,'full-pack');
+ assert.equal(h.ctx.lastReceipt.items[0].expires,original.expires);
+});
+
+test('completed receipt form records an explicit unit or quantity correction as manual',()=>{
+ for(const [field,value] of [['quantity','0'],['unit','count']]){
+   const item={...inventoryLot('lot'),amountBasis:'full-pack'};
+   const h=harness({session:draft([item])});
+   h.$('confirm-finish').onclick();
+   h.ctx.editReceiptItem(h.ctx.lastReceipt.items[0],h.ctx.lastReceipt);
+   h.$(field).value=value;
+   h.$('add').onsubmit({preventDefault(){}});
+   for(const edited of [h.ctx.lots.at(-1),h.ctx.lastReceipt.items[0]]){
+     assert.equal(String(edited[field]),value);
+     assert.equal(edited.amountBasis,'manual');
+   }
+ }
 });

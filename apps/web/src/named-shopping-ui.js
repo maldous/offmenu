@@ -211,7 +211,8 @@ export function setupShopping({getData,canWrite=()=>false,getKitchenScope=()=>nu
           for(const r of moved){
             const id=from.id.startsWith('week:')&&(r.id.startsWith('planned:')||r.id.startsWith('review:'))?crypto.randomUUID():r.id;
             if(to.rows.some(other=>other.id===id))throw Error('An item with this identity already exists in the destination.');
-            to.rows.push(shoppingRow(r,id));
+            const receiptOrigin=r.receiptOrigin ?? {listId:from.id,rowId:r.id};
+            to.rows.push(shoppingRow({...r,receiptOrigin},id));
           }
         }else appendRows(to,moved);
         if(move)removeRows(from,new Set(picked.map(r=>r.id)));

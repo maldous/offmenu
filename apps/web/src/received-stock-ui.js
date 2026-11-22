@@ -35,12 +35,13 @@ export function openReceivedStock({rows, readCurrentRows, binding, state, curren
   for (const row of rows) {
     const group=document.createElement('fieldset'), legend=document.createElement('legend');
     legend.textContent=row.name+(row.amount?' · requested '+row.amount:''); group.append(legend);
-    const prior=state().profile.stockReceipts?.find(item => item.listId===listId && item.rowId===row.id);
+    const origin=row.receiptOrigin ?? {listId,rowId:row.id};
+    const prior=state().profile.stockReceipts?.find(item => item.listId===origin.listId && item.rowId===origin.rowId);
     if (prior) {
       const p=document.createElement('p'); p.textContent='Already received · '+prior.lot.quantity+' '+prior.lot.unit;
       group.append(p); controls.append(group); continue;
     }
-    forms.push({row, id:crypto.randomUUID(), fields:{
+    forms.push({row, origin, id:crypto.randomUUID(), fields:{
       name:field(group,'Received item','text',row.name,true),
       ingredient:field(group,'Recipe ingredient (optional)','text'),
       quantity:field(group,'Amount received','number','',true),
@@ -59,7 +60,7 @@ export function openReceivedStock({rows, readCurrentRows, binding, state, curren
     try {
       check();
       if (!entries) {
-        entries=forms.map(({row,id,fields})=>({id:JSON.stringify([listId,row.id]),listId,rowId:row.id,
+        entries=forms.map(({row,origin,id,fields})=>({id:JSON.stringify([origin.listId,origin.rowId]),...origin,
           lot:receivedLot(row,Object.fromEntries(Object.entries(fields).map(([k,input])=>[k,input.value.trim()])),id)}));
         const pre=document.createElement('p'); pre.style.whiteSpace='pre-line';
         pre.textContent=pantrySummary(entries.map(e=>e.lot)); preview.replaceChildren(pre);
