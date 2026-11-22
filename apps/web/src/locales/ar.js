@@ -1,5 +1,7 @@
 // Source text is preserved when a translation is not yet available.
 export const ARABIC = Object.freeze({
+ 'To print this list, open Me, then Printable documents & Kindle. Choose Shopping list and select Print / Save PDF. Your browser shows the available print and PDF options.': 'لطباعة هذه القائمة، افتح «أنا»، ثم «مستندات قابلة للطباعة وKindle». اختر «قائمة التسوق»، ثم «طباعة / حفظ بصيغة PDF». يعرض المتصفح خيارات الطباعة وPDF المتاحة.',
+
   'Offline resource unavailable':'المورد غير متاح دون اتصال',
   'Translation is stale; showing the original source text.':'الترجمة قديمة؛ يُعرض نص المصدر الأصلي.',
   'Common corpus graph loaded for local preview. Source identities, citations and quantities are preserved; nothing is saved.':'تم تحميل بيانات المجموعة للمعاينة المحلية. تبقى هويات المصادر والاستشهادات والكميات كما هي؛ لم تُحفظ أي تغييرات.',

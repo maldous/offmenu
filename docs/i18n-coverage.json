@@ -1,8 +1,8 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
-  "arabicTranslated": 575,
+  "messages": 4038,
+  "arabicTranslated": 576,
   "arabicMissing": 3462,
   "arabicComplete": false,
   "excludedTechnical": {
@@ -23813,6 +23813,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "To print this list, open Me, then Printable documents & Kindle. Choose Shopping list and select Print / Save PDF. Your browser shows the available print and PDF options.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Toggle a public source.": {
       "sources": [
