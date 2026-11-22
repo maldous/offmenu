@@ -2,8 +2,8 @@
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
   "messages": 4077,
-  "arabicTranslated": 642,
-  "arabicMissing": 3435,
+  "arabicTranslated": 645,
+  "arabicMissing": 3432,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -12688,9 +12688,10 @@
     },
     "Items": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Items are staged until you finish. Your existing shelf is still safe.": {
@@ -24405,9 +24406,10 @@
     },
     "US fl oz": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "US government data / openFDA terms": {
@@ -27578,9 +27580,10 @@
     },
     "litres": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "local:": {

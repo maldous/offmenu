@@ -1,5 +1,8 @@
 // Source text is preserved when a translation is not yet available.
 export const ARABIC = Object.freeze({
+  'Items':'عناصر',
+  'litres':'لترات',
+  'US fl oz':'أونصة سائلة أمريكية',
   "No portions remain in this batch.":"لم تتبقَّ أي حصص من هذه الوجبة.",
   "Portions remaining: {count}. Storage location unknown.":"الحصص المتبقية: {count}. مكان التخزين غير معروف.",
   "One cooked portion is stored in {place}.":"تُحفظ حصّة مطبوخة واحدة في {place}.",
