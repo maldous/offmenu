@@ -41,3 +41,22 @@ test('late poll membership revocation cannot close a newer kitchen',async t=>{co
 test('same-account resume applies saved viewer kitchen and preserves private preferences',async t=>{const f=fixture(t);f.storage.set('synthetic-alice-inventory-shared-session',JSON.stringify({selected:kitchen('a'),original:state('private')}));await f.sharing.resume();assert.equal(f.sharing.active(),true);assert.equal(f.sharing.canWrite(),false);assert.match(f.getState().inventory[0].id,/kitchen-a/);assert.equal(f.getState().profile.privatePreference,'retained');});
 test('late invitation body cannot expose a code after reset',async t=>{const f=fixture(t);f.setHandler(url=>url==='/api/kitchens'?{ok:true,json:async()=>({kitchens:[kitchen('a','owner')]})}:undefined);await f.sharing.render();f.click('Synthetic a');await settle();const d=f.delay('/invites');const pending=f.click('Create a private invitation code');await settle();f.sharing.reset();await f.sharing.render();d.resolve({token:'synthetic-code'});await pending;assert.equal(f.all().some(n=>n.tag==='textarea'),false);});
 test('old selection cannot overwrite a reset and same-kitchen resume generation',async t=>{const f=fixture(t);await f.sharing.render();const d=f.delay('/state');f.click('Synthetic a');await settle();f.sharing.reset();f.storage.set('synthetic-alice-inventory-shared-session',JSON.stringify({selected:kitchen('a'),original:state('private')}));f.setHandler(()=>undefined);await f.sharing.resume();const count=f.applied.length,writes=f.writes.length;d.resolve({state:state('stale-same-kitchen'),revision:1});await settle();assert.equal(f.applied.length,count);assert.equal(f.writes.length,writes);assert.notEqual(f.getState().inventory[0].id,'stale-same-kitchen');});
+test('cached editor stays read-only during membership confirmation and downgrade',async t=>{
+ const f=fixture(t),key='synthetic-alice-inventory-shared-session';
+ f.storage.set(key,JSON.stringify({selected:kitchen('a','editor'),original:state('private')}));
+ const delayed=f.delay('/api/kitchens'),resume=f.sharing.resume();
+ assert.equal(f.sharing.active(),true);assert.equal(f.sharing.canWrite(),false);
+ delayed.resolve({kitchens:[kitchen('a','viewer')]});await resume;
+ assert.equal(f.sharing.canWrite(),false);
+ assert.equal(f.calls.some(c=>c.options.method==='PUT'),false);
+});
+test('poll disables an editor before the downgraded viewer state arrives',async t=>{
+ const f=fixture(t);
+ f.setHandler(url=>url==='/api/kitchens'?{ok:true,json:async()=>({kitchens:[kitchen('a','editor')]})}:undefined);
+ await f.sharing.render();await f.click('Synthetic a');assert.equal(f.sharing.canWrite(),true);
+ const d=f.delay('/state'),poll=f.intervals.at(-1)();await settle();
+ assert.equal(f.sharing.canWrite(),false);
+ d.resolve({state:state('view'),revision:2});await poll;
+ f.setHandler(url=>url==='/api/kitchens'?{ok:true,json:async()=>({kitchens:[]})}:undefined);
+ await f.intervals.at(-1)();assert.equal(f.sharing.active(),false);assert.equal(f.getState().inventory[0].id,'private');
+});
