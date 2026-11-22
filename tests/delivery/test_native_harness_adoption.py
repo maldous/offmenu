@@ -119,6 +119,97 @@ class AdoptionTests(unittest.TestCase):
         with self.assertRaises(adoption.Refused):
             self.prepare()
 
+    def test_all_selected_artifacts_above_64_are_verified_end_to_end(self):
+        for count in (65, 66):
+            with self.subTest(count=count):
+                artifacts = [self.write(f'selected artifact {index}'.encode(),
+                                        f'source/selected-{index}.py')
+                             for index in range(count)]
+                candidate = json.loads((self.root / self.request['candidate']['path']).read_bytes())
+                candidate['artifacts'] = artifacts
+                self.request['candidate'] = self.write(candidate)
+                self.validation['outputs'] = artifacts
+                self.validation['review']['outputs_sha256'] = fingerprint(artifacts)
+                self.request['coherent_validation'] = self.write(self.validation)
+                self.accepted['coherent_validation'] = copy.deepcopy(self.request['coherent_validation'])
+                self.request['target']['files'] = artifacts
+                self.request['readback']['closure_sha256'] = fingerprint(self.request['target'])
+                before = self.disk()
+                result = self.prepare()
+                self.assertTrue(result['milestones']['source_ready'])
+                self.assertTrue(result['milestones']['coherent_validation_accepted'])
+                self.assertFalse(result['host_mutation_authorized'])
+                self.assertEqual(result['request']['target']['files'], artifacts)
+                self.assertTrue({(ref['path'], ref['sha256']) for ref in artifacts}.issubset(
+                    {(ref['path'], ref['sha256']) for ref in result['evidence_pins']}))
+                self.assertEqual(before, self.disk())
+                # The last selected artifact must be read, never truncated away.
+                (self.root / artifacts[-1]['path']).write_bytes(b'changed selected artifact')
+                with self.assertRaisesRegex(adoption.Refused, 'evidence_pin'):
+                    self.prepare()
+
+    def test_receipt_operation_and_effect_limits_remain_64(self):
+        baseline = copy.deepcopy(self.request)
+        for kind, error in (('receipts', 'reference_count'), ('operations', 'operations'),
+                            ('effects', 'effect_count')):
+            self.request = copy.deepcopy(baseline)
+            if kind == 'receipts':
+                snapshot = copy.deepcopy(self.snapshot)
+                snapshot['install_receipts'] = [self.write({'receipt': index}) for index in range(65)]
+                self.request['legacy_snapshot'] = self.write(snapshot)
+            elif kind == 'operations':
+                witness = {**self.stop, 'operation_ids': [f'operation-{index}' for index in range(65)]}
+                self.request['stop_witness'] = self.write(witness)
+            else:
+                self.request['effects'] = [self.request['coherent_validation']] * 65
+            with self.subTest(kind=kind), self.assertRaisesRegex(adoption.Refused, error):
+                self.prepare()
+
+    def test_prepared_dependency_descriptor_over_454k_is_verified_without_summary_substitution(self):
+        closure = dict(directories={'': dict(mode=0o755, uid=0, gid=0)}, files={
+            f'lib/python3.12/site-packages/synthetic/dependency-{index}.py':
+                dict(mode=0o444, uid=0, gid=0, size=1, sha256='a' * 64)
+            for index in range(3000)})
+        raw = adoption.owner_install.encoded(closure)
+        self.assertGreaterEqual(len(raw), 454123)
+        self.assertLess(len(raw), 8 * 1024 * 1024)
+        ref = self.write(raw, 'prepared/dependencies.json')
+        self.request['target']['dependencies'] = ref
+        self.request['readback']['dependencies_sha256'] = ref['sha256']
+        self.request['readback']['closure_sha256'] = fingerprint(self.request['target'])
+        before = self.disk()
+        result = self.prepare()
+        self.assertIn(ref, result['evidence_pins'])
+        self.assertEqual(result['request']['target']['dependencies'], ref)
+        self.assertEqual(ref['sha256'], hashlib.sha256(raw).hexdigest())
+        self.assertTrue(result['milestones']['coherent_validation_accepted'])
+        self.assertFalse(result['host_mutation_authorized'])
+        self.assertEqual(before, self.disk())
+        (self.root / ref['path']).write_bytes(raw[:-1] + b' ')
+        with self.assertRaisesRegex(adoption.Refused, 'evidence_pin'):
+            self.prepare()
+
+    def test_dependency_manifest_bound_keeps_other_metadata_small_and_refuses_over_8m(self):
+        baseline = copy.deepcopy(self.request)
+        ref = self.write(b' ' * (adoption.LIMIT + 1))
+        for kind in ('config', 'component'):
+            self.request = copy.deepcopy(baseline)
+            if kind == 'config':
+                self.request['target']['config'] = ref
+                self.request['readback']['config_sha256'] = ref['sha256']
+                self.request['readback']['closure_sha256'] = fingerprint(self.request['target'])
+            else:
+                self.request['components']['UIF-121']['source'] = ref
+            with self.subTest(kind=kind), self.assertRaises(adoption.owner_install.Refused):
+                self.prepare()
+        self.request = copy.deepcopy(baseline)
+        ref = self.write(b' ' * (8 * 1024 * 1024 + 1))
+        self.request['target']['dependencies'] = ref
+        self.request['readback']['dependencies_sha256'] = ref['sha256']
+        self.request['readback']['closure_sha256'] = fingerprint(self.request['target'])
+        with self.assertRaises(adoption.owner_install.Refused):
+            self.prepare()
+
     def test_latest_component_and_validation_pins_are_required(self):
         for role in ('source', 'tests', 'review'):
             value = copy.deepcopy(self.request)
