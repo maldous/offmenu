@@ -23,10 +23,17 @@ class Surface(HTMLParser):
         attrs = dict(attrs)
         if tag == "a" and "href" in attrs:
             key = "href:" + attrs["href"]
+            if attrs["href"] == "/" and "workspace-brand" in (attrs.get("class") or "").split():
+                key = 'a.workspace-brand[href="/"]'
         elif tag == "summary":
             key = "summary:" + attrs["data-i18n"]
         elif tag in {"button", "input", "select", "textarea"}:
-            key = attrs["id"]
+            if tag == "button" and "data-theme-toggle" in attrs:
+                key = "button[data-theme-toggle]"
+            elif attrs.get("id"):
+                key = attrs["id"]
+            else:
+                raise AssertionError(f"Unidentified <{tag}> control at H{self.getpos()[0]}")
         else:
             return
         self.controls.append((key, self.getpos()[0]))
@@ -65,14 +72,14 @@ class TestWorkspaceHelp(unittest.TestCase):
         # Fail this bounded inventory when a new dynamic interactive element is
         # added rather than silently classifying it as one of today's controls.
         tags = re.findall(r"createElement\(['\"](a|button|input|select|option|textarea|summary)['\"]\)", self.js)
-        self.assertEqual(Counter(tags), {"a": 1, "button": 1, "option": 1})
+        self.assertEqual(Counter(tags), {"a": 1, "button": 1})
         dynamic = [line for line in self.js.splitlines() if "document.createElement('button')" in line]
         self.assertEqual(len(dynamic), 1)
         self.assertIn("Delete measurement group", dynamic[0])
         self.assertIn("$('health-results').append(button)", dynamic[0])
         self.assertIn("delete one returned group", self.by_id["dynamic:health-results/delete-group"][1])
         self.assertIn("download anchor", self.doc)
-        self.assertIn("country options", self.doc)
+        self.assertNotIn("country options", self.doc)
 
     def test_navigation_and_distinct_task_destinations(self):
         self.assertIn("](data-workspace-control-help.md)", IMPORT_GUIDE.read_text())
