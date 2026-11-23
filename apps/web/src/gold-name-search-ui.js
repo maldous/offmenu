@@ -15,7 +15,7 @@ function safeLink(value){
 function validReady(value,locale){
  if(!exact(value,['status','release','locale','matches','hasMore'])||value.status!=='ready'||value.locale!==locale||
    !exact(value.release,['releaseId','manifestSha256'])||typeof value.release.releaseId!=='string'||typeof value.release.manifestSha256!=='string'||
-   !/^[A-Za-z0-9.-]{1,128}$/.test(value.release.releaseId)||
+   !/^[A-Za-z0-9][A-Za-z0-9._:\/#-]{0,191}$/.test(value.release.releaseId)||
    !/^[0-9a-f]{64}$/.test(value.release.manifestSha256)||
    !Array.isArray(value.matches)||value.matches.length>24||typeof value.hasMore!=='boolean'||
    value.hasMore&&value.matches.length===0)return false;
@@ -85,8 +85,6 @@ export function mountGoldNameSearch({root=document,setLocalizedText,getLanguage,
  form.addEventListener('submit',async event=>{
   event.preventDefault();
   const ticket=clear(),q=query.value,locale=language.value==='ui'?getLanguage():language.value;
-  // Known barcode-only input is a separate unsupported action, never a miss.
-  if(/^\d{4,32}$/.test(q.trim())){label('Barcode lookup is not supported here. Search by food name.');return;}
   if(!AVAILABLE_LOCALES.has(locale)){label('Choose English or French to search food names.');return;}
   controller=new AbortController();
   result.setAttribute('aria-busy','true');label('Searching food names…');

@@ -94,15 +94,47 @@ test('two exact same names remain distinct, with exact French text, edition, cre
  }
 });
 
-test('Arabic search locale or barcode form is explicitly unsupported and does not reach transport',async()=>{
+test('Arabic search locale is explicitly unsupported and does not reach transport',async()=>{
  let calls=0;
  const f=fixture(async()=>{calls++;return ready();},{ui:'ar'});
  f.get('gold-name-query').value='أرز';await f.submit();
  assert.equal(display(f),'Choose English or French to search food names.');
- f.get('gold-name-query').value='0001234567890';await f.submit();
- assert.equal(display(f),'Barcode lookup is not supported here. Search by food name.');
  assert.equal(calls,0);
  assert.equal(f.get('gold-name-edition').hidden,true);
+});
+
+test('release IDs accept exact API punctuation and 192-character boundary',async()=>{
+ const boundary='A'+'._:/#-'.repeat(31)+'abcde';
+ assert.equal(boundary.length,192);
+ for(const releaseId of ['gold:edition_v1',boundary]){
+  const expected={...ready('en',[]),release:{...release,releaseId}};
+  const result=await readGoldNames({q:'rice',locale:'en'},async()=>response(200,expected));
+  assert.deepEqual(result,expected,releaseId);
+ }
+});
+
+test('ready results with invalid leading release character or overlong ID stay unavailable',async()=>{
+ const overlong='A'+'0'.repeat(192);
+ assert.equal(overlong.length,193);
+ for(const releaseId of ['.invalid-leading',overlong]){
+  const wire={...ready('en',[]),release:{...release,releaseId}};
+  const result=await readGoldNames({q:'rice',locale:'en'},async()=>response(200,wire));
+  assert.deepEqual(result,{status:'unavailable'},releaseId);
+ }
+});
+
+test('digits and leading zeroes in a literal name use just the names route unchanged',async()=>{
+ const raw='0001234567890',hits=[];
+ const exact={...match('numeric','en'),name:raw};
+ const f=fixture(args=>readGoldNames(args,async(path,init)=>{
+  hits.push({path,method:init.method});
+  return response(200,ready('en',[exact]));
+ }));
+ f.get('gold-name-query').value=raw;
+ await f.submit();
+ assert.deepEqual(hits,[{path:'/api/gold/v1/names?q='+raw+'&locale=en',method:'GET'}]);
+ assert.equal(display(f),'Food names found.');
+ assert.ok(flatten(f.get('gold-name-results')).some(n=>n.tag==='bdi'&&n.textContent===raw));
 });
 
 test('edit and repeat abort the prior search; stale ready data cannot resurrect results or edition',async()=>{

@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4122,
+  "messages": 4121,
   "arabicTranslated": 764,
-  "arabicMissing": 3358,
+  "arabicMissing": 3357,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 213,
@@ -4317,13 +4317,6 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
-    },
-    "Barcode lookup is not supported here. Search by food name.": {
-      "sources": [
-        "apps/web/src/gold-name-search-ui.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
     },
     "Barcode number": {
       "sources": [
