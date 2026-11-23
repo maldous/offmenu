@@ -1,10 +1,12 @@
 // Transport adapter only; the injected, admitted name reader owns validation,
-// edition selection, normalization and field projection. No runtime registers it here.
+// edition selection, normalization and field projection. A future mount must
+// bind the exact registered shared reader, not arbitrary matching output.
+// No runtime registers it here.
 export const GOLD_NAME_TOOL = Object.freeze({
  name:'search_gold_food_names',
  description:'Search food names in one admitted OffMenu Gold edition, in English or French. Names only; no nutrition, products, recipes or provider selection.',
  inputSchema:{type:'object',required:['q','locale'],properties:{
-  q:{type:'string',minLength:2,maxLength:96},
+  q:{type:'string',maxLength:384,description:'Raw query; the shared reader limits it to 384 UTF-16 code units and validates 2–96 Unicode code points after trimming, whitespace collapse and NFC normalization.'},
   locale:{type:'string',enum:['en','fr']}
  },additionalProperties:false},
  annotations:{readOnlyHint:true,destructiveHint:false,idempotentHint:true,openWorldHint:false}

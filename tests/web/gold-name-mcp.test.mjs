@@ -46,15 +46,20 @@ test('one scoped tool projects exactly the injected normalized response and dist
  assert.deepEqual(listing.body.result.tools.map(x=>x.name),['get_unified_records',tool]);
  assert.deepEqual(listing.body.result.tools[1].inputSchema.required,['q','locale']);
  assert.equal(listing.body.result.tools[1].inputSchema.additionalProperties,false);
+ const querySchema=listing.body.result.tools[1].inputSchema.properties.q;
+ assert.equal(querySchema.maxLength,384);
+ assert.equal(querySchema.minLength,undefined);
+ const padded=' '.repeat(97)+'ÉCHANTILLON';
+ assert.ok(padded.length>96&&padded.length<=querySchema.maxLength);
  assert.equal(observed.length,0);
- for(const [q,want] of [[' ÉCHANTILLON ',ready],['Absent',empty]]){
+ for(const [q,want] of [[' ÉCHANTILLON ',ready],[padded,ready],['Absent',empty]]){
   const result=await call({q,locale:'fr'},{binding});
   assert.equal(result.cache,'no-store');
   assert.equal(result.body.result.isError,false);
   assert.deepEqual(result.body.result.structuredContent,want);
   assert.deepEqual(JSON.parse(result.body.result.content[0].text),want);
  }
- assert.deepEqual(observed,[{q:' ÉCHANTILLON ',locale:'fr'},{q:'Absent',locale:'fr'}]);
+ assert.deepEqual(observed,[{q:' ÉCHANTILLON ',locale:'fr'},{q:padded,locale:'fr'},{q:'Absent',locale:'fr'}]);
 });
 
 test('rejects routing selectors, sanitizes failures, and refuses wrong release or locale',async()=>{
