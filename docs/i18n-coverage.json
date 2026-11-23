@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4109,
+  "messages": 4122,
   "arabicTranslated": 764,
-  "arabicMissing": 3345,
+  "arabicMissing": 3358,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 213,
@@ -1497,6 +1497,13 @@
         "apps/web/server/service-config.mjs",
         "apps/web/server/service-observability.mjs",
         "apps/web/server/service-support.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./gold-name-search-ui.js": {
+      "sources": [
+        "apps/web/src/data-workspace.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -4311,6 +4318,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Barcode lookup is not supported here. Search by food name.": {
+      "sources": [
+        "apps/web/src/gold-name-search-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Barcode number": {
       "sources": [
         "apps/web/assets/index.html"
@@ -5075,6 +5089,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Catalogue edition": {
+      "sources": [
+        "apps/web/assets/data-workspace.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Categories": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -5292,6 +5313,13 @@
     "Chinese-language reference foods. Preserve not-tested, not-detected, unknown and zero as distinct states.": {
       "sources": [
         "apps/web/src/sources.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Choose English or French to search food names.": {
+      "sources": [
+        "apps/web/src/gold-name-search-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -8228,6 +8256,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Edition fingerprint": {
+      "sources": [
+        "apps/web/assets/data-workspace.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Editor authored": {
       "sources": [
         "apps/web/src/common-corpus-locale.js",
@@ -8447,6 +8482,7 @@
     },
     "English when supplied": {
       "sources": [
+        "apps/web/assets/data-workspace.html",
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
@@ -8517,6 +8553,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Enter a food name from 2 to 96 characters.": {
+      "sources": [
+        "apps/web/src/gold-name-search-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Enter a known quantity. Missing stock amounts need review.": {
       "sources": [
@@ -10028,6 +10071,20 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Food name": {
+      "sources": [
+        "apps/web/assets/data-workspace.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Food names found.": {
+      "sources": [
+        "apps/web/src/gold-name-search-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Food state": {
       "sources": [
         "apps/web/assets/index.html"
@@ -10051,6 +10108,7 @@
     },
     "Food-name display language": {
       "sources": [
+        "apps/web/assets/data-workspace.html",
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
@@ -10118,6 +10176,7 @@
     },
     "French when supplied": {
       "sources": [
+        "apps/web/assets/data-workspace.html",
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
@@ -13490,6 +13549,7 @@
         "apps/web/assets/shelf-scanner.html",
         "apps/web/src/app.js",
         "apps/web/src/data-ui.js",
+        "apps/web/src/gold-name-search-ui.js",
         "apps/web/src/locales/ar.js",
         "apps/web/src/shelf-scanner.js"
       ],
@@ -14150,6 +14210,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "More names match. Try a more specific search.": {
+      "sources": [
+        "apps/web/src/gold-name-search-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "More options": {
       "sources": [
         "apps/web/assets/index.html",
@@ -14760,6 +14827,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "No name matches in this edition.": {
+      "sources": [
+        "apps/web/src/gold-name-search-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "No new recipes to import.": {
       "sources": [
@@ -15482,6 +15556,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "OffMenu search": {
+      "sources": [
+        "apps/web/assets/data-workspace.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "OffMenu selected facts and discovery references": {
       "sources": [
         "apps/web/server/corpus.mjs"
@@ -16118,6 +16199,7 @@
         "apps/web/assets/index.html",
         "apps/web/server/provider-data.mjs",
         "apps/web/src/data-ui.js",
+        "apps/web/src/gold-name-search-ui.js",
         "apps/web/src/locales/ar.js",
         "apps/web/src/recipe-library-ui.js"
       ],
@@ -17688,13 +17770,6 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "Public data catalogue": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "Public individual GTIN lookup; API and bulk queries require membership.": {
@@ -20048,6 +20123,7 @@
     },
     "Same as interface language": {
       "sources": [
+        "apps/web/assets/data-workspace.html",
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
@@ -20885,6 +20961,7 @@
     },
     "Search": {
       "sources": [
+        "apps/web/assets/data-workspace.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -20896,6 +20973,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Search food names. Barcode and nutrition lookup are not supported here.": {
+      "sources": [
+        "apps/web/assets/data-workspace.html"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Search for this code": {
@@ -20940,6 +21024,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Searching food names…": {
+      "sources": [
+        "apps/web/src/gold-name-search-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Searching recipes for {food}. Nothing was saved to your kitchen.": {
       "sources": [
@@ -22526,6 +22617,13 @@
     "Source readout": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Source record": {
+      "sources": [
+        "apps/web/src/gold-name-search-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -27668,6 +27766,7 @@
         "apps/web/server/service-config.mjs",
         "apps/web/server/session-state-d1-owner04.mjs",
         "apps/web/src/data-ui.js",
+        "apps/web/src/gold-name-search-ui.js",
         "apps/web/src/off-photo-metadata.js",
         "apps/web/src/product-visual-selector.js",
         "apps/web/src/retained-source-photo-selection.js",
@@ -28050,6 +28149,7 @@
     "noopener noreferrer": {
       "sources": [
         "apps/web/src/data-ui.js",
+        "apps/web/src/gold-name-search-ui.js",
         "apps/web/src/recipe-library-ui.js",
         "apps/web/src/scanner-product-visuals.js"
       ],

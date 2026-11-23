@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 HTML = ROOT / "apps/web/assets/data-workspace.html"
 JS = ROOT / "apps/web/src/data-workspace.js"
+GOLD_UI = ROOT / "apps/web/src/gold-name-search-ui.js"
 GUIDE = ROOT / "docs/data-workspace-control-help.md"
 IMPORT_GUIDE = ROOT / "docs/data-import-guide.md"
 ROW = re.compile(r"^\| `([^`]+)` \| ([^|]+?) \| ([^|]+?) \|$", re.M)
@@ -48,10 +49,11 @@ class TestWorkspaceHelp(unittest.TestCase):
         cls.surface = Surface()
         cls.surface.feed(HTML.read_text())
         cls.js = JS.read_text()
+        cls.gold = GOLD_UI.read_text()
 
     def test_every_static_control_and_dynamic_group_has_one_row(self):
         expected = [key for key, _ in self.surface.controls]
-        expected.append("dynamic:health-results/delete-group")
+        expected.extend(["dynamic:health-results/delete-group", "dynamic:gold-name-results/source-links"])
         self.assertEqual(Counter(key for key, _, _ in self.rows), Counter(expected))
         self.assertEqual(len(set(expected)), len(expected))
         for key, line in self.surface.controls:
@@ -78,6 +80,9 @@ class TestWorkspaceHelp(unittest.TestCase):
         self.assertIn("Delete measurement group", dynamic[0])
         self.assertIn("$('health-results').append(button)", dynamic[0])
         self.assertIn("delete one returned group", self.by_id["dynamic:health-results/delete-group"][1])
+        self.assertEqual(len(re.findall(r"\b(?:node|localized)\('a'", self.gold)), 2)
+        self.assertIn("Original source", self.gold)
+        self.assertIn("No publisher link is opened automatically", self.by_id["dynamic:gold-name-results/source-links"][1])
         self.assertIn("download anchor", self.doc)
         self.assertNotIn("country options", self.doc)
 

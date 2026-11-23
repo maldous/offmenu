@@ -1,5 +1,7 @@
-import {t,setLocalizedText,apiError,setupLanguage} from './i18n.js';
+import {t,setLocalizedText,apiError,setupLanguage,getLanguage} from './i18n.js';
+import {mountGoldNameSearch} from './gold-name-search-ui.js';
 setupLanguage();
+mountGoldNameSearch({setLocalizedText,getLanguage});
 const $=id=>document.getElementById(id),write=(id,data)=>setLocalizedText($(id),typeof data==='string'?data:JSON.stringify(data,null,2));let healthDocs=[],settingsRevision=0;
 async function api(path,method='GET',body){const r=await fetch(path,{method,headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(25000)}),d=await r.json();if(!r.ok)throw apiError(d,'Request failed');return d;}
 function action(id,fn){$(id).onclick=async()=>{try{$(id).disabled=true;const message=await fn();write('status',typeof message==='string'?message:'Done.');}catch(e){write('status',e.message);}finally{$(id).disabled=false;}};}
