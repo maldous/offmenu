@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4109,
+  "messages": 4110,
   "arabicTranslated": 764,
-  "arabicMissing": 3345,
+  "arabicMissing": 3346,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 213,
@@ -2004,6 +2004,13 @@
     "./sharing-ui.js": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./source-barcode-api/strict-json.mjs": {
+      "sources": [
+        "apps/web/server/gold-name-search.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -27662,6 +27669,7 @@
       "sources": [
         "apps/web/server/auth.mjs",
         "apps/web/server/community-ai.mjs",
+        "apps/web/server/gold-name-search.mjs",
         "apps/web/server/integrations.mjs",
         "apps/web/server/named-reference-owner22.mjs",
         "apps/web/server/queue-state-bridge-owner16.mjs",

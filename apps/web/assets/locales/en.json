@@ -264,6 +264,7 @@
   "./services-ui.js": "./services-ui.js",
   "./session-fetch.js": "./session-fetch.js",
   "./sharing-ui.js": "./sharing-ui.js",
+  "./source-barcode-api/strict-json.mjs": "./source-barcode-api/strict-json.mjs",
   "./source-category-claims.js": "./source-category-claims.js",
   "./source-classification-contract.mjs": "./source-classification-contract.mjs",
   "./sources.js": "./sources.js",
