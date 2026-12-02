@@ -103,7 +103,11 @@ class Pool:
                 or not re.fullmatch('[0-9a-f]{64}',str(binding['source_sha256']))):raise AdmissionError('invalid_read_scope')
             for root in roots:
                 if not isinstance(root,str) or not Path(root).is_absolute() or str(Path(root).resolve())!=root:raise AdmissionError('invalid_read_scope')
-        if not valid_branch(binding['branch']) or not re.fullmatch(r'[0-9a-f]{40}',str(binding['head'])):raise AdmissionError('invalid_source_identity')
+        # The sealed no-write review may inspect the exact default branch.
+        branch = binding['branch']
+        valid_source_branch = valid_branch(branch) or (readonly and branch == 'develop')
+        if not valid_source_branch or not re.fullmatch(r'[0-9a-f]{40}', str(binding['head'])):
+            raise AdmissionError('invalid_source_identity')
         if not isinstance(binding['owner'],str) or not binding['owner'].strip():raise AdmissionError('invalid_owner')
         paths=binding['write_roots']
         if not isinstance(paths,list) or (not paths and not readonly) or len(paths)>64 or len(set(paths))!=len(paths):raise AdmissionError('invalid_write_scope')
