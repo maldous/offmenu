@@ -1,8 +1,8 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4109,
-  "arabicTranslated": 772,
+  "messages": 4112,
+  "arabicTranslated": 775,
   "arabicMissing": 3337,
   "arabicComplete": false,
   "excludedTechnical": {
@@ -8748,7 +8748,8 @@
     },
     "Escape": {
       "sources": [
-        "apps/web/src/app.js"
+        "apps/web/src/app.js",
+        "apps/web/src/recipe-library-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -18538,6 +18539,14 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Recipe actions": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Recipe already submitted.": {
       "sources": [
         "apps/web/src/locales/ar.js",
@@ -21553,6 +21562,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Share source link": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Shared (recipient intake not inferred)": {
       "sources": [
         "apps/web/assets/index.html"
@@ -21630,6 +21647,14 @@
         "apps/web/src/insights-ui.js"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Sharing unavailable. Download the recipe instead.": {
+      "sources": [
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-library-ui.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Shelf / container": {

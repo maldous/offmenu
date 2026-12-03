@@ -2,6 +2,9 @@ import {OFFLINE_RESOURCE_UNAVAILABLE_AR} from './offline.js';
 
 // Source text is preserved when a translation is not yet available.
 export const ARABIC = Object.freeze({
+  'Recipe actions':'إجراءات الوصفة',
+  'Share source link':'مشاركة رابط المصدر',
+  'Sharing unavailable. Download the recipe instead.':'المشاركة غير متاحة. نزّل الوصفة بدلاً من ذلك.',
   "OffMenu help":"مساعدة OffMenu",
   "Review a checkout before saving":"راجع عملية المسح قبل الحفظ",
   "Check what was scanned, count identical packs, correct an item or undo the last scan. Review the receipt before confirming and print or save a copy.":"راجع الأصناف الممسوحة وعدّ العبوات المتطابقة وصحّح صنفًا أو تراجع عن آخر مسح. راجع الإيصال قبل التأكيد واطبع نسخة أو احفظها.",
