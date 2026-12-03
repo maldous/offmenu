@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs';
 import {parse} from 'acorn';
 import {appendRecipeIngredientCoverage} from '../../apps/web/src/recipe-ingredient-coverage-ui.js';
 import {recipeIngredientCoverage} from '../../apps/web/src/recipe-ingredient-coverage.js';
+import {recipeEdition} from '../../apps/web/src/recipe-edition.js';
 import {rankedMenus} from '../../apps/web/src/household-model.js';
 import {quantified,displayAmount} from '../../apps/web/src/ingredients.js';
 import {normalize} from '../../apps/web/src/model.js';
@@ -41,7 +42,7 @@ test('actual local Meals preserves allocated coverage and searches, reviews and 
  const r=recipe(),inventory=[lot('later',50,{expires:'2026-10-29',location:{area:'Pantry',shelf:'B'}}),lot('first',50,{expires:'2026-10-27',location:{area:'Fridge <script>',shelf:'A'}})],products={'generated-later':{nutrition_data_per:'100g'},'generated-first':{nutrition_data_per:'100g'}};
  const before=structuredClone({r,inventory,products});freeze(inventory);freeze(products);const doc=document(),nodes=new Map(),$=id=>{if(!nodes.has(id))nodes.set(id,doc.createElement('div'));return nodes.get(id);};
  $('servings').value='1';$('plan-date').value=date;let calls=0,result,observedContext;
- const context={document:doc,$,recipeLibrary:{refresh(){}},renderRecipeAvailabilityNote(){},recipes:[r],products,profile:{members:[],units:'metric'},selections:[],absentDiners:new Set(),menuInventory:()=>inventory,renderDinnerMembers(){},rankedMenus,quantified,today:()=>date,setLocalizedText,t,getLanguage,normalizeSearchText,multilingualSearchText,showLocalized,localizedField,displayName,displayAmount,normalize,locationKey,planSummary,NUTRIENTS,renderPlan(){},appendRecipeIngredientCoverage(card,input){calls++;observedContext=input;assert.equal(input.inventory,inventory);assert.equal(input.products,products);assert.equal(input.servings,1);assert.equal(input.date,date);result=appendRecipeIngredientCoverage(card,input);}};
+ const context={document:doc,$,recipeEdition,recipeLibrary:{refresh(){}},renderRecipeAvailabilityNote(){},recipes:[r],products,profile:{members:[],units:'metric'},selections:[],absentDiners:new Set(),menuInventory:()=>inventory,renderDinnerMembers(){},rankedMenus,quantified,today:()=>date,setLocalizedText,t,getLanguage,normalizeSearchText,multilingualSearchText,showLocalized,localizedField,displayName,displayAmount,normalize,locationKey,planSummary,NUTRIENTS,renderPlan(){},appendRecipeIngredientCoverage(card,input){calls++;observedContext=input;assert.equal(input.inventory,inventory);assert.equal(input.products,products);assert.equal(input.servings,1);assert.equal(input.date,date);result=appendRecipeIngredientCoverage(card,input);}};
  vm.createContext(context);vm.runInContext(source.slice(findMeals.start,findMeals.end),context);context.findMeals();
  assert.equal(calls,1);const card=$('meals').children[0],i=card.children.indexOf(result.element);assert.match(card.children[i-1].textContent,/All measured ingredients/);assert.equal(choice(result.element).textContent,'Ready now');
  assert.match(result.element.textContent,/50 g · Fridge <script> \/ A/);assert.match(result.element.textContent,/50 g · Pantry \/ B/);assert.equal(doc.created.includes('script'),false);

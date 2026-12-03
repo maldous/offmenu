@@ -1,6 +1,7 @@
+import {portionAmount} from './recipe-portions.js';
 import {copyPublicProductReference,validPublicProductReference} from './scanner-kitchen-handoff.js';
 import {t} from './i18n.js';
-import {canonicalIngredient,measuredIngredient} from './ingredients.js';
+import {canonicalIngredient,measuredIngredient,canonicalAmount} from './ingredients.js';
 import {validSourceObservationReference as validV2Reference} from './scanner-identity-v2.js';
 export const normalize = canonicalIngredient;
 export function validSourceObservationReference(ref,barcode){
@@ -93,4 +94,14 @@ export function matchMeals(inventory,recipes,servings,today,{forRestock=false}={
     return {...recipe,missing,unknown,reviewReasons,demandKnown:demandResolved&&arithmeticKnown&&!unknown.length,coverage:demandResolved&&arithmeticKnown?(needs.size?met/needs.size:0):null,status:reviewReasons.length?'needs_review':missing.length?'missing':unknown.length||!recipe.ingredients.length?'needs_review':'ready'};
   }).sort((a,b)=>({ready:0,needs_review:1,missing:2}[a.status]-{ready:0,needs_review:1,missing:2}[b.status])||b.coverage-a.coverage||a.missing.length-b.missing.length);
 }
-export function validateRecipes(value){if(!Array.isArray(value)||value.length>10000)throw Error(t('Import a JSON array of up to 10,000 recipes.'));return value.map(r=>{if(!r.id||!r.title||!r.source||!r.license||!Number.isFinite(r.servings)||r.servings<=0||!Array.isArray(r.ingredients)||!r.ingredients.length)throw Error(t('Recipes need id, title, source, license, servings and ingredients.'));for(const i of r.ingredients){if(!i.ingredient||(i.quantity!=null&&(!Number.isFinite(i.quantity)||i.quantity<0))||(i.unit!=null&&!['g','ml','count'].includes(i.unit)))throw Error(t('Invalid recipe ingredient.'));}if(!Array.isArray(r.instructions)||r.instructions.some(x=>typeof x!=='string'))throw Error(t('Instructions must be a list of strings.'));return r;});}
+export function validateRecipes(value){if(!Array.isArray(value)||value.length>10000)throw Error(t('Import a JSON array of up to 10,000 recipes.'));return value.map(original=>{
+ const r={...original};
+ if(typeof r.servings==='string')r.servings=portionAmount(r.servings);
+ if(Array.isArray(r.ingredients))r.ingredients=r.ingredients.map(item=>{
+  if(typeof item.quantity!=='string'&&!['kg','oz','lb','l','floz'].includes(item.unit))return item;
+  const amount=portionAmount(item.quantity);
+  if(!amount)throw Error(t('Invalid recipe ingredient.'));
+  const canonical=canonicalAmount(amount,item.unit);
+  return {...item,...canonical,raw:item.raw||[item.quantity,item.unit,item.ingredient].join(' ')};
+ });
+ if(!r.id||!r.title||!r.source||!r.license||!Number.isFinite(r.servings)||r.servings<=0||!Array.isArray(r.ingredients)||!r.ingredients.length)throw Error(t('Recipes need id, title, source, license, servings and ingredients.'));for(const i of r.ingredients){if(!i.ingredient||(i.quantity!=null&&(!Number.isFinite(i.quantity)||i.quantity<0))||(i.unit!=null&&!['g','ml','count'].includes(i.unit)))throw Error(t('Invalid recipe ingredient.'));}if(!Array.isArray(r.instructions)||r.instructions.some(x=>typeof x!=='string'))throw Error(t('Instructions must be a list of strings.'));return r;});}

@@ -1,3 +1,4 @@
+import {plannedRecipe} from './recipe-edition.js';
 import {normalize,eligibleStock} from './model.js';
 import {measuredIngredient} from './ingredients.js';
 export const NUTRIENTS=[['energy-kcal_100g','Energy','kcal'],['proteins_100g','Protein','g'],['carbohydrates_100g','Carbs','g'],['fat_100g','Fat','g'],['sugars_100g','Sugars','g'],['salt_100g','Salt','g'],['sodium_mg_100g','Sodium','mg'],['saturated-fat_100g','Saturated fat','g'],['fiber_100g','Fibre','g'],['calcium_100g','Calcium','mg'],['iron_100g','Iron','mg'],['potassium_100g','Potassium','mg'],['vitamin-c_100g','Vitamin C','mg']];
@@ -22,8 +23,8 @@ export function planSummary(plan,recipes,inventory,products,dates){
  const unknown=()=>{for(const [key]of NUTRIENTS)totals[key].total++;};
  let portions=0,unresolved=0;
  for(const meal of selected){
-  const recipe=recipes.find(r=>r.id===meal.recipeId);
-  if(!recipe){unresolved++;continue;}
+  const recipe=plannedRecipe(recipes,meal);
+  if(!recipe){unknown();unresolved++;continue;}
   portions+=meal.servings;
   for(const ingredient of recipe.ingredients){
    if(ingredient.optional)continue;
