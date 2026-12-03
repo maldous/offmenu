@@ -280,3 +280,13 @@ body:has(#landing:not([hidden])) .header-more-menu{color:var(--ink)}
 .showcase-feature p{margin-block:10px 12px;color:var(--muted);text-wrap:pretty}
 .showcase-feature :is(button,a){margin-block-start:auto;min-block-size:44px;padding:8px 0;color:var(--ink);font-weight:700;text-decoration:underline;text-underline-offset:.24em}
 .showcase-feature a{display:inline-flex;align-items:center}
+#cook-dialog {overflow-wrap:anywhere}
+#cook-dialog select {max-width:100%}
+#cook-ingredients {list-style:none;padding-inline-start:0}
+#cook-ingredients label {display:flex;gap:.65em;align-items:baseline;padding-block:.4em}
+#cook-ingredients input {width:auto;flex:none}
+#cook-steps li {padding:.5em}
+#cook-steps [aria-current=step] {font-weight:bold;background:var(--cream,#fcf4df);color:#263722}
+#step-position {font-weight:bold}
+#timer-countdown {font-variant-numeric:tabular-nums}
+#step-media img {max-width:100%;height:auto}
