@@ -42,6 +42,19 @@ assets['scanner-worker.js']=await readFile('dist/scanner-worker.js','utf8');
 assets['scanner.wasm']=(await readFile('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm')).toString('base64');
 assets['app.js']=await readFile('dist/app.js','utf8');
 for(const name of Object.keys(assets)) if(name.endsWith('.html')) assets[name]=publicHTML(assets[name]);
+// Consume the reviewed production scanner's complete build, including its worker.
+// Its HTML already passed publicHTML in the production-scanner build.
+execFileSync(process.execPath,['scripts/build-production-scanner.mjs'],{stdio:'inherit'});
+for(const file of [
+  'icon.svg','offmenu-system.css','offmenu-tokens.css','production-scanner-worker.js',
+  'scanner-balanced-final-dark.svg','scanner-balanced-final.svg',
+  'scanner-font-license.txt','scanner-licenses.txt',
+  'scanner-roboto-bold.woff2','scanner-roboto-regular.woff2',
+  'scanner-theme-init.js','scanner.wasm','shelf-scanner.html','shelf-scanner.js',
+]) {
+  const bytes=await readFile('dist/production-scanner/'+file);
+  assets[file]=bytes.toString(/\.(wasm|woff2)$/.test(file)?'base64':'utf8');
+}
 for(const name of Object.keys(assets))if(isPublicCatalogueHeld('/'+name))throw Error('Unadmitted public catalogue asset: '+name);
 const template=await readFile('apps/web/server/handler.mjs','utf8');
 const release={sourceCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),builtAt:new Date().toISOString()};
