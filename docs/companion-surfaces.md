@@ -2,6 +2,8 @@
 
 Open **Plan** for upcoming meals and **Shop** for the current week’s list. Installed web apps can advertise **Meal plan** and **Shopping list** when their launcher reads manifest shortcuts. The entries contain generic labels and destinations. They use the same kitchen entry and access flow as the browser. You can also bookmark `/?view=plan` or `/?view=shopping`. The ordinary start destination is unchanged. In the kitchen, use the browser’s access-key modifier with **P** for Plan or **S** for Shop, or Tab to either button and press Enter.
 
+On a local recipe card in **Today**, Tab to **More recipe options** and press Enter to open it. Tab to an action or press Escape to close the options and return focus to their summary. Opening or closing the options keeps the current recipe and its saved favourite state.
+
 The shared recipe catalogue currently shows **Lookup unavailable**. The retained, unmounted recipe review supports opening **Recipe actions** with Enter or Space when exercised with synthetic fixtures. Choose **Share source link** when the browser offers sharing, or **Download source recipe as JSON-LD**. The disclosure leaves the recipe, its edits and the confirmation checkbox in place. Escape inside the expanded actions returns focus to the summary. The original source link also remains available. In Shop, **Copy shopping list** requires a separate activation. Declining a share leaves the list available.
 
 ## Host support matrix
