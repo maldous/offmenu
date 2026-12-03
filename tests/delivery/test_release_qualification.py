@@ -157,6 +157,12 @@ class ReleaseQualificationTests(unittest.TestCase):
         result={'check':check['key'],'plan_sha256':release.fingerprint(value),'receipt':self.ref(path.name)}
         self.assertEqual(receipt['original_result_sha256'],release.fingerprint(original))
         self.assertEqual(release.aggregate(value,[result],self.policy,self.catalog,self.root)['accepted'],[check['key']])
+        # Current helper Python profiles retain genuine history-anchor metadata.
+        # Do not strip it and then mislabel the modified object as the original.
+        original['identity']['history_anchors'] = ['7780c8602b52e9f2fc7e6a38e5d08d8ad74f09e1']
+        anchored = release.project_checks_terminal(value,check['key'],original,observation,
+                                                   self.policy,self.catalog)
+        self.assertEqual(anchored['original_result_sha256'],release.fingerprint(original))
         for change in ({'target':'test'}, {'identity':dict(original['identity'],commit='f'*40)},
                        {'steps':[]}):
             with self.subTest(change=change),self.assertRaises(release.ContractError):

@@ -188,8 +188,9 @@ def project_checks_terminal(value, check_key, original, observation, policy, cat
     require(len(matches) == 1 and isinstance(original, dict), 'original check result required')
     check = matches[0]
     source = value['candidate']['source']
-    require(original.get('version') == 'project-checks/1'
-            and original.get('identity') == {'repository':source['repository'],
+    identity = original.get('identity')
+    require(original.get('version') == 'project-checks/1' and isinstance(identity, dict)
+            and {k:identity.get(k) for k in ('repository','branch','commit','tree')} == {'repository':source['repository'],
                 'branch':'release/candidate-' + value['candidate_sha256'],
                 'commit':source['head'], 'tree':source['tree']}
             and original.get('target') == check['target'], 'original executor source/target')
