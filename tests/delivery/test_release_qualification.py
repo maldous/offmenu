@@ -66,6 +66,103 @@ class ReleaseQualificationTests(unittest.TestCase):
         self.assertEqual(self.aggregate([first])['status'], 'incomplete')
         self.assertEqual(len(self.aggregate([])['missing']), 2)
 
+    def current_plan(self):
+        executor = {'route':'foo-project-checks','workspace':'foo','script':'u/admin/project_checks',
+                    'engine_sha256':'a'*64,'limits':dict(release.FOO_LIMITS)}
+        return release.project_checks_plan(self.candidate,self.policy,self.catalog,executor)
+
+    def current_result(self, value, index=0, **changes):
+        check = value['checks'][index]
+        receipt = dict(version='project-checks/release-1',plan_sha256=release.fingerprint(value),
+            check=check['key'],operation_id=check['operation_id'],target=check['target'],
+            executor=value['executor'],source=value['candidate']['source'],
+            workspace=check['workspace'],uid=1000,outputs=self.artifacts,
+            windmill_job_id=str(uuid4()),status='passed',clean_checkout=True,
+            original_result_sha256='c'*64,
+            source_unchanged_after=True,setup_complete=True,child_tree_gone=True,
+            reconcile_required=False,check_execution=dict(argv=check['argv'],log_sha256='b'*64,
+                status='succeeded',exit_code=0,skipped=False,coverage='complete'))
+        receipt.update(changes)
+        name='current-'+str(index)+'.json';(self.root/name).write_text(json.dumps(receipt))
+        return {'check':check['key'],'plan_sha256':release.fingerprint(value),'receipt':self.ref(name)}
+
+    def test_current_executor_keeps_both_exact_commands_and_fixed_root(self):
+        value=self.current_plan()
+        self.assertEqual(release.validate_plan(value,self.policy,self.catalog),value)
+        self.assertNotEqual(release.fingerprint(value),release.fingerprint(self.plan))
+        self.assertEqual([c['argv'] for c in value['checks']],[c['argv'] for c in self.plan['checks']])
+        for check in value['checks']:
+            request=release.bridge_request(value,check['key'],self.policy,self.catalog)
+            self.assertEqual(request['qualification_plan'],value)
+            self.assertEqual(request['expected_commit'],self.source['head'])
+            self.assertLessEqual(len(request['operation_id']),38)
+            self.assertEqual(check['workspace'],'/var/lib/morgan-project-checks/offmenu-'+request['operation_id'])
+        self.assertNotIn('executor',self.plan)
+
+    def test_current_executor_complete_receipts_are_required_and_legacy_not_relabelled(self):
+        value=self.current_plan();first=self.current_result(value);second=self.current_result(value,1)
+        self.assertEqual(release.aggregate(value,[second,first],self.policy,self.catalog,self.root)['status'],'qualified')
+        self.assertEqual(release.aggregate(value,[first],self.policy,self.catalog,self.root)['status'],'incomplete')
+        with self.assertRaises(release.ContractError):
+            release.aggregate(value,[self.result()],self.policy,self.catalog,self.root)
+        with self.assertRaises(release.ContractError):
+            release.aggregate(value,[first,first],self.policy,self.catalog,self.root)
+
+    def test_current_executor_rejects_wrong_source_root_or_execution_identity(self):
+        value=self.current_plan()
+        for changes in ({'workspace':'/tmp/other'},{'uid':0},{'operation_id':'different'},
+                        {'windmill_job_id':''},{'source':dict(self.source,tree='f'*40)},
+                        {'outputs':[]},{'target':'test'},{'executor':dict(value['executor'],engine_sha256='f'*64)}):
+            with self.subTest(changes=changes),self.assertRaises(release.ContractError):
+                release.aggregate(value,[self.current_result(value,**changes)],self.policy,self.catalog,self.root)
+
+    def test_current_executor_failed_unknown_partial_and_uncertain_never_qualify(self):
+        value=self.current_plan()
+        for changes in ({'status':'failed'},{'status':'unknown'},{'setup_complete':False},
+                        {'child_tree_gone':False},{'source_unchanged_after':False},
+                        {'reconcile_required':True}):
+            with self.subTest(changes=changes):
+                result=self.current_result(value,**changes)
+                self.assertEqual(release.aggregate(value,[result],self.policy,self.catalog,self.root)['status'],'incomplete')
+        for changes in ({'exit_code':False},{'exit_code':1},{'skipped':True},{'coverage':'partial'}):
+            check=dict(self.current_result(value));path=self.root/'current-0.json'
+            receipt=release.read_json(path);receipt['check_execution'].update(changes)
+            path.write_text(json.dumps(receipt));check['receipt']=self.ref(path.name)
+            self.assertEqual(release.aggregate(value,[check],self.policy,self.catalog,self.root)['status'],'incomplete')
+
+    def test_current_executor_drift_and_changed_artifacts_refuse_reuse(self):
+        value=self.current_plan();result=self.current_result(value)
+        altered=copy.deepcopy(value);altered['checks'][0]['argv'].append('--plan')
+        with self.assertRaises(release.ContractError):
+            release.validate_plan(altered,self.policy,self.catalog)
+        (self.root/'artifact.txt').write_text('changed')
+        with self.assertRaises(release.ContractError):
+            release.aggregate(value,[result],self.policy,self.catalog,self.root)
+
+    def test_actual_producer_projection_binds_original_steps_and_live_observations(self):
+        value=self.current_plan();check=value['checks'][0]
+        original={'version':'project-checks/1','status':'passed','target':check['target'],
+            'identity':{'repository':self.source['repository'],
+                'branch':'release/candidate-'+value['candidate_sha256'],
+                'commit':self.source['head'],'tree':self.source['tree']},
+            'clean_checkout':True,'base_checkout_verified_clean':True,
+            'steps':[{'argv':check['argv'],'exit_code':0,'timed_out':False,
+                      'output_limit_exceeded':False,'log_sha256':'d'*64}]}
+        observation={'executor':value['executor'],'workspace':check['workspace'],'uid':1000,
+            'windmill_job_id':str(uuid4()),'child_tree_gone':True,'reconcile_required':False,
+            'source_unchanged_after':True,'outputs':self.artifacts}
+        receipt=release.project_checks_terminal(value,check['key'],original,observation,
+                                                self.policy,self.catalog)
+        path=self.root/'produced.json';path.write_text(json.dumps(receipt))
+        result={'check':check['key'],'plan_sha256':release.fingerprint(value),'receipt':self.ref(path.name)}
+        self.assertEqual(receipt['original_result_sha256'],release.fingerprint(original))
+        self.assertEqual(release.aggregate(value,[result],self.policy,self.catalog,self.root)['accepted'],[check['key']])
+        for change in ({'target':'test'}, {'identity':dict(original['identity'],commit='f'*40)},
+                       {'steps':[]}):
+            with self.subTest(change=change),self.assertRaises(release.ContractError):
+                release.project_checks_terminal(value,check['key'],dict(original,**change),
+                                                observation,self.policy,self.catalog)
+
     def test_failed_unknown_partial_and_unstopped_results_never_qualify(self):
         for values in ({'status': 'failed'}, {'status': 'unknown'}, {'coverage': 'partial'},
                        {'child_tree_gone': False}, {'reconcile_required': True},

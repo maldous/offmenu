@@ -152,6 +152,33 @@ are not transactional or rolled back by LangGraph.
 
 ## Windmill boundary
 
+The current Foo release adapter is selected explicitly with
+`release_qualification.py plan --executor OWNER_DESCRIPTOR.json`. Its version 2
+plan pins `foo/u/admin/project_checks`, the independently read-back engine hash,
+and the existing UID 1000, 2 CPU / 3 GiB / 256 tasks / 600 seconds per step
+boundary. It retains the exact two release commands and derives immutable
+operation IDs beneath `/var/lib/morgan-project-checks/offmenu-<operation_id>`.
+It does not select the historical `.offmenu-platform` journal or create a pool.
+
+This source adapter alone does **not** make the current deployed helper capable
+of release execution. The helper's owner must add the fixed
+`release_local_baseline` and `release_delivery_contracts` targets, validate the
+incoming `qualification_plan` against the accepted source catalog, stage the
+locked dependencies and hash-bound candidate outputs in existing custody, and
+return an authentic `project-checks/release-1` terminal result. The request carries
+the complete immutable plan and selected `release_check`, not an arbitrary new
+command grant. Expose the selected source's delivery interpreter at the existing
+relative `.venv-delivery` location; do not silently substitute the command.
+
+The publisher obtains that original result through authenticated Windmill
+readback and retains its bytes privately before aggregation. Each result must
+bind the plan, check, operation, exact source/tree, executor, UID/root, unchanged
+source and output hashes, setup completion, exact command/log, child cleanup and
+reconciliation state. Missing, failed, partial or unknown results cannot qualify.
+Version 1 plans and legacy runner receipts remain unchanged and cannot be
+relabelled as this route. No deployed helper change, release execution, service
+activation or product deployment is implied by source integration.
+
 `windmill_entrypoint.py` provides `main(task_path, action='status')` for review and
 on-demand deployment to the existing worker. It requires the reviewed OffMenu
 package and pinned dependencies preinstalled on a worker with `/offmenu` and its
