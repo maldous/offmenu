@@ -24,6 +24,7 @@ const dependencies = new Map();
 const missing = [];
 const runtimeRoots = ['apps/web/src/app.js', 'apps/web/src/data-workspace.js',
   'apps/web/src/sw.js', 'apps/web/src/scanner-worker.js', 'apps/web/src/shelf-scanner.js',
+  'apps/web/src/production-scanner/scanner-worker.js', 'apps/web/src/production-scanner/shelf-scanner.js',
   'apps/web/server/handler.mjs', 'apps/retailer-extension/popup-source.js',
   'deploy/auth-return/i18n-source.js', 'deploy/auth-return/return.js'];
 let relativeImports = 0;

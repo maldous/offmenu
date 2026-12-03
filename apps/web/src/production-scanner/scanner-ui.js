@@ -21,7 +21,7 @@ export function cameraCrop(videoWidth,videoHeight,frame,guide,{mirror=false,rota
   return {sx:Math.max(0,sx),sy:Math.max(0,sy),sw:Math.min(sw,videoWidth-Math.max(0,sx)),sh:Math.min(sh,videoHeight-Math.max(0,sy))};
 }
 
-export function setupScanner({canScan,onCode,onStream,onStartGesture,autoResume=false,storage}) {
+export function setupScanner({canScan,canReadPhoto,onCode,onStream,onStartGesture,autoResume=false,storage}) {
   const $=id=>document.getElementById(id), video=$('video'), canvas=document.createElement('canvas');
   const context=canvas.getContext('2d',{willReadFrequently:true});
   const gate=createPresentationGate();
@@ -31,6 +31,8 @@ export function setupScanner({canScan,onCode,onStream,onStartGesture,autoResume=
   try { preferences={...preferences,...JSON.parse((storage ?? localStorage).getItem('offmenu-scanner-v2')||'{}')}; } catch {}
   if(!['handheld','bench','stand'].includes(preferences.mode)) preferences.mode='bench';
   const status=text=>{setLocalizedText($('scanner-status'),text);};
+  const photo=$('scanner-photo');
+  const photoStatus=text=>{setLocalizedText($('scanner-photo-status'),text);};
   const save=()=>{try{(storage ?? localStorage).setItem('offmenu-scanner-v2',JSON.stringify(preferences));}catch{}};
   const range=cap=>cap && Number.isFinite(cap.min) && Number.isFinite(cap.max) && cap.max>cap.min;
   const caps=()=>{try{return track?.getCapabilities?.()||{};}catch{return {};}};
@@ -61,7 +63,9 @@ export function setupScanner({canScan,onCode,onStream,onStartGesture,autoResume=
     stream?.getTracks().forEach(t=>t.stop()); stream=null; track=null; onStream(null);
     video.srcObject=null; video.hidden=true;
     $('camera-stage').hidden=true; $('scanner-controls').hidden=true; if($('stop'))$('stop').hidden=true;
-    if($('scan'))$('scan').disabled=false; $('scanner-photo').disabled=false;
+    if($('scan'))$('scan').disabled=false;
+    if(photo.disabled)photoStatus('');
+    photo.disabled=false; photo.value='';
     $('scanner-rearm').disabled=true;
     if(wake) { void wake.release().catch(()=>{}); wake=null; }
     gate.rearm(); lastFrame=-1; lastCodes=[];
@@ -108,7 +112,8 @@ export function setupScanner({canScan,onCode,onStream,onStartGesture,autoResume=
         const request=pending; pending=null; clearTimeout(request.timeout);
         data.error?request.reject(Error(data.error)):request.resolve(data.results);
       };
-      worker.onerror=()=>closeDecoder();
+      const decoder=worker;
+      decoder.onerror=()=>{if(worker===decoder)closeDecoder();};
     }
     return new Promise((resolve,reject)=>{
       const id=++job;
@@ -138,7 +143,7 @@ export function setupScanner({canScan,onCode,onStream,onStartGesture,autoResume=
         let results=[],decoderPath='native';
         const frame=pixels();
         if(native) {
-          try { results=await native.detect(canvas); } catch { native=null; }
+          try { results=await native.detect(canvas); } catch { if(sessionToken===token)native=null; }
         }
         if(sessionToken!==token) return;
         // Serial fallback: never queue frames behind an in-flight decode.
@@ -197,7 +202,7 @@ export function setupScanner({canScan,onCode,onStream,onStartGesture,autoResume=
       }
       native=null;
       if('BarcodeDetector' in window) {
-        try { const supported=await BarcodeDetector.getSupportedFormats(); if(NATIVE_FORMATS.every(f=>supported.includes(f))) native=new BarcodeDetector({formats:NATIVE_FORMATS}); } catch {}
+        try { const supported=await BarcodeDetector.getSupportedFormats(); if(sessionToken===token&&NATIVE_FORMATS.every(f=>supported.includes(f))) native=new BarcodeDetector({formats:NATIVE_FORMATS}); } catch {}
       }
       if(sessionToken!==token) return;
       try { await enumerate(); } catch { /* Automatic facing modes remain available. */ }
@@ -227,26 +232,28 @@ export function setupScanner({canScan,onCode,onStream,onStartGesture,autoResume=
     await setting(values); showControls();
   };
   $('scanner-rearm').onclick=()=>{gate.rearm();status('Ready to count the next identical pack. Keep its barcode in view.');};
-  $('scanner-photo').onchange=async()=>{
-    const file=$('scanner-photo').files[0]; $('scanner-photo').value='';
-    if(!file || !canScan()) return;
+  photo.onchange=async()=>{
+    const file=photo.files[0]; photo.value='';
+    if(!file || photo.disabled || !canReadPhoto()) return;
+    if(file.size>20_000_000) return photoStatus('Choose an image smaller than 20 MB.');
     stop({announce:false}); const photoToken=token;
-    if(file.size>20_000_000) return status('Choose an image smaller than 20 MB.');
-    $('scanner-photo').disabled=true; status('Reading barcode photo…');
+    const currentPhoto=()=>photoToken===token&&canReadPhoto();
+    photo.disabled=true; photoStatus('Reading barcode photo…');
     let bitmap;
     try {
       bitmap=await createImageBitmap(file);
-      if(photoToken!==token) return;
+      if(!currentPhoto()) return;
       const results=await decode(pixels(bitmap,2560),preferences.enhance);
-      if(photoToken!==token) return;
+      if(!currentPhoto()) return;
       const captures=requiresUPCEConfirmation(results,'photo-zxing-wasm')?[]:selectableCaptures(results,'photo-zxing-wasm');
       const codes=[...new Set(captures.map(x=>x.lookupLexicalValue+'\u0000'+(x.lookupSymbology||'')))];
-      if(codes.length!==1) return status(codes.length?'Several barcodes found. Crop the photo to one product.':results.length?'Decoder representation needs manual confirmation. Type the printed code.':'No retail barcode found. Use a sharp photo of the entire barcode, including its blank edges.');
+      if(codes.length!==1) return photoStatus(codes.length?'Several barcodes found. Crop the photo to one product.':results.length?'Decoder representation needs manual confirmation. Type the printed code.':'No retail barcode found. Use a sharp photo of the entire barcode, including its blank edges.');
       const captureEnvelope=captures[0];
+      setLocalizedText($('scanner-last'),"Accepted from photo: {v0}",{v0:(captureEnvelope.lookupLexicalValue)}); status('Photo accepted ✓');
       onCode(captureEnvelope.lookupLexicalValue,{captureKind:'photo',captureEnvelope,
-        originalCaptures:[{value:captureEnvelope.lookupLexicalValue,symbology:captureEnvelope.lookupSymbology}]}); setLocalizedText($('scanner-last'),"Accepted from photo: {v0}",{v0:(captureEnvelope.lookupLexicalValue)}); status('Photo accepted ✓');
-    } catch { if(photoToken===token) status('Photo could not be decoded. Try a JPEG/PNG photo or enter the barcode.'); }
-    finally { bitmap?.close(); if(photoToken===token){closeDecoder();$('scanner-photo').disabled=false;if(autoResume&&canScan())void start();} }
+        originalCaptures:[{value:captureEnvelope.lookupLexicalValue,symbology:captureEnvelope.lookupSymbology}]});
+    } catch { if(currentPhoto()) photoStatus('Photo could not be decoded. Try a JPEG/PNG photo or enter the barcode.'); }
+    finally { bitmap?.close(); if(photoToken===token){closeDecoder();photo.disabled=false;} }
   };
   if($('scan'))$('scan').onclick=()=>void start();if($('stop'))$('stop').onclick=()=>stop();
   document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else if(autoResume&&canScan())void start();});
