@@ -1,12 +1,12 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4042,
-  "arabicTranslated": 580,
-  "arabicMissing": 3462,
+  "messages": 4112,
+  "arabicTranslated": 775,
+  "arabicMissing": 3337,
   "arabicComplete": false,
   "excludedTechnical": {
-    "sql": 214,
+    "sql": 213,
     "shader": 216
   },
   "entries": {
@@ -94,7 +94,7 @@
         "apps/web/src/data-ui.js"
       ],
       "arabic": false,
-      "classification": "explicit-ui"
+      "classification": "heuristic-candidate"
     },
     " FROM ": {
       "sources": [
@@ -222,13 +222,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    " editorial starter": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     " extension not supported.": {
       "sources": [
         "apps/web/src/scanner-three.js"
@@ -245,7 +238,6 @@
     },
     " for ": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/household-model.js"
       ],
       "arabic": false,
@@ -303,13 +295,6 @@
     " int;\n\tprecision ": {
       "sources": [
         "apps/web/src/scanner-three.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    " integrated profiles": {
-      "sources": [
-        "apps/web/src/data-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -678,13 +663,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    " · cached response": {
-      "sources": [
-        "apps/web/src/insights-ui.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     " · completion unknown": {
       "sources": [
         "apps/web/src/cooking-model.js",
@@ -731,13 +709,6 @@
     " · format ": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    " · historical observation": {
-      "sources": [
-        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -822,13 +793,6 @@
     " · printed original unverified when decoder normalized text.": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    " · public composition records: ": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -1021,6 +985,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "(prefers-reduced-motion: reduce)": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "(prefers-reduced-motion:reduce)": {
       "sources": [
         "apps/web/src/app.js"
@@ -1037,7 +1009,6 @@
     },
     "+ Add food": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -1229,6 +1200,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "../src/public-catalogue-boundary.js": {
+      "sources": [
+        "apps/web/server/handler.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "../src/record-policy.js": {
       "sources": [
         "apps/web/server/provider-data.mjs"
@@ -1252,7 +1230,6 @@
     },
     "../src/sources.js": {
       "sources": [
-        "apps/web/server/handler.mjs",
         "apps/web/server/provider-data.mjs"
       ],
       "arabic": false,
@@ -1267,7 +1244,6 @@
     },
     "../src/unified-data.js": {
       "sources": [
-        "apps/web/server/handler.mjs",
         "apps/web/server/provider-data.mjs",
         "apps/web/server/state.mjs"
       ],
@@ -1472,7 +1448,6 @@
     },
     "./countries.js": {
       "sources": [
-        "apps/web/src/data-workspace.js",
         "apps/web/src/unified-data.js"
       ],
       "arabic": false,
@@ -1488,13 +1463,6 @@
     "./documents.js": {
       "sources": [
         "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "./enrichment.mjs": {
-      "sources": [
-        "apps/web/server/handler.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -1577,8 +1545,8 @@
         "apps/web/src/services-ui.js",
         "apps/web/src/sharing-ui.js",
         "apps/web/src/shelf-scanner.js",
-        "apps/web/src/sw.js",
         "apps/web/src/sync-ui.js",
+        "apps/web/src/ui-dom.js",
         "apps/web/src/unified-data.js"
       ],
       "arabic": false,
@@ -1663,9 +1631,23 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "./locale-negotiation.js": {
+      "sources": [
+        "apps/web/src/sw.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "./locale.mjs": {
       "sources": [
         "apps/web/server/handler.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./locales/offline.js": {
+      "sources": [
+        "apps/web/src/sw.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -1719,14 +1701,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "./off-photos.mjs": {
+    "./offmenu-identity-client.js": {
       "sources": [
-        "apps/web/server/handler.mjs"
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "./offmenu-identity-client.js": {
+    "./offmenu-neon.js": {
       "sources": [
         "apps/web/src/app.js"
       ],
@@ -1806,6 +1788,21 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "./public-catalogue-boundary.js": {
+      "sources": [
+        "apps/web/src/shelf-scanner.js",
+        "apps/web/src/sw.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./recipe-availability.js": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "./recipe-community-model.js": {
       "sources": [
         "apps/web/src/recipe-community-ui.js"
@@ -1854,13 +1851,6 @@
     "./recipe-library-model.js": {
       "sources": [
         "apps/web/src/recipe-library-ui.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "./recipe-library-ui.js": {
-      "sources": [
-        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -2075,6 +2065,16 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "./ui-dom.js": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/recipe-library-ui.js",
+        "apps/web/src/sharing-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "./unified-data.js": {
       "sources": [
         "apps/web/src/data-ui.js",
@@ -2090,9 +2090,9 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    ".json?fields=code,rev,last_modified_t,last_updated_t,lang,product_name,product_name_en,brands,quantity,categories_tags,ingredients_text,allergens_tags,countries_tags,stores_tags,nutriments,nutrition_data_per,nutrition_data_prepared_per,nutriscore_grade,product_quantity,product_quantity_unit": {
+    ".header-more,.workspace-more": {
       "sources": [
-        "apps/web/server/handler.mjs"
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -2113,7 +2113,7 @@
     },
     "/afcd-nutrient-details.json": {
       "sources": [
-        "apps/web/src/sw.js"
+        "apps/web/src/public-catalogue-boundary.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -2121,27 +2121,6 @@
     "/api/care/updates?locale=": {
       "sources": [
         "apps/web/src/care-ui.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "/api/catalogue/country?code=": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "/api/catalogue/enrich?": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "/api/catalogue/records?": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -2155,7 +2134,6 @@
     },
     "/api/data/public?": {
       "sources": [
-        "apps/web/src/data-ui.js",
         "apps/web/src/recipe-discovery-client.js"
       ],
       "arabic": false,
@@ -2165,20 +2143,6 @@
       "sources": [
         "apps/web/src/data-ui.js",
         "apps/web/src/saved-price-observations.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "/api/prices?barcode=": {
-      "sources": [
-        "apps/web/src/saved-price-observations.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "/api/product?barcode=": {
-      "sources": [
-        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -2257,6 +2221,36 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "/offmenu-neon-material.jpg": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js",
+        "apps/web/src/sw.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "/offmenu-neon.css": {
+      "sources": [
+        "apps/web/src/sw.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "/offmenu-neon.svg": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js",
+        "apps/web/src/sw.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "/offmenu-tokens.css": {
+      "sources": [
+        "apps/web/src/sw.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "/openapi.json": {
       "sources": [
         "apps/web/server/integrations.mjs",
@@ -2265,9 +2259,17 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "/receipt-bars.svg": {
+      "sources": [
+        "apps/web/src/sw.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "/recipes.json": {
       "sources": [
-        "apps/web/src/app.js"
+        "apps/web/src/app.js",
+        "apps/web/src/public-catalogue-boundary.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -2275,7 +2277,7 @@
     "/recipes.json?v=i18n-1": {
       "sources": [
         "apps/web/src/app.js",
-        "apps/web/src/sw.js"
+        "apps/web/src/recipe-availability.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -2304,16 +2306,21 @@
     },
     "/scanner-balanced-final-dark.svg": {
       "sources": [
-        "apps/web/src/product-visual-selector.js",
-        "apps/web/src/shelf-scanner.js"
+        "apps/web/src/product-visual-selector.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
     },
     "/scanner-balanced-final.svg": {
       "sources": [
-        "apps/web/src/product-visual-selector.js",
-        "apps/web/src/shelf-scanner.js"
+        "apps/web/src/product-visual-selector.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "/scanner-theme-init.js": {
+      "sources": [
+        "apps/web/src/sw.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -2391,6 +2398,22 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "1 recorded item": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "1 scanned item": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "1 year": {
       "sources": [
         "apps/web/assets/index.html"
@@ -2408,7 +2431,6 @@
     },
     "3 items · endless possibilities": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -2547,16 +2569,8 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "A GOOD WEEK STARTS IN YOUR KITCHEN": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "A SMALL RITUAL. A FRESH START.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -2576,11 +2590,12 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "A fresh start.": {
+    "A familiar food name fills this in. Leave it blank if you’re unsure.": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "A gentle, brief green glow around the register.": {
@@ -2592,7 +2607,6 @@
     },
     "A little inspiration": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -2615,24 +2629,9 @@
     },
     "A little room for possibility.": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "A little sensory satisfaction.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "A new find": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "A newer AI settings revision exists.": {
@@ -2719,13 +2718,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "A place for everything.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "A reviewed write confirmation is required.": {
       "sources": [
         "apps/web/server/personal-ai.mjs"
@@ -2741,6 +2733,13 @@
       "classification": "heuristic-candidate"
     },
     "A served batch cannot be undone. Correct its servings instead.": {
+      "sources": [
+        "apps/web/src/cooking-model.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "A serving cannot be before the cooking date.": {
       "sources": [
         "apps/web/src/cooking-model.js"
       ],
@@ -2776,20 +2775,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "A world of food data.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "ACCEPTED · LOOKING UP": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW": {
       "sources": [
         "apps/web/src/app.js",
@@ -2800,7 +2785,6 @@
     },
     "AFTER THE LAST BITE": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -2874,7 +2858,6 @@
     },
     "ALREADY YOURS ✓": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -2886,13 +2869,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "AT THE TABLE": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Absent from loaded projection · absence is not a negative claim": {
       "sources": [
@@ -2938,7 +2914,6 @@
     },
     "Accepted. Looking up details while you keep scanning…": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -2955,13 +2930,6 @@
     "Accepted: {v0}": {
       "sources": [
         "apps/web/src/scanner-ui.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Access method": {
-      "sources": [
-        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -3049,7 +3017,6 @@
     },
     "Account setup pending. Guest pantry and offline recipes remain available.": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -3075,6 +3042,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Achievements": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Acquisition and modelled baskets are not observed consumption. Unknown amounts are not zero.": {
       "sources": [
@@ -3139,6 +3114,31 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Add a food": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Add a food and its amount to check which recipes you can make.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Add a food to see where it is stored and which recipes it can help you make.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Add a meal to see shopping gaps.": {
       "sources": [
         "apps/web/src/app.js",
@@ -3155,11 +3155,20 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "Add anything else": {
+    "Add food": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Add food to my kitchen": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Add household member +": {
@@ -3192,7 +3201,6 @@
     },
     "Add my first food": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -3214,7 +3222,6 @@
     },
     "Add people, their preferences and dietary advisors to personalise your menus.": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -3236,7 +3243,8 @@
     },
     "Add to my kitchen": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/journey-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -3267,6 +3275,14 @@
         "apps/web/src/recipe-ingredient-coverage-ui.js"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Adjust portions, diners & filters": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Adjustments:": {
@@ -3412,6 +3428,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Advanced private and technical tools": {
+      "sources": [
+        "apps/web/assets/data-workspace.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Advertising requires an approved site, slot and configured TCF consent.": {
       "sources": [
         "apps/web/server/service-config.mjs"
@@ -3455,14 +3479,7 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "All access methods": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "All data types": {
+    "All items": {
       "sources": [
         "apps/web/assets/index.html"
       ],
@@ -3471,7 +3488,6 @@
     },
     "All languages": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js",
         "apps/web/src/recipe-library-ui.js"
       ],
@@ -3507,13 +3523,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "All source and mapping evidence": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "All storage": {
       "sources": [
         "apps/web/assets/index.html",
@@ -3537,9 +3546,16 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Allow camera access if asked. Type code remains available.": {
+    "Allow camera access if asked, then centre a barcode in the frame. If you prefer, type the code.": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Allow camera access if asked. Type code remains available.": {
+      "sources": [
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -4221,6 +4237,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Backup restored in this browser.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Backup restored in this browser. Save to cloud to back it up.": {
       "sources": [
         "apps/web/src/app.js"
@@ -4258,13 +4281,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Barcode (OFF / Open Prices)": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Barcode (keep as text)": {
       "sources": [
@@ -4349,13 +4365,6 @@
       "classification": "heuristic-candidate"
     },
     "Basket JSON": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Basket lines": {
       "sources": [
         "apps/web/assets/data-workspace.html"
       ],
@@ -4540,9 +4549,16 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Bring on the beeps.": {
+    "Bring missing ingredients into a shopping list and add impulse buys or other unplanned purchases by hand. Tick off items, check dated price observations by barcode, and share, print or export the list.": {
       "sources": [
         "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Bring on the beeps.": {
+      "sources": [
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -4569,18 +4585,12 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Browse source ↗": {
+    "Browse food datasets by country, inspect published records and mappings, find starter baskets, and compare measured baskets. Explore data exports, developer APIs and optional connections.": {
       "sources": [
-        "apps/web/src/data-ui.js"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Browse the global source directory": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "BufferGeometry.toJSON": {
@@ -4737,13 +4747,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Cached observations": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     "Cached source-label annotation · ": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -4765,16 +4768,8 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Calculate first": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Calculate nutrients and coverage": {
       "sources": [
-        "apps/web/assets/data-workspace.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -4849,12 +4844,21 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Camera permission is blocked. Allow the camera in this site’s browser settings, then retry.": {
+    "Camera light": {
       "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Camera permission is blocked. You can type the barcode or use a USB / Bluetooth scanner. To retry with the camera, allow it in your browser settings.": {
+      "sources": [
+        "apps/web/src/locales/ar.js",
         "apps/web/src/scanner-model.js"
       ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Camera stopped. Your scanned items are kept.": {
       "sources": [
@@ -5203,6 +5207,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Check what was scanned, count identical packs, correct an item or undo the last scan. Review the receipt before confirming and print or save a copy.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Check your email for recovery instructions.": {
       "sources": [
         "apps/web/src/app.js",
@@ -5306,6 +5318,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Choose a country to view its published starter basket and source evidence.": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Choose a different moderation action.": {
       "sources": [
         "apps/web/server/care-community.mjs"
@@ -5355,6 +5374,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Choose a recipe and check which ingredients you have in the quantities it needs.": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Choose a setup, then open the camera.": {
       "sources": [
         "apps/web/assets/index.html",
@@ -5372,7 +5398,6 @@
     },
     "Choose a shelf and scan your first items through checkout.": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -5384,6 +5409,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Choose a valid JSON file and try again.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Choose a valid remainder action": {
       "sources": [
@@ -5413,6 +5445,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Choose another area to see what you have.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Choose at least one scope.": {
       "sources": [
         "apps/web/src/access-ui.js"
@@ -5421,6 +5461,14 @@
       "classification": "explicit-ui"
     },
     "Choose based on this item and storage": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Choose dinner": {
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
@@ -5438,17 +5486,11 @@
     },
     "Choose portions within the cooked amount remaining.": {
       "sources": [
-        "apps/web/src/cooking-model.js"
+        "apps/web/src/cooking-model.js",
+        "apps/web/src/journey-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
-    },
-    "Choose quantity · ": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
     },
     "Choose support before emailing a document.": {
       "sources": [
@@ -5530,6 +5572,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Choose your language and units, switch between light and dark, and set scan sound, vibration and other feedback. Review privacy choices or find help when you need it.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Choose your own check interval from the label and storage conditions.": {
       "sources": [
         "apps/web/src/freshness-ui.js"
@@ -5580,16 +5630,16 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Cleanup, recorded.": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Clear a shelf.": {
       "sources": [
-        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Clear filters": {
+      "sources": [
+        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -5789,13 +5839,12 @@
     },
     "Coconut milk": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/app.js"
       ],
       "arabic": false,
-      "classification": "explicit-ui"
+      "classification": "heuristic-candidate"
     },
-    "Code captured · querying selected retained identifiers": {
+    "Code captured": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
       ],
@@ -5832,14 +5881,14 @@
     },
     "Collected": {
       "sources": [
+        "apps/web/assets/index.html",
         "apps/web/src/insights-ui.js"
       ],
       "arabic": false,
-      "classification": "heuristic-candidate"
+      "classification": "explicit-ui"
     },
     "Come on in.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/app.js"
       ],
       "arabic": false,
@@ -6038,32 +6087,11 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Company and ownership candidates": {
+    "Compare with a second measured basket": {
       "sources": [
-        "apps/web/assets/data-workspace.html"
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Company name or Q identifier": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Compare a second measured basket": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Compare compatible evidence": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Competing observations": {
@@ -6242,16 +6270,8 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Confirm cooked · deduct ingredients": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Confirm identifier": {
       "sources": [
-        "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -6451,13 +6471,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Consumption, curiosity and little milestones. Make it your own.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Contact support": {
       "sources": [
         "apps/web/src/services-ui.js"
@@ -6581,6 +6594,14 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Cook, serve and save leftovers": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Cooked": {
       "sources": [
         "apps/web/assets/index.html"
@@ -6588,19 +6609,21 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Cooked batch saved. Raw ingredients deducted once; {v0} portions remain. Review its storage and date in Kitchen.": {
+    "Cooked batch is no longer available.": {
       "sources": [
-        "apps/web/src/journey-ui.js"
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Cooked meals": {
       "sources": [
-        "apps/web/src/cooking-model.js"
+        "apps/web/src/cooking-model.js",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Cooked meals & leftovers": {
       "sources": [
@@ -6653,6 +6676,22 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Cooking already recorded": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Cooking cannot be undone after a serving is recorded.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Cooking date": {
       "sources": [
         "apps/web/assets/index.html"
@@ -6660,12 +6699,36 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Copy shopping list": {
+    "Cooking recorded": {
       "sources": [
         "apps/web/assets/index.html",
+        "apps/web/src/journey-ui.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Cooking undone": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Cooking undone. Raw ingredients are available again.": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Copy shopping list": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Copy this token now. Treat it as a password; it grants the selected access. It will not be shown again.": {
@@ -6696,6 +6759,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Could not load your requests.": {
+      "sources": [
+        "apps/web/src/care-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Count": {
       "sources": [
         "apps/web/src/data-workspace.js"
@@ -6712,9 +6782,6 @@
     },
     "Country": {
       "sources": [
-        "apps/web/assets/data-workspace.html",
-        "apps/web/src/data-ui.js",
-        "apps/web/src/data-workspace.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -6722,7 +6789,6 @@
     },
     "Country coverage and starter baskets": {
       "sources": [
-        "apps/web/assets/data-workspace.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -6731,20 +6797,6 @@
     "Country filter": {
       "sources": [
         "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Country inclusion is distinct from completeness. These national sources complement global barcode / price feeds; permissions and actual import state are shown.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Country starters, source evidence, comparable nutrients, company lookups and private health records. Public research is available without login. Sign in through My kitchen for private storage.": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -6835,6 +6887,14 @@
       "classification": "explicit-ui"
     },
     "Create account": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Create household profiles with dietary preferences, allergies and portions. Check recipes for selected diners, use available advisors and choose whether to connect optional health tools.": {
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
@@ -6952,7 +7012,6 @@
     },
     "Current offmenu coverage": {
       "sources": [
-        "apps/web/src/data-ui.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -7030,13 +7089,6 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "Current source results are cached by OffMenu. Name matches remain candidates; corporate country is not food origin.": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Custom": {
       "sources": [
         "apps/web/src/scanner-three.js"
@@ -7047,6 +7099,13 @@
     "Custom meal / food label": {
       "sources": [
         "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "DEMO KITCHEN": {
+      "sources": [
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -7143,9 +7202,18 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Dark mode": {
+      "sources": [
+        "apps/web/assets/data-workspace.html",
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Data connection": {
       "sources": [
-        "apps/web/assets/shelf-scanner.html",
+        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -7172,20 +7240,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Data type": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Data: {v0} · Rights: {v1}": {
-      "sources": [
-        "apps/web/src/data-ui.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Database: ": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -7199,13 +7253,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Dataset downloads, standard format and source licences ↗": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Date": {
       "sources": [
@@ -7426,6 +7473,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Demo backup restored in this browser.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Demo changes stay separate from your kitchen.": {
       "sources": [
         "apps/web/src/app.js",
@@ -7604,6 +7658,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Dietary profiles": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Dietary status": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -7641,7 +7703,6 @@
     },
     "Dinner starts": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -7708,6 +7769,14 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Discarded food recorded": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Discover regional food composition tables worldwide; not a single globally licensed database.": {
       "sources": [
         "apps/web/src/sources.js"
@@ -7724,7 +7793,6 @@
     },
     "Dish or ingredients": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -7744,11 +7812,12 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Do another shelf ↗": {
+    "Do another shelf": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Document": {
@@ -7797,9 +7866,10 @@
     },
     "Done": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Done.": {
@@ -7846,20 +7916,6 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Download calculation": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Download country record": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Download encrypted account backup": {
       "sources": [
         "apps/web/assets/index.html",
@@ -7882,11 +7938,12 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Download private import JSON": {
+    "Download product data as JSON": {
       "sources": [
-        "apps/retailer-extension/popup.html"
+        "apps/retailer-extension/popup.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Download source recipe as JSON-LD": {
@@ -8084,7 +8141,6 @@
     },
     "EST. RIGHT NOW": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -8110,13 +8166,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "EXPLORE YOUR DEMO MENUS": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Each underlying dataset has its own terms": {
       "sources": [
@@ -8193,13 +8242,6 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
-    },
-    "Editorial starter foods": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
     },
     "Eggs": {
       "sources": [
@@ -8440,6 +8482,14 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Enter a barcode or product code": {
+      "sources": [
+        "apps/web/assets/shelf-scanner.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Enter a barcode with 4–32 digits.": {
       "sources": [
         "apps/web/src/app.js"
@@ -8474,13 +8524,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Enter a measured basket using the JSON contract. Volume requires density; count requires unit mass; nutrient evidence requires its state, basis, source and definition. Unknown quantities never become invented national nutrition totals.": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Enter a numeric barcode.": {
       "sources": [
@@ -8549,7 +8592,6 @@
     },
     "Enter an identifier": {
       "sources": [
-        "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -8575,6 +8617,14 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Enter portions in tenths, for example 1.5.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/journey-ui.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Enter up to 32 comma-separated terms per field, 100 characters per term.": {
@@ -8698,6 +8748,7 @@
     },
     "Escape": {
       "sources": [
+        "apps/web/src/app.js",
         "apps/web/src/recipe-library-ui.js"
       ],
       "arabic": false,
@@ -8797,7 +8848,6 @@
     },
     "Evidence": {
       "sources": [
-        "apps/web/src/data-workspace.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -9316,11 +9366,11 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Explore normalized data": {
+    "Explore demo meals": {
       "sources": [
-        "apps/web/src/data-ui.js"
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Explore normalized records": {
@@ -9330,7 +9380,30 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Explore the demo kitchen": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Explore the evidence behind food": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Explore the shared recipe library.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Explore what OffMenu can do": {
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
@@ -9426,13 +9499,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "External source / notices": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Extra contrast pass for difficult barcodes": {
       "sources": [
         "apps/web/assets/index.html"
@@ -9484,17 +9550,9 @@
     },
     "FRESH FROM THE SHOP": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "FROM WHAT YOU HAVE TO WHAT YOU COULD MAKE": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "FSA notice": {
@@ -9700,18 +9758,19 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "Find a menu to add ✳": {
+    "Find a meal": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
-    "Find a source, service or data type": {
+    "Find a menu to add": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Find dated price observations": {
@@ -9719,6 +9778,44 @@
         "apps/web/assets/index.html"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Find recipes": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Find recipes and plan meals": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Find recipes with one food": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Find recipes without adding stock": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Finding recipes for {food}. Your stock has not changed.": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Fineli": {
@@ -9839,6 +9936,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Follow a food from its barcode or ingredient name to the meals you plan, cook and share.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Food": {
       "sources": [
         "apps/web/src/documents.js"
@@ -9867,16 +9972,42 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Food concepts": {
+    "Food and nutrition history": {
       "sources": [
-        "apps/web/assets/data-workspace.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Food data & estimated nutrition": {
       "sources": [
         "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Food data and sources": {
+      "sources": [
+        "apps/web/assets/data-workspace.html",
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Food dates and reminders": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Food freshness": {
+      "sources": [
+        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -10026,6 +10157,14 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "From product to pantry to plate": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "From your shopping bag to its new home.": {
       "sources": [
         "apps/web/src/app.js",
@@ -10116,20 +10255,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "GLEIF · company name": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "GOOD THINGS, IN THEIR PLACE": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "GROCERY UNPACKING": {
       "sources": [
         "apps/web/src/app.js",
@@ -10155,6 +10280,13 @@
     "GTIN-14 · only when known, not inferred from ITF": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Garbage scan": {
+      "sources": [
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -10213,7 +10345,6 @@
     },
     "Give your kitchen": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -10221,7 +10352,6 @@
     },
     "Global": {
       "sources": [
-        "apps/web/src/data-ui.js",
         "apps/web/src/documents.js",
         "apps/web/src/integrations.js"
       ],
@@ -10245,17 +10375,9 @@
     },
     "Global food and evidence workspace": {
       "sources": [
-        "apps/web/assets/data-workspace.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "Global product / price lookup + national source workflows. {v0}": {
-      "sources": [
-        "apps/web/src/data-ui.js"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "Global settings": {
@@ -10289,13 +10411,6 @@
       "classification": "explicit-ui"
     },
     "Good food. Already yours.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Good food. Barcode optional.": {
       "sources": [
         "apps/web/assets/index.html"
       ],
@@ -10384,7 +10499,6 @@
     },
     "HELLO, KITCHEN.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -10454,9 +10568,10 @@
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/care-ui.js",
+        "apps/web/src/locales/ar.js",
         "apps/web/src/services-ui.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Hide token": {
@@ -10576,6 +10691,22 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Household member profile": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Household members and advisors": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Household menus & recipe booklet": {
       "sources": [
         "apps/web/src/documents.js",
@@ -10608,6 +10739,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "How OffMenu works": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "How are you scanning?": {
       "sources": [
         "apps/web/assets/index.html",
@@ -10624,14 +10762,15 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "How far can your kitchen go?": {
+    "How it works": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
-    "How it works": {
+    "How many meals can your ingredients cover?": {
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
@@ -10834,7 +10973,6 @@
     },
     "Illustration of the offmenu home checkout": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -10910,6 +11048,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Import stopped: recipes with a matching ID contain different details. Existing recipes were kept.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Import unified JSON, OFF or USDA JSON, or map CSV columns. Private to your account; no public redistribution.": {
@@ -11049,11 +11194,12 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Ingredient identity": {
+    "Ingredient for recipes (optional)": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Ingredient in my kitchen": {
@@ -11464,13 +11610,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Invalid barcode": {
-      "sources": [
-        "apps/web/server/handler.mjs"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     "Invalid barcode list.": {
       "sources": [
         "apps/web/server/state.mjs"
@@ -11621,13 +11760,6 @@
     "Invalid cooking history.": {
       "sources": [
         "apps/web/src/cooking-model.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Invalid country starter": {
-      "sources": [
-        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -11910,6 +12042,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Invalid neon asset": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Invalid notification update.": {
       "sources": [
         "apps/web/server/care-updates.mjs"
@@ -12078,13 +12217,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Invalid price observations": {
-      "sources": [
-        "apps/web/src/saved-price-observations.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     "Invalid price on CSV row {v0}{v1}": {
       "sources": [
         "apps/web/src/unified-data.js"
@@ -12165,6 +12297,20 @@
     "Invalid receipt ledger": {
       "sources": [
         "apps/web/src/receipt-review-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid recipe collection": {
+      "sources": [
+        "apps/web/src/recipe-availability.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid recipe identity": {
+      "sources": [
+        "apps/web/src/recipe-availability.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -12581,6 +12727,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Item to buy": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Items": {
       "sources": [
         "apps/web/assets/index.html"
@@ -12654,7 +12808,6 @@
     },
     "Just one shelf and a clear bit of bench.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -12668,11 +12821,12 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "Keep leading zeroes": {
+    "Keep personal and shared kitchens": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Keep scanning": {
@@ -12691,7 +12845,6 @@
     },
     "Keep the kitchen current.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -12723,6 +12876,14 @@
         "apps/web/src/journey-ui.js"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Kitchen": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Kitchen access unavailable": {
@@ -12777,6 +12938,14 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Kitchen options": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Kitchen request failed": {
       "sources": [
         "apps/web/src/sharing-ui.js"
@@ -12785,6 +12954,14 @@
       "classification": "heuristic-candidate"
     },
     "Kitchen sorted.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Kitchen storage locations": {
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
@@ -12801,7 +12978,6 @@
     },
     "Known subtotal": {
       "sources": [
-        "apps/web/src/data-workspace.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -12824,13 +13000,6 @@
     "LAST ITEM VOIDED": {
       "sources": [
         "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "LITTLE WINS, WELL EARNED": {
-      "sources": [
-        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -12864,20 +13033,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Latest price lookup unavailable": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "Latest price lookup unavailable. Saved dated observations remain historical.": {
-      "sources": [
-        "apps/web/src/insights-ui.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Latest receipt": {
       "sources": [
@@ -13120,6 +13275,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Load a sample basket": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Load child ": {
       "sources": [
         "apps/web/src/source-field-page-presenter.js"
@@ -13162,26 +13324,12 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Load synthetic arithmetic example": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Loaded source observations": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Loading coverage…": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Loading normalized source records…": {
       "sources": [
@@ -13196,6 +13344,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Loading your requests…": {
+      "sources": [
+        "apps/web/src/care-ui.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Loading…": {
@@ -13242,13 +13397,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Location not supplied": {
-      "sources": [
-        "apps/web/src/insights-ui.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     "Log 5 different dishes": {
       "sources": [
         "apps/web/src/insights-model.js"
@@ -13267,6 +13415,14 @@
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Log what you ate to review your meals and any nutrition you recorded.": {
+      "sources": [
+        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -13307,41 +13463,12 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "Look up public evidence": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Looking up…": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
-    },
-    "Lookup pending. Confirming now keeps this as an unknown package.": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Lookup temporarily unavailable.": {
-      "sources": [
-        "apps/web/server/handler.mjs"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "Lookup timed out. Manual entry remains available.": {
-      "sources": [
-        "apps/web/server/handler.mjs"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
     },
     "Lookup unavailable": {
       "sources": [
@@ -13359,8 +13486,13 @@
     },
     "Lookup unavailable.": {
       "sources": [
+        "apps/web/assets/data-workspace.html",
+        "apps/web/assets/index.html",
+        "apps/web/assets/shelf-scanner.html",
         "apps/web/src/app.js",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/data-ui.js",
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/shelf-scanner.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -13388,13 +13520,6 @@
         "apps/web/src/plan-template-model.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "MAKE IT FEEL LIKE YOUR CHECKOUT": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "MCP connector": {
@@ -13446,11 +13571,12 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Major-country coverage & access": {
+    "Make OffMenu yours": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Manage locations": {
@@ -13560,7 +13686,22 @@
     },
     "Mass coverage": {
       "sources": [
-        "apps/web/src/data-workspace.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Matching recipes": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Matching source records": {
+      "sources": [
+        "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -13594,6 +13735,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Me": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Meal": {
       "sources": [
         "apps/web/assets/index.html",
@@ -13610,6 +13759,23 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Meal ideas": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Meal log": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Meal name": {
       "sources": [
@@ -13630,6 +13796,14 @@
     "Meal nutrients & notes": {
       "sources": [
         "apps/web/src/insights-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Meal plan": {
+      "sources": [
+        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -13721,13 +13895,6 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Meet your table.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Member": {
       "sources": [
         "apps/web/src/app.js"
@@ -13762,6 +13929,22 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Menu for {v0} portions · No diner profiles selected. Add people in Me to check preferences.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Menu for {v0} portions · {v1}. Dietary preferences are checked where entered.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Menus to explore": {
       "sources": [
@@ -13848,13 +14031,6 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "Metric identifier": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "Mild": {
@@ -13975,6 +14151,22 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "More options": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "More recipe options": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "More selected lanes remain. ": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -14051,7 +14243,7 @@
         "apps/web/src/care-ui.js"
       ],
       "arabic": false,
-      "classification": "heuristic-candidate"
+      "classification": "explicit-ui"
     },
     "My source licence or personal provider plan permits this storage / export.": {
       "sources": [
@@ -14105,13 +14297,6 @@
     "Name language (BCP 47)": {
       "sources": [
         "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Name or identifier": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -14182,7 +14367,6 @@
     },
     "National sources / access": {
       "sources": [
-        "apps/web/src/data-ui.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -14218,7 +14402,6 @@
     },
     "Native language support": {
       "sources": [
-        "apps/web/src/data-ui.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -14254,6 +14437,55 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Neon already mounted": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Neon animation paused.": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Neon animation restarted.": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Neon animation resumed.": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Neon asset unavailable": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Neon circuits are missing": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Neon host already mounted": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Netlify Identity": {
       "sources": [
@@ -14320,13 +14552,6 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "Next collection page": {
-      "sources": [
-        "apps/web/src/data-ui.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Next detail page": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
@@ -14350,13 +14575,6 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "Next page": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "No": {
@@ -14405,6 +14623,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "No collected shopping items.": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "No current evidenced control path; absence is not independence": {
       "sources": [
         "apps/web/src/evidence-model.js"
@@ -14425,6 +14650,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "No food in this storage area": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "No hint · exact lexical lookup": {
       "sources": [
@@ -14448,6 +14681,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "No ingredients were deducted again.": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "No items captured.": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
@@ -14463,25 +14704,28 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "No matching menus yet. Try another ingredient or choose the whole kitchen.": {
+    "No matching menus in the recipes loaded. Try another ingredient or choose the whole kitchen.": {
       "sources": [
-        "apps/web/src/app.js"
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
-    "No matching observations in the latest sample. Check the retailer directly.": {
+    "No matching menus in the recipes saved on this device.": {
       "sources": [
-        "apps/web/src/insights-ui.js"
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
-    "No matching observations in the latest sample{v0}. This does not mean no retailer sells it.": {
+    "No matching menus in the recipes saved on this device. The catalogue update was not applied.": {
       "sources": [
-        "apps/web/src/app.js"
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "No matching source observation in the selected index and completed query plan · not global absence.": {
@@ -14505,12 +14749,27 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "No meals match this person and date range.": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "No measured ingredient gaps. Check unmeasured ingredients below.": {
       "sources": [
         "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "No new recipes to import.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "No nutrient data for selected day": {
@@ -14533,6 +14792,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "No portions remain in this batch.": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "No positive shortfall reported by the allocation.": {
       "sources": [
@@ -14596,7 +14863,7 @@
         "apps/web/src/care-ui.js"
       ],
       "arabic": false,
-      "classification": "heuristic-candidate"
+      "classification": "explicit-ui"
     },
     "No retail barcode found. Use a sharp photo of the entire barcode, including its blank edges.": {
       "sources": [
@@ -14611,6 +14878,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "No saved observations for this barcode.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "No selected context.": {
       "sources": [
@@ -14640,6 +14915,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "No uncollected shopping items.": {
+      "sources": [
+        "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "No updates yet.": {
       "sources": [
         "apps/web/src/care-ui.js"
@@ -14656,7 +14938,6 @@
     },
     "No whole-house marathon required.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -14819,6 +15100,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Nothing has been read yet. Choose an HTTPS retailer product page in your own browser, then read its structured details.": {
+      "sources": [
+        "apps/retailer-extension/popup.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Nothing scanned yet.": {
       "sources": [
         "apps/web/assets/index.html"
@@ -14863,16 +15152,8 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Nutrient definitions": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Nutrient metric": {
       "sources": [
-        "apps/web/src/data-workspace.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -14888,6 +15169,14 @@
     "Nutrition": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Nutrition & coverage": {
+      "sources": [
+        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -15004,27 +15293,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "ONE LAST LOOK": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "ONE OFFMENU LANGUAGE FOR EVERY SOURCE": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "ONE TABLE. DIFFERENT PEOPLE.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Object": {
       "sources": [
@@ -15174,6 +15442,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "OffMenu help": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "OffMenu ingredient: unmapped. No evidenced usable_as or contains links. Claims in the source name are not certifications.": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -15187,6 +15463,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "OffMenu neon sign, shown without movement.": {
+      "sources": [
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "OffMenu property verification must be configured.": {
       "sources": [
@@ -15327,7 +15611,6 @@
     },
     "Oh, so that’s what’s": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -15355,11 +15638,12 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "One ingredient, more possibilities.": {
+    "One cooked portion is stored in {place}.": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "One item to add": {
@@ -15510,35 +15794,7 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Open Prices · dated observation, not verified current stock{v0}": {
-      "sources": [
-        "apps/web/src/insights-ui.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Open Prices · optional directory country filter · latest sample. Prices include currency, date and location when supplied. Delivery fees and promotions may differ.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Open a country first": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Open an editable kitchen before adding recipes.": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Open an editable kitchen before importing this starter.": {
       "sources": [
         "apps/web/src/app.js"
       ],
@@ -15552,9 +15808,16 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Open camera scanner ▥": {
+    "Open camera scanner": {
       "sources": [
         "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Open camera scanner ▥": {
+      "sources": [
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -15569,7 +15832,6 @@
     },
     "Open country": {
       "sources": [
-        "apps/web/assets/data-workspace.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -15589,9 +15851,16 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Open my checkout ↗": {
+    "Open my checkout": {
       "sources": [
         "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Open my checkout ↗": {
+      "sources": [
         "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
@@ -15644,7 +15913,6 @@
     },
     "Open worldwide recipes": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -15985,7 +16253,6 @@
     },
     "PICK YOUR NEXT LITTLE WIN": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -16011,13 +16278,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "PUBLIC KNOWLEDGE. PERSONAL CONNECTIONS.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Pack amount not known. Edit to match recipe quantities.": {
       "sources": [
@@ -16047,6 +16307,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Package date (optional)": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Package · source projection": {
       "sources": [
@@ -16090,7 +16358,6 @@
     },
     "Pantry, fridge or freezer. One satisfying": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -16156,6 +16423,15 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Pause neon animation": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Payload exceeds existing cryptor plaintext limit; no chunking supported.": {
       "sources": [
         "apps/web/server/owned-snapshot-extractor.mjs"
@@ -16212,7 +16488,6 @@
     },
     "Per 1,000 kcal": {
       "sources": [
-        "apps/web/src/data-workspace.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -16494,7 +16769,6 @@
     },
     "Pick your pantry, fridge or freezer. Put its contents on the bench so you can see what’s there.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -16507,11 +16781,20 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Plan a meal in My week, or add a shopping item below.": {
+    "Plan": {
       "sources": [
-        "apps/web/src/insights-ui.js"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Plan for the people at your table": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Plan meals on 7 different dates": {
@@ -16552,9 +16835,16 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "Play shopkeeper.": {
+    "Planning insights": {
       "sources": [
         "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Play shopkeeper.": {
+      "sources": [
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -16585,6 +16875,14 @@
       "sources": [
         "apps/web/src/documents.js",
         "apps/web/src/insights-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Portions remaining: {count}. Storage location unknown.": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -16713,6 +17011,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Preview kitchen, recipe and shopping documents for printing, email, phone or Kindle. Import and export supported records, or use the retailer extension to review details from a product page.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Preview message": {
       "sources": [
         "apps/web/src/services-ui.js"
@@ -16772,6 +17078,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Price history by barcode": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Price lookup unavailable": {
       "sources": [
         "apps/web/src/saved-price-observations.js"
@@ -16800,9 +17114,16 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Prioritise recipes using my available ingredients": {
+    "Printable documents & Kindle": {
       "sources": [
         "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Prioritise recipes using my available ingredients": {
+      "sources": [
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -16885,20 +17206,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Private retained barcode lookup · ready · no inventory actions": {
-      "sources": [
-        "apps/web/src/shelf-scanner.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "Private retained identifier lookup": {
-      "sources": [
-        "apps/web/src/shelf-scanner.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     "Private retained source identifier observation": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -16927,6 +17234,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Private storage requires signing in through My kitchen. No measurement is saved until you authorise it below.": {
+      "sources": [
+        "apps/web/assets/data-workspace.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Private support request from ": {
       "sources": [
@@ -17016,13 +17331,6 @@
     "Product name / brand / package / ingredients / nutrients: unavailable in this identifier response": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "Product not found.": {
-      "sources": [
-        "apps/web/server/handler.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -17278,13 +17586,6 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Provider approval": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Provider credentials remain in the existing encrypted connection vault. Contribution is optional. Shared publication and behavioural aggregation remain disabled until the required rights and review gates pass.": {
       "sources": [
         "apps/web/assets/data-workspace.html"
@@ -17355,13 +17656,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Public API · no key": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Public alias": {
       "sources": [
         "apps/web/src/locales/ar.js",
@@ -17377,6 +17671,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Public catalogue unavailable.": {
+      "sources": [
+        "apps/web/server/handler.mjs",
+        "apps/web/src/sw.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Public community profile": {
       "sources": [
         "apps/web/src/locales/ar.js",
@@ -17385,23 +17687,16 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Public composition records: {v0}": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Public data catalogue": {
       "sources": [
         "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Public downloadable data": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Public feeds return a sample. Original official notices determine affected products and batches. A search does not establish a recall match or food safety.": {
-      "sources": [
-        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -17434,9 +17729,9 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Public source": {
+    "Public price history is unavailable. You can still check saved observations.": {
       "sources": [
-        "apps/web/assets/data-workspace.html"
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -17461,20 +17756,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Public sources stay available to every profile. Country filtering is optional. Your private provider connections use your own API plans and credentials.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Public sources work without login. Sign in to store your personal provider credentials; the demo never stores real credentials.": {
-      "sources": [
-        "apps/web/src/data-ui.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Publish": {
       "sources": [
@@ -17518,13 +17799,6 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
-    },
-    "Published examples": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
     },
     "Published government dataset; retain applicable OGL notices": {
       "sources": [
@@ -17577,7 +17851,6 @@
     },
     "Put the good stuff back.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -17614,27 +17887,6 @@
     "Qualified protocol and server binding hook required": {
       "sources": [
         "apps/web/server/queue-state-bridge-owner16.mjs"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "Quantified basket comparison": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Quantitative readiness": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "Quantities/composition unresolved": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -17685,7 +17937,6 @@
     },
     "RECIPES FROM AROUND THE WORLD": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -17756,6 +18007,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Raw ingredients were deducted once.": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Raw retained nutrient values": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -17793,7 +18052,6 @@
     },
     "Read a barcode image locally": {
       "sources": [
-        "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -17805,20 +18063,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Read history and statistics": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Read ingredients, source quantities and directions in their original language. Match against your kitchen, then review measurements before adding a recipe to your menus.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Read inventory, locations, quantities and dates": {
       "sources": [
@@ -17890,6 +18134,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Read product details from this tab": {
+      "sources": [
+        "apps/retailer-extension/popup.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Read recipe & review quantities": {
       "sources": [
         "apps/web/src/locales/ar.js",
@@ -17918,6 +18170,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Read selected product page": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Read sensitive care cases explicitly shared with staff": {
       "sources": [
@@ -18016,13 +18275,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Read this product page": {
-      "sources": [
-        "apps/retailer-extension/popup.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Read your ": {
       "sources": [
@@ -18160,13 +18412,6 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Ready to put it all away?": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Ready to scan": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -18176,7 +18421,6 @@
     },
     "Ready · loaded retained barcode identifiers": {
       "sources": [
-        "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -18191,7 +18435,6 @@
     },
     "Real source records remain unresolved where evidence is missing.": {
       "sources": [
-        "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -18206,7 +18449,6 @@
     },
     "Real · loaded retained barcode identifiers": {
       "sources": [
-        "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -18225,6 +18467,14 @@
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js",
         "apps/web/src/scanner-ui.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Rebuild a shelf": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -18338,7 +18588,6 @@
     },
     "Recipe language": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -18447,6 +18696,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Recipes one ingredient away": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Recipes; scroll for more results": {
       "sources": [
         "apps/web/src/app.js"
@@ -18468,11 +18725,12 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Record family": {
+    "Record cooking and deduct ingredients": {
       "sources": [
-        "apps/web/assets/data-workspace.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Record meals on 7 different days": {
@@ -18502,6 +18760,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Record serving": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Record type not consented": {
       "sources": [
@@ -18566,12 +18832,27 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Reduced motion: the neon sign is still.": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Reference links only; national documents require separate permission and do not become personal diet rules.": {
       "sources": [
         "apps/web/src/sources.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Refresh": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Refresh my connections": {
       "sources": [
@@ -18580,16 +18861,8 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Refresh unavailable; these are earlier downloaded observations.": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     "Refresh ↻": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -18815,13 +19088,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Replace the {v0} recorded items on this shelf with these {v1} scanned items?": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Replace this browser copy with the cloud save? Export local changes first.": {
       "sources": [
@@ -19060,6 +19326,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Resume neon animation": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Resume or start checkout ↗": {
       "sources": [
         "apps/web/src/app.js"
@@ -19115,6 +19388,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Retry camera": {
+      "sources": [
+        "apps/web/assets/shelf-scanner.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Retry incomplete source lane": {
       "sources": [
@@ -19174,6 +19455,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Review a checkout before saving": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Review before putting away.": {
       "sources": [
         "apps/web/assets/index.html"
@@ -19204,6 +19493,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Review estimated nutrition and coverage for a day or week, log meals and intake, and compare totals with personal goals. See meal completion, leftovers, waste and earned trophies.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Review every source line": {
       "sources": [
         "apps/web/src/receipt-review-model.js"
@@ -19214,6 +19511,14 @@
     "Review for my kitchen": {
       "sources": [
         "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Review my kitchen": {
+      "sources": [
+        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -19239,6 +19544,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Review scanned items": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Review selected source in kitchen ↗": {
       "sources": [
@@ -19330,7 +19643,6 @@
     },
     "Review your receipt, update that shelf, then find a meal that starts with what you have.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -19461,12 +19773,11 @@
     },
     "Rice": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/app.js",
         "apps/web/src/lifecycle-fixture.js"
       ],
       "arabic": false,
-      "classification": "explicit-ui"
+      "classification": "heuristic-candidate"
     },
     "Rice and carrots": {
       "sources": [
@@ -19605,9 +19916,9 @@
     },
     "SCAN → CHECK → SHELF": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "SELECT ": {
@@ -19677,7 +19988,6 @@
     },
     "START WITH WHAT YOU HAVE": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -19685,7 +19995,6 @@
     },
     "STUFF": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -19775,6 +20084,21 @@
     "Save after-meal record ✓": {
       "sources": [
         "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Save and find meals": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Save and find recipes": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -19969,19 +20293,27 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Save this food to my kitchen": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Save to my kitchen": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Saved as cooked stock": {
       "sources": [
         "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
-    },
-    "Saved dated observations remain historical.": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
     },
     "Saved favourite ✓": {
       "sources": [
@@ -20099,6 +20431,22 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Saved {food} in {place}. Showing meals with {ingredient}.": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Saved {food}. Confirm its ingredient in Kitchen before counting it toward a recipe.": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Saved-result miss · not global absence · no live fallback": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -20113,6 +20461,21 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Scale a recipe, use a cooking timer, and record a batch to deduct its ingredients. Record servings and how much was eaten, then keep remaining portions and their storage dates for another meal.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Scan a barcode or type what you have. A loose ingredient works too.": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Scan a barcode photo": {
       "sources": [
         "apps/web/assets/index.html"
@@ -20120,16 +20483,16 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Scan a barcode to see product details.": {
+    "Scan a barcode photo on this device": {
       "sources": [
-        "apps/web/src/shelf-scanner.js"
+        "apps/web/assets/shelf-scanner.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Scan a few foods, find meals that fit your household, and buy only what’s missing. Start with five foods or one shelf.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -20140,6 +20503,14 @@
         "apps/web/assets/index.html"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Scan and check products": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Scan at least one item and choose its shelf.": {
@@ -20156,7 +20527,30 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Scan complete": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Scan discarded food": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Scan each item straight onto your receipt. Glance at nutrition and enjoy the beep. Review it all at the end.": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Scan feedback": {
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
@@ -20166,6 +20560,21 @@
     },
     "Scan feedback ✳": {
       "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Scan groceries": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Scan next demo item": {
+      "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
@@ -20174,7 +20583,6 @@
     },
     "Scan next demo item ▥": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -20195,12 +20603,44 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Scan sound and feedback": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Scan sounds": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Scan to inspect a product.": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Scan with a camera or barcode photo, type a code, or use a USB or Bluetooth scanner. Review product matches, ingredients, allergens, nutrition labels and source records before saving.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Scan your items": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Scan → beep → put it back. Every scan is accepted automatically.": {
       "sources": [
@@ -20211,6 +20651,14 @@
       "classification": "explicit-ui"
     },
     "Scan, check, then put it back.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Scanned item": {
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
@@ -20424,6 +20872,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Screen glow": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Screen-up bench · front camera": {
       "sources": [
         "apps/web/assets/index.html",
@@ -20441,7 +20897,22 @@
     },
     "Search": {
       "sources": [
-        "apps/web/assets/data-workspace.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Search by ingredient, browse the shared recipe library, import or review recipes, and compare what you have with what you need. Plan meals by day and portion, and see which recipes one missing ingredient could unlock.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Search for this code": {
+      "sources": [
+        "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -20454,7 +20925,21 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Search public records": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Search recipes": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Search the public catalogue by record family, country where relevant, or a word or identifier.": {
       "sources": [
         "apps/web/src/locales/ar.js"
       ],
@@ -20468,19 +20953,20 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Searching recipes for {food}. Nothing was saved to your kitchen.": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Searching shared recipes…": {
       "sources": [
         "apps/web/src/locales/ar.js",
         "apps/web/src/recipe-library-ui.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "Second basket JSON": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "Secure document delivery is unavailable in this browser.": {
@@ -20502,6 +20988,13 @@
         "apps/web/src/care-model.js",
         "apps/web/src/locales/ar.js",
         "apps/web/src/recipe-community-ui.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "See what’s missing": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -21064,10 +21557,9 @@
     },
     "Share shopping list": {
       "sources": [
-        "apps/web/assets/index.html",
-        "apps/web/src/locales/ar.js"
+        "apps/web/assets/index.html"
       ],
-      "arabic": true,
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Share source link": {
@@ -21123,7 +21615,6 @@
     },
     "Shared recipes are available to everyone. Your pantry matching runs on this device.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -21183,6 +21674,22 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Shelf currently has {v0}. Replace it with {v1}?": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Shelf scan complete": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Shelf starter": {
       "sources": [
         "apps/web/src/insights-model.js"
@@ -21190,26 +21697,20 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Shelf, sorted.": {
+    "Shop": {
       "sources": [
         "apps/web/assets/index.html",
-        "apps/web/src/app.js"
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
-    "Shop observation #": {
+    "Shop with a plan": {
       "sources": [
-        "apps/web/src/app.js"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "Shop observation #{v0}": {
-      "sources": [
-        "apps/web/src/insights-ui.js"
-      ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Shopping & connections.": {
@@ -21243,9 +21744,10 @@
     },
     "Shopping list": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Shopping list copied. Paste it into your preferred app.": {
@@ -21255,9 +21757,17 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Shopping, settled.": {
+    "Shopping scan complete": {
       "sources": [
-        "apps/web/src/app.js"
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Shopping status": {
+      "sources": [
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -21276,6 +21786,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Show all storage": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Show more recipes": {
       "sources": [
@@ -21299,11 +21817,27 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Showing recipes saved on this device. The catalogue update was not applied.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Showing the first 100 of {v0} records. Export retains the full batch.": {
       "sources": [
         "apps/web/src/data-ui.js"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Showing {v0} of {v1} matching recipes.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Sign in again before downloading an encrypted account backup.": {
@@ -21439,6 +21973,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Sign in to view your requests.": {
+      "sources": [
+        "apps/web/src/care-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Sign in to your own offmenu account before allowing access.": {
       "sources": [
         "apps/web/src/access-ui.js"
@@ -21473,6 +22014,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Sign-in is unavailable. You can still use your Guest pantry.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Sign-in required": {
@@ -21581,11 +22129,35 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Some kitchen quantities need review before the match can be confirmed.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Some original quantities need review.": {
       "sources": [
         "apps/web/src/app.js"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Some recipes did not load. Showing the recipes that are available.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Some recipes did not load. Try again later or browse the recipes already saved.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Some saved observations are unavailable. Retry in your current profile.": {
@@ -21604,9 +22176,19 @@
     },
     "Sound off": {
       "sources": [
+        "apps/web/assets/index.html",
         "apps/web/assets/shelf-scanner.html",
+        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js",
         "apps/web/src/shelf-scanner.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Sound on": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -21731,13 +22313,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Source basket extracted": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     "Source categories": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -21793,13 +22368,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Source directory": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Source field attribution and metadata": {
       "sources": [
@@ -22165,7 +22733,6 @@
     },
     "Source-record matches": {
       "sources": [
-        "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -22207,11 +22774,12 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Special provisioning context: no ordinary household starter": {
+    "Speak the product": {
       "sources": [
-        "apps/web/src/data-workspace.js"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Speech is unavailable in this browser.": {
@@ -22299,6 +22867,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Start as a Guest on this device, or sign in for cloud backup. Create or switch between shared kitchens, invite people, manage access and export or restore a kitchen backup.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Start cleanup for this location": {
       "sources": [
         "apps/web/src/freshness-ui.js"
@@ -22328,6 +22904,45 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Start with a country or search the public catalogue. Advanced tools keep private inputs and technical JSON out of the way.": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Start with a dish. We’ll keep this day and meal selected, then show its ingredients and shopping gaps here.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Start with one food. See what you can cook, what you have enough of, and what you still need.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Start with one person. Add their dietary preferences to check recipes for that diner.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Statistics & history": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Statistics cover a page of measurement groups. Export all groups for a complete independent calculation.": {
       "sources": [
         "apps/web/src/data-workspace.js"
@@ -22338,7 +22953,6 @@
     "Status": {
       "sources": [
         "apps/web/src/care-ui.js",
-        "apps/web/src/data-workspace.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -22372,6 +22986,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Stock and organise your kitchen": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Stock or journal changed; review again.": {
       "sources": [
@@ -22577,6 +23199,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Supply a measured basket JSON only when you need a nutrient calculation. Unknown quantities never become invented national nutrition totals.": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Support email": {
       "sources": [
         "apps/web/server/service-config.mjs",
@@ -22764,23 +23393,8 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "THAT’S A LITTLE WIN.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "THE FOOD STORY, OVER TIME": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "THE GOOD": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -22788,7 +23402,6 @@
     },
     "THE HOME CHECKOUT CLUB": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -22796,7 +23409,6 @@
     },
     "THE SCANNING SPOT": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -23439,6 +24051,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Take your kitchen with you": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Tap water · demo staple": {
       "sources": [
         "apps/web/src/app.js"
@@ -23551,12 +24171,35 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "The neon sign is shown without animation.": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "The owner must retain ownership": {
       "sources": [
         "apps/web/server/kitchens.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "The recipe catalogue did not load. Showing recipes already available to this kitchen.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "The recipe catalogue did not load. Try again later.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "The retained scanner could not open in this tab. Nothing was added to inventory.": {
       "sources": [
@@ -23571,6 +24214,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "These tools accept measured or private inputs. Sign in through My kitchen before using an action that stores information.": {
+      "sources": [
+        "apps/web/assets/data-workspace.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Thing": {
       "sources": [
@@ -23806,7 +24457,6 @@
     },
     "Three ideas for dinner.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -23854,6 +24504,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Today": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Toggle a public source.": {
       "sources": [
         "apps/web/server/admin-mcp.mjs"
@@ -23899,7 +24557,6 @@
     },
     "Total": {
       "sources": [
-        "apps/web/src/data-workspace.js",
         "apps/web/src/documents.js",
         "apps/web/src/locales/ar.js"
       ],
@@ -23989,7 +24646,6 @@
     },
     "Try a kitchen": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -24296,6 +24952,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Uncollected": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Uncovered quantity is unknown.": {
       "sources": [
         "apps/web/src/recipe-ingredient-coverage-ui.js"
@@ -24303,11 +24966,21 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Understand nutrition and progress": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Undo cooking": {
       "sources": [
-        "apps/web/src/journey-ui.js"
+        "apps/web/assets/index.html",
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Undo last": {
@@ -24324,6 +24997,20 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Unexpected neon asset reference": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Unexpected neon event attribute": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Unexpected preference field": {
       "sources": [
@@ -24498,7 +25185,6 @@
     },
     "Unknown product kept on your receipt. Keep scanning; review it at the end.": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -24633,6 +25319,22 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Unpack groceries, rebuild a shelf or record discarded food. Add loose ingredients by hand, manage pantry, fridge and freezer locations, and track package dates and freshness reminders.": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Unpack shopping": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Unpacking intake needs eligible identity, quantity and a verified pantry action.": {
       "sources": [
@@ -24930,16 +25632,16 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Use starter shopping list": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Use suggested check interval": {
       "sources": [
         "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Use the recipe’s gaps to decide what to pick up next time you shop.": {
+      "sources": [
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -25180,6 +25882,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Vibrate": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "Vibration is unavailable in this browser.": {
       "sources": [
         "apps/web/src/app.js"
@@ -25187,11 +25897,35 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "View final receipt ▤": {
+    "View batch": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "View country sources": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "View final receipt": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "View history and statistics": {
+      "sources": [
+        "apps/web/assets/data-workspace.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Viewer · read kitchen only": {
@@ -25392,11 +26126,20 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "What can I cook? ✳": {
+    "What are you scanning?": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "What can I cook?": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "What happened to the rest?": {
@@ -25405,13 +26148,6 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "What has this barcode cost?": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "What's new": {
@@ -25430,7 +26166,6 @@
     },
     "What’s on the bench?": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -25533,13 +26268,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Wikidata · exact Q identifier": {
-      "sources": [
-        "apps/web/assets/data-workspace.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Wilson lower bound of up/down votes; ratings are displayed separately": {
       "sources": [
         "apps/web/server/recipe-community.mjs"
@@ -25603,20 +26331,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "YOUR CHOSEN DIRECTION": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "YOUR DAILY RHYTHM": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "YOUR HOME CHECKOUT": {
       "sources": [
         "apps/web/assets/index.html",
@@ -25634,36 +26348,13 @@
     },
     "YOUR KITCHEN": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "YOUR KITCHEN, ON PAPER OR ON THE GO": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "YOUR KITCHEN, WHEREVER YOU ARE": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "YOUR KITCHEN, YOUR PERMISSION": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "YOUR KITCHEN, YOUR WAY": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -25671,7 +26362,6 @@
     },
     "YOUR KITCHEN. YOUR CHECKOUT.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -25714,13 +26404,6 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Your API credentials": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Your API key": {
       "sources": [
         "apps/web/assets/index.html"
@@ -25728,11 +26411,12 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Your OAuth consent": {
+    "Your OffMenu account": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/assets/index.html",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Your application ID": {
@@ -25772,13 +26456,6 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "Your browser session": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Your chosen goals": {
       "sources": [
         "apps/web/src/documents.js"
@@ -25807,21 +26484,7 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Your daily & weekly menu.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Your entered use-by date": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Your files": {
       "sources": [
         "apps/web/assets/index.html"
       ],
@@ -25841,27 +26504,6 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "Your food journal.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Your food observatory.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Your household & advisors.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "Your issued API key, plan, attribution and retention rules. Retailer catalogue prices are not store availability.": {
@@ -25885,11 +26527,19 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "Your kitchen at a glance.": {
+    "Your kitchen has no measured items yet.": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Your kitchen inventory is empty": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Your kitchen, connected.": {
@@ -25897,6 +26547,14 @@
         "apps/web/src/app.js"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Your meal log is empty. Log a meal to start seeing what you ate and any nutrition you recorded.": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Your member account": {
@@ -25909,13 +26567,6 @@
     "Your mystery item": {
       "sources": [
         "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "Your native device": {
-      "sources": [
-        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -25977,11 +26628,12 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "Your trophy shelf.": {
+    "Your shopping list is empty. Add an item below or choose a recipe in Plan to bring in its shopping gaps.": {
       "sources": [
-        "apps/web/assets/index.html"
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Your verified account has no deliverable email address.": {
@@ -25990,13 +26642,6 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Your week’s shopping.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Your {v0} connection": {
       "sources": [
@@ -26015,7 +26660,6 @@
     },
     "a little shelf respect.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -26204,7 +26848,6 @@
     },
     "already have.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -26254,7 +26897,8 @@
     },
     "application/json; charset=utf-8": {
       "sources": [
-        "apps/web/server/source-field-host.mjs"
+        "apps/web/server/source-field-host.mjs",
+        "apps/web/src/sw.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -26275,7 +26919,6 @@
     },
     "at a time.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -26283,7 +26926,6 @@
     },
     "at the back of the shelf.": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -26341,17 +26983,9 @@
     },
     "beep": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "beep!": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "black beans": {
@@ -26382,7 +27016,7 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "body{font-family:serif;line-height:1.5}h1,h2,h3{page-break-after:avoid}table{width:100%;border-collapse:collapse}td,th{padding:.4em;text-align:left;border-bottom:1px solid #aaa}.doc-meta{font-size:.8em}.doc-brand{font-weight:bold;font-size:1.4em}": {
+    "body{font-family:serif;line-height:1.5}h1,h2,h3{page-break-after:avoid}table{width:100%;border-collapse:collapse}td,th{padding:.4em;text-align:left;border-bottom:1px solid currentColor}.doc-meta{font-size:.8em}.doc-brand{font-weight:bold;font-size:1.4em}": {
       "sources": [
         "apps/web/src/documents.js"
       ],
@@ -26610,13 +27244,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "country unknown": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     "cream|dairy cream": {
       "sources": [
         "apps/web/src/ingredients.js"
@@ -26840,13 +27467,6 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "e.g. rice onion, riz, 鸡蛋": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "e.g. rice or a food business": {
       "sources": [
         "apps/web/assets/index.html"
@@ -26860,13 +27480,6 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "e.g. sodium, prices, Canada": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "e.g. zh, hi, id, ru, fr, de": {
@@ -27563,7 +28176,6 @@
     },
     "offmenu": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/documents.js"
       ],
       "arabic": false,
@@ -27576,15 +28188,9 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "offmenu / REGISTER 01": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "offmenu home": {
       "sources": [
+        "apps/web/assets/data-workspace.html",
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
@@ -27648,13 +28254,6 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "offmenu-basket-calculation.json": {
-      "sources": [
-        "apps/web/src/data-workspace.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
     "offmenu-food-history.csv": {
       "sources": [
         "apps/web/src/insights-ui.js"
@@ -27665,6 +28264,13 @@
     "offmenu-identifiers.invalid": {
       "sources": [
         "apps/web/server/identifier-host.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "offmenu-neon-material.jpg": {
+      "sources": [
+        "apps/web/server/handler.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -27727,7 +28333,6 @@
     },
     "offmenu.": {
       "sources": [
-        "apps/retailer-extension/popup.html",
         "apps/web/assets/index.html",
         "apps/web/src/documents.js"
       ],
@@ -27743,7 +28348,15 @@
     },
     "offmenu:": {
       "sources": [
+        "apps/web/src/offmenu-neon.js",
         "apps/web/src/scanner-kitchen-handoff.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "offmenu:error": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -27818,6 +28431,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "parsererror,script,foreignObject": {
+      "sources": [
+        "apps/web/src/offmenu-neon.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "partial estimate": {
       "sources": [
@@ -28082,7 +28702,6 @@
     },
     "recipes.json": {
       "sources": [
-        "apps/web/server/handler.mjs",
         "apps/web/server/provider-data.mjs"
       ],
       "arabic": false,
@@ -28234,14 +28853,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "scanner-roboto-bold.ttf": {
+    "scanner-roboto-bold.woff2": {
       "sources": [
         "apps/web/server/handler.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
     },
-    "scanner-roboto-regular.ttf": {
+    "scanner-roboto-regular.woff2": {
       "sources": [
         "apps/web/server/handler.mjs"
       ],
@@ -28476,13 +29095,6 @@
     "staff-message:": {
       "sources": [
         "apps/web/src/care-ui.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    "starter:": {
-      "sources": [
-        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -28806,7 +29418,6 @@
     },
     "with what you": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -28845,6 +29456,22 @@
         "apps/web/src/recipe-ingredient-coverage-ui.js"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "{count} recorded items": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "{count} scanned items": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "{quantity} {unit} · partial measured observations": {
@@ -28889,6 +29516,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "{v0} / {v1}": {
+      "sources": [
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "{v0} Credentials are configured when saved; a search validates provider access.": {
       "sources": [
         "apps/web/src/data-ui.js"
@@ -28910,6 +29544,14 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "{v0} cooked portions are stored in {v1}.": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
+      "classification": "explicit-ui"
+    },
     "{v0} ingredient quantities or recipe references remain unresolved. Shopping gaps and nutrition totals are incomplete.": {
       "sources": [
         "apps/web/src/app.js"
@@ -28922,6 +29564,14 @@
         "apps/web/src/app.js"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "{v0} matching recipes · {v1} portions": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "{v0} measured household meals ≈ {v1} complete days at {v2} meals/day. Repeated-menu lower bound from the current catalogue; it does not establish a nutritionally complete diet.{v3}": {
@@ -28953,20 +29603,6 @@
       "classification": "explicit-ui"
     },
     "{v0} proposed menus added for {v1}. Review source quantities and package restrictions.{v2}": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "{v0} public normalized records": {
-      "sources": [
-        "apps/web/src/data-ui.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "{v0} recipes · {v1} quantified · {v2} portions · browse 24 or show all": {
       "sources": [
         "apps/web/src/app.js"
       ],
@@ -29016,13 +29652,6 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "{v0} sources / services · {v1} in the global catalogue": {
-      "sources": [
-        "apps/web/src/data-ui.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "{v0} {v1} discarded": {
       "sources": [
         "apps/web/src/app.js"
@@ -29054,13 +29683,6 @@
     "{v0} · Avoid {v1}": {
       "sources": [
         "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
-    "{v0} · Unicode names / explicit units": {
-      "sources": [
-        "apps/web/src/data-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -29200,16 +29822,8 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "⌁ Vibrate": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "▤ Kitchen": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29217,7 +29831,6 @@
     },
     "▤ Printable documents & Kindle": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29225,7 +29838,6 @@
     },
     "▤ Rebuild a shelf": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29233,7 +29845,6 @@
     },
     "▥ Make space for good food": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29241,7 +29852,6 @@
     },
     "▥ Scan groceries": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29249,7 +29859,6 @@
     },
     "▦ Plan": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29257,7 +29866,6 @@
     },
     "◇ Shop": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29265,37 +29873,20 @@
     },
     "◎ See what’s hiding": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
-      "classification": "explicit-ui"
-    },
-    "◖ Speak the product": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
       "classification": "explicit-ui"
     },
     "◷ Statistics & history": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "☀ Camera light": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "♧ Dietary profiles": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29303,23 +29894,13 @@
     },
     "♧ Me": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "♪ Scan sounds": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "♪ Sound off": {
       "sources": [
-        "apps/web/assets/index.html",
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29327,7 +29908,6 @@
     },
     "♪ Sound on": {
       "sources": [
-        "apps/web/src/app.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29335,7 +29915,6 @@
     },
     "♲ Garbage scan": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29371,22 +29950,13 @@
     },
     "✳ Find your next meal": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
     },
-    "✳ Screen glow": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "✳ Today": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -29394,7 +29964,6 @@
     },
     "🛍 Unpack shopping": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,

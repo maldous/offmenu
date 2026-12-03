@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en" dir="ltr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="referrer" content="no-referrer"><title>Help · OffMenu</title><link rel="icon" href="/icon.svg"><script src="/scanner-theme-init.js"></script><link rel="stylesheet" href="/offmenu-tokens.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/help.css"></head>
+<body class="help-page"><a class="skip" href="#topics">Skip to topics</a>
+<header class="wrap"><a class="brand" href="/">offmenu<span class="brand-dot">.</span></a><span>Help</span><button class="theme-toggle outline" type="button" data-theme-toggle aria-pressed="false" data-i18n="Dark mode">Dark mode</button></header>
+<main class="wrap"><h1>OffMenu help</h1>
+<p>Find help with scanner options, kitchen backups and recipe imports. You don’t need an account to read these guides.</p>
+<section id="finder" hidden aria-label="Find help"><label for="query">Search help</label><p id="search-tip">Search by feature or task. Your search stays in this tab.</p>
+<div class="search"><input id="query" type="search" aria-describedby="search-tip" autocomplete="off" maxlength="160" placeholder="Try “restore backup”"><button id="clear" type="button">Clear</button></div></section>
+<p id="feedback" role="status" aria-live="polite" aria-atomic="true"></p>
+<nav id="matches" tabindex="-1" aria-label="Help topics" hidden></nav><a id="back" href="#topics" hidden>Back to topics</a>
+<section id="topics" aria-label="Help articles" tabindex="-1">
+<article id="account-backup" data-alias="where is my account;profile backup;restore kitchen;sign in;profile and backup;invalid pantry backup;restore backup"><h2 tabindex="-1">Find your account and back up your kitchen</h2>
+<p>Open <b>Profile &amp; backup</b> in the kitchen. Opening the panel does not make a backup.</p>
+<p>Under <b>Backups &amp; recipe imports</b>, choose <b>Export kitchen backup</b> to download a file. Keep it private. Before restoring, export your current kitchen: restoring can replace its contents. The separate <b>Download encrypted account backup</b> needs an eligible signed-in account and configured backup. If it’s unavailable, don’t assume there’s a cloud copy.</p>
+<p><b>Invalid pantry backup.</b> That file was not restored. For <b>Restore backup</b>, choose a file made with <b>Export kitchen backup</b>. To add recipes from a recipe JSON file, use <b>Import recipes (offmenu JSON)</b> instead.</p></article>
+
+
+
+
+
+
+
+
+
+<article id="recipe-import" data-alias="recipe import;import recipes;invalid recipe JSON;file must be under 2 mb;matching recipe ID"><h2 tabindex="-1">Recover from a recipe import error</h2>
+<p>In <b>Profile &amp; backup → Backups &amp; recipe imports</b>, choose <b>Import recipes (offmenu JSON)</b>. Use an OffMenu recipe JSON file, not a pantry backup, PDF or shopping CSV.</p>
+<ul><li><b>Choose a valid JSON file and try again.</b> Pick a valid OffMenu recipe JSON file.</li><li><b>File must be under 2 MB.</b> Choose a file no larger than 2,000,000 bytes.</li><li><b>Import stopped: recipes with a matching ID contain different details. Existing recipes were kept.</b> Check the differing recipes before retrying. Import does not overwrite an existing recipe with a different version.</li></ul>
+<p>Reading this guide does not retry the import. For pantry files, use <a href="#account-backup">Kitchen backup help</a>.</p></article>
+<article id="scanner-options" data-alias="scanner options;camera denied;type code;retry camera;lookup unavailable"><h2 tabindex="-1">Scanner options and camera recovery</h2>
+<p>Use <b>Type code</b> if the camera is unavailable or you prefer not to grant access. <b>Retry camera</b> asks the browser to try starting the camera again; it cannot override a denial.</p>
+<p>Open <b>Scanner options</b> to change the interface language or appearance. Choose <b>Session</b>, then <b>Choose mode</b>, to open scan setup. Available camera controls depend on the browser and device.</p>
+<p>Enter the printed code in <b>Original identifier</b>, keeping any leading zeros. Choose <b>Search for this code</b>. If you see <b>Lookup unavailable</b>, OffMenu could not check the code. This does not mean the product was not found. Nothing is added to your pantry. Choose <b>Cancel</b> to close the form without submitting.</p></article>
+</section>
+<footer><p>Looking for the app? <a href="/">Open OffMenu</a>.</p></footer></main><script type="module" src="/help.js"></script></body></html>

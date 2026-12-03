@@ -7,7 +7,7 @@ import {setLanguage,t,hasTranslation,translateUI} from '../../apps/web/src/i18n.
 // New regression pins, not independent linguistic or rendered-device certification.
 const remaining = {
   "OffMenu · Continuous scanner": "OffMenu · ماسح مستمر",
-  "Allow camera access if asked. Type code remains available.": "اسمح بالوصول إلى الكاميرا إذا طُلب ذلك. يبقى إدخال الرمز متاحًا.",
+  "Allow camera access if asked, then centre a barcode in the frame. If you prefer, type the code.": "اسمح باستخدام الكاميرا عند الطلب، ثم ضع الباركود في وسط الإطار. يمكنك أيضًا كتابة الرمز.",
   "Ready · loaded retained barcode identifiers": "جاهز · تم تحميل معرّفات الرموز الشريطية المحتفَظ بها",
   "Brand": "العلامة التجارية",
   "— · unmapped / missing evidence": "— · غير مربوط / الأدلة مفقودة",
@@ -57,7 +57,8 @@ const remaining = {
   "EAN-13 · explicitly known format": "EAN-13 · صيغة معروفة صراحةً",
   "EAN-8 · explicitly known format": "EAN-8 · صيغة معروفة صراحةً",
   "GTIN-14 · only when known, not inferred from ITF": "GTIN-14 · فقط عند معرفته، ولا يُستنتَج من ITF",
-  "Source-record matches": "مطابقات سجلات المصدر"
+  "Matching source records": "سجلات المصادر المطابقة",
+  "Retry camera": "أعِد محاولة الكاميرا"
 };
 const scannerURL = new URL('../../apps/web/assets/shelf-scanner.html',import.meta.url);
 function staticKeys(html) {
@@ -68,7 +69,7 @@ function staticKeys(html) {
 }
 
 test('remaining static scanner Arabic pairs preserve English and identifier spellings',()=>{
-  assert.equal(Object.keys(remaining).length,52);
+  assert.equal(Object.keys(remaining).length,53);
   for (const [key,expected] of Object.entries(remaining)) {
     assert.equal(ARABIC[key],expected,key);
     assert.equal(hasTranslation(key,'ar'),true,key);
@@ -81,10 +82,18 @@ test('remaining static scanner Arabic pairs preserve English and identifier spel
   }
 });
 
+const retiredPublicCopy=new Set([
+ 'Ready · loaded retained barcode identifiers','Data connection','Real · loaded retained barcode identifiers',
+ 'Real source records remain unresolved where evidence is missing.',
+]);
+const activeScannerKeys=Object.keys(remaining).filter(key=>!retiredPublicCopy.has(key));
+
 test('remaining static scanner scope is actual decoded HTML with no static fallback',async()=>{
   const keys=staticKeys(await readFile(scannerURL,'utf8'));
-  assert.equal(keys.length,110,'selected static inventory only, not dynamic runtime text');
-  for (const key of Object.keys(remaining)) assert.ok(keys.includes(key),key);
+  assert.equal(keys.length,108,'selected static inventory only, not dynamic runtime text');
+  assert.ok(keys.includes('Lookup unavailable.'));
+  for(const key of retiredPublicCopy)assert.ok(!keys.includes(key),key);
+  for (const key of activeScannerKeys) assert.ok(keys.includes(key),key);
   for (const key of keys) assert.equal(hasTranslation(key,'ar'),true,key);
 });
 
@@ -107,7 +116,7 @@ test('remaining scanner text and accessible-label translation leaves form identi
 
 test('remaining scanner catalogue evidence is source-bound without whole-language completeness',async()=>{
   const report=JSON.parse(await readFile(new URL('../../docs/i18n-coverage.json',import.meta.url),'utf8'));
-  for (const key of Object.keys(remaining)) {
+  for (const key of activeScannerKeys) {
     const entry=report.entries[key];
     assert.equal(entry?.arabic,true,key);
     assert.equal(entry.classification,'explicit-ui',key);

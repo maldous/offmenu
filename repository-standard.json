@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "version": "2.5.5",
+  "version": "2.5.7",
   "status": "candidate",
   "roots": {
     ".agents": {
@@ -9,6 +9,10 @@
     },
     ".github": {
       "kind": "automation-contracts",
+      "owner": "developer-experience"
+    },
+    ".impeccable": {
+      "kind": "shared-design-workflow-config",
       "owner": "developer-experience"
     },
     ".editorconfig": {
@@ -26,6 +30,14 @@
     "README.md": {
       "kind": "developer-entrypoint",
       "owner": "maintainers"
+    },
+    "PRODUCT.md": {
+      "kind": "product-context",
+      "owner": "maintainers"
+    },
+    "DESIGN.md": {
+      "kind": "design-system-record",
+      "owner": "developer-experience"
     },
     "MANIFEST.in": {
       "kind": "python-packaging",
@@ -111,6 +123,8 @@
       "LICENSE.txt",
       "MANIFEST.in",
       "NOTICE.md",
+      "DESIGN.md",
+      "PRODUCT.md",
       "PROVENANCE.md",
       "README.md",
       "SKILL.md",

@@ -42,7 +42,7 @@ function harness({people=members,mapped=true,recipeCount=1}={}){
  const ctx={$,recipeLibrary:null,profile:{members:plain(people),units:'metric',plan:[]},recipes:Array.from({length:recipeCount},(_,i)=>({...plain(recipe),id:recipeCount===1?recipe.id:recipe.id+':'+i})),products,absentDiners:new Set(),selections:[],PROFILE:'synthetic-profile',crypto:webcrypto,NUTRIENTS,planSummary,rankedMenus,householdPortions,quantified,
   document,appendRecipeIngredientCoverage,
   today:()=>date,menuInventory:()=>inventory,normalizeSearchText:s=>String(s).toLowerCase(),multilingualSearchText:r=>r.title.toLowerCase(),normalize:s=>String(s).toLowerCase(),locationKey:()=>'',
-  setLocalizedText:(el,text,values={})=>{el.textContent=String(text).replace(/\{(v\d+)\}/g,(_,k)=>String(values[k]));},t:(s,values={})=>String(s).replace(/\{(v\d+)\}/g,(_,k)=>String(values[k])),getLanguage:()=> 'en',
+  recipeAvailability:'loaded',renderRecipeAvailabilityNote(){},setLocalizedText:(el,text,values={})=>{el.textContent=String(text).replace(/\{(v\d+)\}/g,(_,k)=>String(values[k]));},t:(s,values={})=>String(s).replace(/\{(v\d+)\}/g,(_,k)=>String(values[k])),getLanguage:()=> 'en',
   localizedField:(r,k)=>({value:r[k]}),showLocalized:(el,v)=>{el.textContent=v.value;},displayAmount:(n,u)=>n+' '+u,displayName:s=>s,
   renderPlan(){},markDirty(){dirty++;},localStorage:{setItem:(key,value)=>store.set(key,value)},journey:{openCook(){}}
  };
@@ -80,11 +80,13 @@ test('anonymous measured menu keeps no invented household identity',()=>{
 
  test('filtered results expose the entire loaded collection and last result saves only selected diners',()=>{
  const h=harness({recipeCount:130});
- assert.equal(h.$('meals').children.length,24);
+ assert.equal(h.$('meals').children.length,3);
+ assert.equal(h.$('meals-heading').textContent,'Meal ideas');
  assert.equal(h.$('meals').tabIndex,-1);
  const box=h.checkbox(1);box.checked=false;box.onchange();
  h.$('menu-search').value='synthetic';h.ctx.findMeals();
  assert.equal(h.$('meals').children.length,130);
+ assert.equal(h.$('meals-heading').textContent,'Matching recipes');
  assert.equal(h.$('meals').tabIndex,0);
  assert.equal(h.$('meals').classes.has('meal-results-scroll'),true);
  const last=h.$('meals').children.at(-1);
@@ -92,7 +94,8 @@ test('anonymous measured menu keeps no invented household identity',()=>{
  assert.equal(h.ctx.profile.plan.at(-1).recipeId,recipe.id+':129');
  assert.deepEqual(plain(h.ctx.profile.plan.at(-1).memberIds),['small']);
  h.$('menu-search').value='';h.ctx.findMeals();
- assert.equal(h.$('meals').children.length,24);
+ assert.equal(h.$('meals').children.length,3);
+ assert.equal(h.$('meals-heading').textContent,'Meal ideas');
  assert.equal(h.$('meals').classes.has('meal-results-scroll'),false);
  h.$('show-all-meals').checked=true;h.ctx.findMeals();
  assert.equal(h.$('meals').children.length,130);

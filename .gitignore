@@ -13,6 +13,9 @@ apps/web/server/generated.mjs
 .netlify/
 
 .playwright-cli/
+.impeccable/config.local.json
+.impeccable/hook.cache.json
+/impeccable.json
 output/playwright/
 output/third-party-compatibility/
 deploy/auth-return/i18n.js
@@ -34,3 +37,9 @@ integrations/staged/auth/dist/
 
 # Explicit installed Windmill runtime; ADR 0010. No source or custody masking.
 .offmenu-runtime/
+
+# Impeccable Live process, session, host-path and injection state is local.
+# The static target configuration remains shareable.
+.impeccable/live/*
+!.impeccable/live/
+!.impeccable/live/config.json

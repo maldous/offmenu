@@ -7,6 +7,9 @@ export function nutrientBasisCompatible(product,unit){
  if(!['g','ml'].includes(unit)||!product)return false;
  const provenance=product.nutritionProvenance;
  if(provenance){const basis=provenance.nutrientProfile?.basis;return basis?.amount===100&&basis.unit===unit;}
+ // Legacy public hydration always wrote this field, even when no unified rows were returned.
+ // A cached package or its old numeric basis is not current catalogue admission.
+ if(Object.hasOwn(product,'unifiedRecords'))return false;
  return product.nutrition_data_per===(unit==='g'?'100g':'100ml');
 }
 export function weekDates(date){const base=new Date(date+'T12:00:00Z');const day=(base.getUTCDay()+6)%7;base.setUTCDate(base.getUTCDate()-day);return Array.from({length:7},(_,i)=>{const d=new Date(base);d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10);});}
@@ -28,7 +31,10 @@ export function planSummary(plan,recipes,inventory,products,dates){
    const scale=demandKnown?meal.servings/recipe.servings:null;
    const valid=demandKnown&&measuredIngredient(ingredient);
    if(!valid){unknown();unresolved++;continue;}
-   const amount=ingredient.quantity*scale,key=normalize(ingredient.ingredient)+'|'+ingredient.unit;
+   const amount=ingredient.quantity*scale;
+   // Finite positive inputs can still produce an unrepresentable scaled demand.
+   if(!Number.isFinite(amount)||amount<=0){unknown();unresolved++;continue;}
+   const key=normalize(ingredient.ingredient)+'|'+ingredient.unit;
    const need=requirements.get(key)||{ingredient:ingredient.ingredient,unit:ingredient.unit,quantity:0};
    need.quantity+=amount;requirements.set(key,need);
    // Already-cooked plans do not draw raw stock or infer its nutrient profile.

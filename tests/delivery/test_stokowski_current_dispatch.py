@@ -2303,7 +2303,8 @@ class CurrentDispatchTests(unittest.TestCase):
             stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=45,
             env={'PATH':'/usr/bin:/bin','LANG':'C.UTF-8'})
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)
-        self.assertIn('tests 18',result.stdout)
+        self.assertIn('✔ fixed gateway process, timeout reconciliation, duplicate and refusals',
+                      result.stdout)
         incoming = self.runtime/('unit-review-'+issue.identifier+'.json')
         self.assertTrue(incoming.exists())
         expected = json.dumps(packet,sort_keys=True,separators=(',', ':')).encode()
@@ -2950,7 +2951,8 @@ class CurrentDispatchTests(unittest.TestCase):
         native, _, _ = self.adapted()
         async def spawn(*args, **kwargs):
             self.assertEqual(Path(args[1]),self.source/'tools/delivery/stokowski_worker.py')
-            self.assertEqual(args[2:],('--runtime',str(runtime),'--issue',issue.identifier))
+            self.assertEqual(args[2:],('--runtime',str(runtime),'--issue',issue.identifier,
+                                       '--provider-route','codex-chatgpt'))
             self.assertNotIn('LINEAR_API_KEY',kwargs['env'])
             self.assertTrue((runtime/'attempts/UIF-209/dispatch-intent.json').exists())
             self.write(runtime/'attempts/UIF-209/intent.json',{'lease':'worker-owned'})
@@ -3568,7 +3570,7 @@ print(json.dumps(dict(type='turn.completed')), flush=True)
             self.assertTrue(receipt['child_tree_gone'])
             self.assertIsNone(receipt['resolved_model'])
             self.assertEqual(receipt['resolution_status'], 'unobserved')
-            self.assertEqual(receipt['requested_model'], 'gpt-6.1-sol')
+            self.assertEqual(receipt['requested_model'], 'gpt-6.2-sol')
             self.assertEqual(receipt['declared_resources'], f.packet['resources'])
             receipts.append(receipt)
             owner = native.Orchestrator(c.runtime/'workflow.yaml')

@@ -87,6 +87,33 @@ class CapacityPolicy(unittest.TestCase):
         with self.assertRaisesRegex(AdmissionError,'ownership_conflict'):
             self.pool.admit('conflict',conflict,self.provider,self.host)
 
+    def test_only_sealed_readonly_review_may_bind_develop(self):
+        review = self.readonly()
+        review['branch'] = 'develop'
+        admitted = self.pool.admit('review-develop', review, self.provider, self.host)
+        self.assertEqual(admitted['binding'], review)
+
+        writer = self.binding(2)
+        writer['branch'] = 'develop'
+        with self.assertRaisesRegex(AdmissionError, 'invalid_source_identity'):
+            self.pool.admit('writer-develop', writer, self.provider, self.host)
+
+        invalid_review = self.readonly(3)
+        invalid_review['branch'] = 'develop/next'
+        with self.assertRaisesRegex(AdmissionError, 'invalid_source_identity'):
+            self.pool.admit('review-invalid-ref', invalid_review, self.provider, self.host)
+
+        for number, change, reason in (
+                (4, {'head': 'not-a-head'}, 'invalid_source_identity'),
+                (5, {'source_sha256': 'not-a-digest'}, 'invalid_read_scope'),
+                (6, {'read_roots': ['relative']}, 'invalid_read_scope'),
+                (7, {'write_roots': ['src']}, 'invalid_read_scope')):
+            sealed = self.readonly(number)
+            sealed['branch'] = 'develop'
+            with self.subTest(change=change), self.assertRaisesRegex(AdmissionError, reason):
+                self.pool.admit('review-unsealed-' + str(number),
+                                dict(sealed, **change), self.provider, self.host)
+
     def test_readonly_same_caps_and_provider_freshness(self):
         for key in ('cpu_millis','memory_bytes','io_slots','output_bytes'):
             review=self.readonly()
