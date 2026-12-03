@@ -5,7 +5,8 @@ import {extensionBuildOptions} from './extension-build-options.mjs';
 import {assertNoPublicAuthoring,publicHTML} from './public-html-boundary.mjs';
 import {execFileSync} from 'node:child_process';
 import {build} from 'esbuild';
-import {readFile,writeFile,mkdir} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,mkdtemp,open,rm} from 'node:fs/promises';
+import {join} from 'node:path';
 execFileSync('node',['scripts/i18n-catalogue.mjs','--check'],{stdio:'inherit'});
 await build({entryPoints:['deploy/auth-return/i18n-source.js'],bundle:true,minify:true,outfile:'deploy/auth-return/i18n.js'});
 await build(extensionBuildOptions);
@@ -14,14 +15,23 @@ await build({entryPoints:['apps/web/src/sw.js'],bundle:true,minify:true,format:'
 await build({entryPoints:['apps/web/src/data-workspace.js'],bundle:true,minify:true,format:'esm',outfile:'dist/data-workspace.js'});
 await build({entryPoints:['apps/web/src/app.js'],bundle:true,minify:true,format:'esm',outfile:'dist/app.js'});
 const extensionFiles=await readPublicExtension();
+const extensionInputDirectory=await mkdtemp(join('dist','.retailer-extension-input-'));
+const extensionInput=join(extensionInputDirectory,'payload.json');
+try {
+await writeFile(extensionInput,JSON.stringify(extensionFiles),{mode:0o600});
 execFileSync('python3',['-c',`
 import base64,json,sys,zipfile
+with open(sys.argv[1], 'rb') as source:
+    extension_files=json.load(source)
 with zipfile.ZipFile('dist/retailer-extension.zip','w') as archive:
-    for name,data in json.load(sys.stdin):
+    for name,data in extension_files:
         entry = zipfile.ZipInfo('offmenu-retailer-extension/'+name)
         entry.external_attr = 0o100644 << 16
         archive.writestr(entry,base64.b64decode(data),compress_type=zipfile.ZIP_DEFLATED)
-`],{input:JSON.stringify(extensionFiles)});
+`,extensionInput],{stdio:'inherit'});
+} finally {
+  await rm(extensionInputDirectory,{recursive:true,force:true});
+}
 await build({entryPoints:['apps/web/src/scanner-worker.js'],bundle:true,minify:true,format:'esm',outfile:'dist/scanner-worker.js'});
 await build({entryPoints:['apps/web/src/shelf-scanner.js'],bundle:true,minify:true,format:'esm',outfile:'dist/shelf-scanner.js'});
 await build({entryPoints:['apps/web/src/scanner-three.js'],bundle:true,minify:true,format:'esm',outfile:'dist/scanner-three.js'});
@@ -57,7 +67,22 @@ for(const file of [
 }
 for(const name of Object.keys(assets))if(isPublicCatalogueHeld('/'+name))throw Error('Unadmitted public catalogue asset: '+name);
 const template=await readFile('apps/web/server/handler.mjs','utf8');
-const release={sourceCommit:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),builtAt:new Date().toISOString()};
+const sourceCommitDirectory=await mkdtemp(join('dist','.source-commit-'));
+const sourceCommitPath=join(sourceCommitDirectory,'head');
+let sourceCommit;
+try {
+  const sourceCommitOutput=await open(sourceCommitPath,'w',0o600);
+  try {
+    const gitEnvironment=Object.fromEntries(Object.entries(process.env).filter(([name])=>!name.startsWith('GIT_')));
+    execFileSync('git',['rev-parse','HEAD'],{cwd:process.cwd(),env:gitEnvironment,stdio:['ignore',sourceCommitOutput.fd,'inherit']});
+  } finally {
+    await sourceCommitOutput.close();
+  }
+  sourceCommit=(await readFile(sourceCommitPath,'utf8')).trim();
+} finally {
+  await rm(sourceCommitDirectory,{recursive:true,force:true});
+}
+const release={sourceCommit,builtAt:new Date().toISOString()};
 const generated='const ASSETS='+JSON.stringify(assets)+';\nconst RELEASE='+JSON.stringify(release)+';\n'+template;
 assertNoPublicAuthoring(generated);
 await writeFile('apps/web/server/generated.mjs',generated);
