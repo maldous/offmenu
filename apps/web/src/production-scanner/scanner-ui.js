@@ -191,7 +191,7 @@ export function setupScanner({canScan,canReadPhoto,onCode,onStream,onStartGestur
         acquired=await navigator.mediaDevices.getUserMedia({audio:false,video:selection});
       }
       if(sessionToken!==token) { acquired.getTracks().forEach(t=>t.stop()); return; }
-      stream=acquired; track=stream.getVideoTracks()[0]; onStream(stream);
+      stream=acquired; track=stream.getVideoTracks()[0];
       track.addEventListener('ended',()=>{if(sessionToken===token){stop({announce:false});status('Camera disconnected. Reconnect and open the scanner again.');}});
       video.srcObject=stream; video.hidden=false; $('camera-stage').hidden=false;
       await video.play(); if(sessionToken!==token) return;
@@ -209,6 +209,7 @@ export function setupScanner({canScan,canReadPhoto,onCode,onStream,onStartGestur
       if(sessionToken!==token) return;
       preview(); showControls(); $('scanner-controls').hidden=false; $('scanner-rearm').disabled=false;
       running=true;starting=false; started=performance.now(); lastRead=0; attempts=0;
+      onStream(stream);
       status('Ready · aim at barcode');
       void keepAwake(sessionToken); void loop(sessionToken);
     } catch(error) { if(sessionToken===token){stop({announce:false});status(cameraError(error));} }

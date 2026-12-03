@@ -85,7 +85,11 @@ function render(){if(current)current.selectedRecord=selected&&current.matches.in
  const packageText=projectedField('packageQuantity')?.state==='present'?humanValue(projectedValue('packageQuantity')):'—';
  for(const [id,label,value] of [['category-value','Category',categoryText],['ingredient-value','Ingredient match',ingredientText],['pack-value','Source pack size',packageText]]){$(id).textContent=value;$(id).setAttribute('aria-label',label+': '+value);}
  $('sheet-handle-label').textContent=latest?.raw?(selected?.name||'Barcode '+latest.raw):'Ready to scan';
- renderConsumerSummary();$('kitchen-handoff').hidden=true;$('queue-count').textContent=queue.length;$('active-mode').textContent=mode+(finished?' · Finished':paused?' · Paused':'');$('undo').disabled=!queue.length;$('pause').disabled=false;$('pause').textContent='List';$('finish').textContent='Finish';$('camera-empty').hidden=streaming;
+ renderConsumerSummary();$('kitchen-handoff').hidden=true;$('queue-count').textContent=queue.length;$('active-mode').textContent=mode+(finished?' · Finished':paused?' · Paused':'');$('undo').disabled=!queue.length;$('pause').disabled=false;$('pause').textContent='List';$('finish').textContent='Finish';
+ if (streaming && document.activeElement === $('camera-manual')) {
+  $('manual-quick').focus();
+ }
+ $('camera-empty').hidden=streaming;
  if(latest){message(latest.privateRetainedSource===true?'Selected source record · ingredient use unclassified':latest.status==='unavailable'?'Code read · public product lookup unavailable for this release':latest.status==='pending'?'Code read · checking available product records':'Product status unavailable');}else message('Ready · scan or enter a code');renderData();}
 async function enableAudio(){
  const A=window.AudioContext||window.webkitAudioContext;
