@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "build:production-scanner": "node scripts/build-production-scanner.mjs",
     "check:generated": "node scripts/check-generated-extension.mjs",
     "test": "node --test tests/web/*.test.mjs",
     "i18n:extract": "node scripts/i18n-catalogue.mjs",
