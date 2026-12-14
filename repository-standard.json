@@ -178,7 +178,7 @@
     "archive/release-custody/20261026-existing-fullscanner-vertical/build-scoped-package.py",
     "docs/archive/imported/CODEX_HANDOVER.md",
     "docs/archive/imported/CODEX_PROMPT.txt",
-    "docs/archive/imported/I18N_DATA_HANDOFF.json",
+    "docs/I18N_DATA_HANDOFF.json",
     "docs/archive/imported/MIGRATION.md",
     "docs/archive/imported/OFFMENU_CORPUS_INDEX.md",
     "docs/archive/imported/OFFMENU_CORPUS_REFS.json",
@@ -281,7 +281,7 @@
       "category": "historical-imported-or-pinned-evidence",
       "reason": "Preserve published evidence identity and exact pinned filename; current consumers use the versioned migration map."
     },
-    "docs/archive/imported/I18N_DATA_HANDOFF.json": {
+    "docs/I18N_DATA_HANDOFF.json": {
       "category": "historical-imported-or-pinned-evidence",
       "reason": "Preserve published evidence identity and exact pinned filename; current consumers use the versioned migration map."
     },

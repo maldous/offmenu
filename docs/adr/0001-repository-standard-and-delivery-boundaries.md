@@ -6,9 +6,8 @@
 
 ## Context
 
-The reconciliation preserved source and recoverable runtime custody. It did not
-make hundreds of unrelated entries a maintainable architecture or establish
-accepted application correctness. The tracked tree contains a Python CLI,
+Source and runtime custody must remain recoverable. Custody alone cannot establish
+maintainability or application correctness. The tracked tree contains a Python CLI,
 source adapters, browser application, Worker, extension, hosting seams, multiple
 test runtimes and substantial historical evidence. Directory counts alone cannot
 distinguish generated files from source, private data or active consumers.
@@ -68,7 +67,7 @@ status; this ADR does not certify or resume it.
 - `.github/workflows/foo-runner.yml`: manual dispatch plus scoped control-branch push.
 - `.github/workflows/third-party-services.yml`: manual dispatch only.
 - `docs/maintainer.md`: supported development commands and private runtime roots.
-- `docs/reconciliation/2026-10-29/EXTERNAL-DEVELOPER-PICKUP.md`: unfinished branch work and holds.
+- [Project instructions](../../AGENTS.md) govern task routing, ownership and holds.
 
 Implementation and tests must substantiate the selected behavior. This ADR is
 a decision record, not an execution receipt or evidence that a deployment ran.

@@ -15,3 +15,6 @@ Use the linked sources for scope, exceptions and approval requirements.
 - [Repository standard 2.5.7](../../docs/standards/repository.md) — consult for scope
 - [OffMenu task routing and tracking](../../docs/development/task-routing.md) — consult for scope
 - [OffMenu execution-environment policy reference](../../docs/agents/uif-worker-policy.md) — consult for scope
+- [Documentation for maintainers](../../docs/README.md) — consult for scope
+- [Maintainer setup and local checks](../../docs/maintainer.md) — consult for scope
+- [Offline source qualification and local acceptance](../../docs/source-acceptance-contract.md) — consult for scope

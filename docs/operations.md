@@ -1,18 +1,35 @@
 # OffMenu operations
 
-Repository: private `maldous/offmenu`. The primary checkout is `/home/user/src/offmenu`; `main` is stable and `develop` is the integration branch. Feature and pinned review checkouts live under `/home/user/src/offmenu-worktrees`, while retained data and operational evidence live under `/home/user/src/offmenu-data`. Select the accepted integration/release receipt for the work; a remote tip or an old local branch alone does not establish acceptance.
+Use the [maintainer guide](maintainer.md) for supported local setup, checks and
+handoff. Work from the accepted repository baseline and preserve a held runtime
+until its owner records a safe handoff; documentation work does not authorise a
+reset, repoint, deployment or service change.
 
-Use the [maintainer setup and local checks](maintainer.md) for dependencies, build side effects and the small Python demo. A held live checkout may intentionally remain behind accepted integration while loaded source, assets and state depend on it. Preserve that runtime until its owner records a safe handoff; do not reset or repoint it to perform documentation/build work.
+Use native Linear for live UIF work. Preserve the existing ledger for its
+[operation records](maintainer.md#automatic-work-tracking). Pull requests
+are code-review records, not a replacement action tracker. Preserve distinct
+transport, pickup and completion evidence.
 
-OffMenu action tracking belongs in the existing canonical ledger, not GitHub Issues; pull requests remain code review. Follow the [automatic tracking contract](maintainer.md#automatic-work-tracking), preserving separate transport, pickup and completion evidence.
+Current operations retain these boundaries:
 
-Historical pre-migration GitHub reconstruction and checkpoint observations remain in their original receipts. They are not current authentication, deployment or branch-freshness evidence.
+- Install declared dependencies and run the checks applicable to the change.
+- Treat deployment as a separately reviewed release action under current holds.
+- Keep credentials, private documents and production snapshots out of logs and
+  evidence.
+- Enforce active source-policy, account and consent boundaries before reads and
+  writes; unknown permissions deny the affected action.
+- Do not widen private health/history access through kitchen membership or an
+  omitted API scope.
 
-Install the declared development dependencies and run the current baseline checks listed in the maintainer guide. `npm test` covers the web suite; locale-edge and Python checks are separate. Production deployment is a separate reviewed release action under the current operational holds. The generated Worker embeds its source commit and build date; `/api/health` exposes these without private state. Build after committing functional source. Production verification results belong in a subsequent evidence-only commit.
+## Runtime and acceptance boundaries
 
-Cloudflare Worker `offmenu` binds D1 `offmenu-users` (`006cbdd6-6be8-4181-9dd5-519de280b6ef`) as `DB`. Keep current compatibility settings, observability query redaction and hourly maintenance schedule. Module upload must set `keep_bindings:["secret_text"]`; never replace `PROVIDER_VAULT_KEY`. Netlify Identity remains the identity provider. Source uploads must not recreate authentication or reset D1.
+Verify the selected runtime and production bindings with their owner. Retain
+the configured D1 binding, identity provider, vault key, redaction and maintenance
+settings. Never overwrite private credentials or change authentication as a
+side effect of publishing code. Check the release identity at `/api/health`
+separately from feature acceptance.
 
-New resolver leases prevent equivalent public misses from sharing in-flight request promises across Workers requests. Keys partition by source, exact query, source policy document and normalizer version. Expired leases are reclaimable; failures back off. Policy checks occur before reads and before writes. Source withdrawal immediately denies reads; maintenance removes expired cache, leases and explicitly expired private retained records. Shared contribution and behavioural aggregates remain disabled.
+Resolver leases prevent equivalent public misses from sharing in-flight request promises across Workers requests. Keys partition by source, exact query, source policy document and normalizer version. Expired leases are reclaimable; failures back off. Policy checks occur before reads and before writes. Source withdrawal immediately denies reads; maintenance removes expired cache, leases and explicitly expired private retained records. Shared contribution and behavioural aggregates remain disabled.
 
 Private imported records retain original rights. Reviewed open sources permit private processing under their attached notices. Unknown provider persistence/export/derivation is denied until a reviewed active source policy permits the action/audience/market. `source_policies` is operator-maintained, not writable by anonymous import payloads. User-confirmed personal/retailer imports remain private and unverified. Provider disconnect removes account-owned source records; external credentials must be revoked at the provider separately. Sensitive unified kinds use dedicated consented health/history workflows, not generic data scopes.
 

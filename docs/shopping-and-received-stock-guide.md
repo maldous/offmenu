@@ -4,11 +4,6 @@ Use your shopping list to plan what to get, then record what actually arrived
 through grocery unpacking. Checking an item as collected, sharing a list and
 confirming a retailer proposal do not add food to your kitchen stock.
 
-This guide describes accepted source at
-`1ea77f7bf9eda6f3487a4954bd4dbab72305c15f`. Your deployed version may differ.
-It distinguishes the available list and grocery-receipt controls from a separate
-retailer-proposal helper that is not connected to those controls at this revision.
-
 ## Build and check your list
 
 1. Plan meals for the selected week in **My week**. Check the
@@ -145,7 +140,7 @@ integration as available, and recheck receipt semantics before changing the
 stock-saving instructions. Source inspection supports this guide; it does not
 establish a live retailer, browser/device acceptance or deployed-version parity.
 
-| Source at the revision above | Behavior documented |
+| Source | Behavior documented |
 | --- | --- |
 | [integrations.js](../apps/web/src/integrations.js) | Weekly measured/unmeasured/custom list construction and export formats. |
 | [insights-ui.js](../apps/web/src/insights-ui.js) | Collected checkboxes, manual additions/removal, downloads and actual share/copy caller. |
@@ -153,8 +148,3 @@ establish a live retailer, browser/device acceptance or deployed-version parity.
 | [shopping-handoff-model.js](../apps/web/src/shopping-handoff-model.js) | Proposal/confirmation validation; no executed purchase. |
 | [checkout-model.js](../apps/web/src/checkout-model.js) | Grocery addition versus shelf replacement and duplicate/conflict checks. |
 | [app.js](../apps/web/src/app.js) | Checkout setup, final review/correction, explicit grocery confirmation and local saving. |
-
-The existing [shopping consumer note](shopping-handoff-consumer-owner31.md) and
-[destination boundary note](shopping-destination-owner31.md) retain their dated
-integration and review limits. Their proposed wiring is not evidence that the
-current shopping screen uses it.

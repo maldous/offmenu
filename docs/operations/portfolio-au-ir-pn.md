@@ -1,9 +1,8 @@
 # AU / IR / PN retained-input bindings
 
-Selected request: M-STAGING-BIND-20261018-W03. Base develop snapshot
-`abecb99ee1125730ccbc2824b6ec49ffc5cc4302`; pending PR42 code is not imported.
+Use these declarations for retained metadata only.
 Owned paths are this document, `portfolio-au-ir-pn.json`,
-`offmenu/refresh/portfolio_au_ir_pn.py`, and its dedicated test file.
+`src/offmenu/refresh/portfolio_au_ir_pn.py`, and its dedicated test file.
 There are no shared-core, source-reader, runner, production or admission edits.
 
 The fixed runtime catalogue is now the inert literal Python module
@@ -12,7 +11,7 @@ existing `offmenu*` package discovery. The JSON remains a checkout evidence copy
 not a runtime resource dependency. Literal equivalence covers every source pin,
 hold and unknown; `catalogue()` returns an independent copy. No shared packaging
 configuration is changed. Wheel/sdist loading must work outside the checkout
-without a `docs/` directory; this addresses live PR43 P1 comment4305926950.
+without a `docs/` directory.
 
 The catalogue contains six trusted portfolio declarations: AFCD Release 3,
 ABS 2025 statistical weights, three FSANZ notices, the IR PERSIAN supplement v1,
@@ -25,6 +24,8 @@ the referenced manifests retain their original scope. Historical manifest
 ## Repeatable metadata preflight
 
 From the repository root, create a small metadata envelope from the declarations:
+
+Use the fixed clock below only for deterministic fixture checks.
 
 ```sh
 python3 - <<'PY'

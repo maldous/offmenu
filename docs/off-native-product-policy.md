@@ -116,7 +116,7 @@ a denied review, consume the restricted OpenPrices sample or alter its holds.
 ## Verification
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tests /home/user/src/offmenu-preservation-20261020/checkpoint-venv/bin/python -B -m unittest test_off_native_policy -v
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:tests python3 -B -m unittest test_off_native_policy -v
 ```
 
 Authored rows exercise the accepted pure Python projector only. Tests cover full

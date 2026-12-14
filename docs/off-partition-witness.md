@@ -161,7 +161,7 @@ clean/default producer behavior or make candidate-output-before-witness gates.
 ## Verification
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:tests /home/user/src/offmenu-preservation-20261020/checkpoint-venv/bin/python -B -m unittest test_off_partition_witness -v
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:.:tests python3 -B -m unittest test_off_partition_witness -v
 ```
 
 Generated tests cover full ordinal conservation, multiple/identical versions,

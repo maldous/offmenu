@@ -6,11 +6,8 @@ introduces no manager, scheduler, provider entitlement or service dependency.
 
 ## Reuse frameworks while preserving project semantics
 
-The project owner's architectural history distinguishes USF, the Universal Service
-Foundation, from UIF, the infrastructure beneath it for Cloudflare, Netlify and
-external services. Its semantic graph service definitions addressed some concerns
-that OffMenu now wants to serve with existing LangChain/LangGraph capabilities.
-That overlap is motivation to evaluate reuse, not evidence of technical equivalence.
+Keep USF routing separate. UIF supplies common infrastructure and OffMenu
+owns product decisions and acceptance.
 
 Prefer an appropriate existing framework capability for graph execution, typed
 integration or checkpoint persistence when it satisfies the actual OffMenu contract.
@@ -66,13 +63,9 @@ and whether they are current, historical, planned, proposed or accepted. A dated
 report's old pending status does not override a newer verified issue/readback.
 Mutable branch links are useful navigation, not immutable acceptance evidence.
 
-The existing [UIF Home](https://linear.app/maldous/document/uif-home-build-first-delivery-model-96eeea3357ee)
-provides umbrella context with OffMenu first. Reusable infrastructure already
-serves delivery; future generic-template and CIX capabilities are not delivered
-merely by defining their projects. The [source-ID mapping](https://linear.app/maldous/document/offmenu-backlog-reconciliation-and-source-id-mapping-29-october-2026-371f5733c73e)
-preserves reconciliation coverage and unresolved provenance. These complementary
-documents link to repository rules rather than copying them. Organizational
-placement does not change existing task filters, credentials or operation bindings.
+Use the [UIF Home](https://linear.app/maldous/document/uif-home-build-first-delivery-model-96eeea3357ee)
+for shared infrastructure context. Project membership cannot alter task
+filters, credentials, effect authority or ownership.
 
 At each handoff, the change owner checks affected references and reports any
 unresolved mismatch. A source/interface change updates its canonical guide and the
@@ -83,10 +76,8 @@ those owners rather than letting either silently overwrite the other's records.
 If one side cannot be updated, record the exact pending reference correction on
 the existing issue without blocking unrelated product publication.
 
-Legacy ledgers and recoverably archived project records remain historical
-provenance, not a parallel work queue. Archive links or an explicit historical
-label should replace misleading current references. This map does not authorize
-archival/deletion, alter USF/CIX ownership or import their obligations into OffMenu.
+Use native Linear as the sole live intake. Preserve the custody of receipts,
+ledger entries and USF or CIX obligations. A guide cannot reassign them.
 
 ## Select the smallest useful execution lane
 
@@ -203,8 +194,7 @@ deployment, scheduler, manager or background supervision service.
 
 ## Origin and execution observations
 
-The [standard 2.3.0 proposal](../adr/0006-typed-extraction-validation-and-refill.md)
-adds a separate origin for reviewed immutable source extractions. Retain actual
+Reviewed immutable source extractions have a distinct origin. Retain actual
 mapping/review evidence, without inventing a coding receipt. A fixed mapping/import
 profile uses the declared service-owned candidate checkout, accepted-base
 validators and bound output hashes.
@@ -222,19 +212,9 @@ proof. It does not start work. Recheck normal admission before consuming a
 suggestion. No-ready-work refers to that admitted scope, not all of Linear.
 Unknown effects remain owned.
 
-Sends and one inspector returned backend `UNKNOWN` while reads/Foo worked; later
-supported same-owner send succeeded after readback, cause unknown. Native placement
-format 3 was unsupported by one cloud read. Optional settings/model changes are
-not established causes or fixes. These historical intake limitations do not
-establish that independent project-cloud checkout work is unavailable. Verify the
-actual route; an unsupported intake path is not a reason to bypass a gate or
-silently change owners.
-
-Placement adoption is partial. UIF-105 completed fourteen synthetic refusal checks
-and eight UI checks directly in its durable session, with no coding lease or
-Windmill job; UIF-101/104 also used direct local checks. These are observed direct
-validation, not Windmill acceptance or evidence of a denied harness route. Source
-inspection is legitimate direct-session reasoning. Future validation follows the
+On an uncertain backend response, reconcile with the same owner. Verify
+the current route before retrying. Do not infer a placement change or use
+a different owner to bypass a gate. Apply the
 accepted ADR 0011 classification: independently reviewed Foo-independent scope may
 use exact-source cloud evidence; Foo-dependent or unclassified scope retains the
 typed, resource-admitted Windmill path. Keep phase/checkpoint evidence and do not
@@ -289,48 +269,8 @@ Use [capacity-policy.json](../../tools/delivery/capacity-policy.json) and
 pressure, disjoint write scope and provider limits can reduce admission. Suspended
 legacy workers and the hourly automation stay suspended.
 
-## Examples and observed adoption
+## Verify the handoff
 
-- A question about current LangGraph use is a bounded source/receipt answer. It
-  does not require a new issue, inference job or installed service.
-- A new reproducible shopping defect belongs to the existing shopping outcome or
-  a distinct bounded bug when needed. Admit one coding owner and branch; link its
-  tests and correction to the same issue rather than creating an issue per check.
-- A delayed independent review can use an available qualified review worker on
-  the exact candidate. Its result goes back to the existing owner; it does not
-  create a competing integration writer.
-- A validation job with an uncertain API response keeps its original operation
-  key and job ID. Read backend state and cleanup evidence before retrying anything.
-
-One real source-delivery route is [UIF-111](https://linear.app/maldous/issue/UIF-111):
-the retained native Stokowski attempt completed with no scope violations and a
-stopped child tree. Its two output hashes were retained in the combined PR149
-validation set, independently reviewed and integrated by the sole owner in
-[PR149](https://github.com/maldous/offmenu/pull/149), merge `24215eb278c6721b6d3cb5a9a54e0c649bdd5ff5`.
-The combined Windmill job succeeded; the controller's retained observation binds
-the issue outputs, exact head/base and canonical merge. See the curated
-[product source summary](product-delivery-20261029.json). This demonstrates source
-delivery, not production-served acceptance, and does not make the older summary's
-historical pending status current.
-
-For [UIF-115](https://linear.app/maldous/issue/UIF-115), the shopping-display repair
-passed 62 focused checks, independent review and three-output Windmill acceptance
-before [PR150](https://github.com/maldous/offmenu/pull/150) integrated it at
-`d80b894e89a8cbadf621cc1249bd332b375300c1`. The retained local validation run was
-also inspected through the additive evidence view: seven completed checks and
-three matching output hashes, with zero command replay or receipt/checkpoint file
-changes. These are observed source/inspection outcomes, not a claim of served
-deployment or continuous supervision.
-
-Current adoption is partial: native coding, resource-declared Windmill jobs, local
-checkpointed validation and authenticated integration have real retained receipts.
-Finite stage tick/recovery interfaces exist. A continuously available supervisor
-with independently demonstrated callback/restart delivery across owner loss is
-not established by those receipts. There is no new schedule here. LangChain Core
-is a dependency; LangSmith tracing is disabled; LangServe/hosted LangGraph Platform
-are not required or asserted in this route.
-
-The [illustrative validation handoff](../../examples/validation-handoff.json)
-is checked against the existing operation validator and resource limits by
-`tests/delivery/test_routing_examples.py`. Its synthetic identities/hashes must
-never be submitted. Real operations use admitted source and evidence bindings.
+Match the accepted source and output digests to the issue, owner and original
+execution. Check independent review, child termination and destination readback
+separately. Preserve ambiguous outcomes and continue only eligible work.

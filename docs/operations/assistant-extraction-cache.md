@@ -124,28 +124,11 @@ memory and IO, checkpoint per asset, and one cache writer lock. Do not run
 duplicate parser/cache writers. Fetch remains paused and is outside this stage.
 Raw originals and all source-derived cache contents remain local to Foo.
 
-## Published inventory snapshot and current scope
+## Processing eligibility
 
-The supplied publication is pinned to
-`maldous/offmenu@7522b07c97445f99be08e5900dc1607640af890d`,
-`docs/coverage-register/2026-10-19/coverage-register.json.gz`.
-The local gzip checksum is
-`d971359e3991fdcf391e28bf040f443cb758c01b891b0f199d734794b889abd0`;
-its decompressed JSON contains 6,068 asset entries and 3,250 origin/type cells.
-It reports 12 locally parsed-output releases (148 parsed-evidence cells), 63
-independently verified source files, zero complete country/type cells, and
-unresolved acquisition, source-use, extraction, and coverage holds. These
-figures describe that snapshot, not current completed work.
-
-The local copy and a sanitized eligibility summary are under the owner-local
-data workspace. No source body is included in the summary. No inventory row was
-found with both an explicit local original path and a verifiable source-specific
-assistant-extraction grant. Separately, checksum joining the 15-asset
-2026-10-20 local parse run against the snapshot's 6,068 asset rows found no
-matches. Treat those as distinct evidence sets; do not claim the published
-inventory accounts for this local run. Actual assistant extraction is blocked
-pending a source-specific grant; historical custody metadata is not processing
-permission.
+Keep extraction blocked until the source-specific grant and original input
+are verified. Require a checksum join for each inventory claim. Separate
+custody, parsing, processing permission and downstream admission.
 
 ## Per-stage processing provenance
 
@@ -176,16 +159,7 @@ asset manifest. The generated ledger includes private absolute paths and must
 remain local unless sanitized and explicitly reviewed. It refuses to overwrite
 an existing ledger.
 
-## Current parse batch and verification
-
-The 2026-10-20 source-faithful batch has 15 assets (13 recipes and two menus),
-83 accepted records, and zero failed assets. The parser identity is
-`offmenu-source-faithful-recipe-parser/1.3.0`. The run log establishes the run
-date, but no per-asset processing timestamps are present; these remain
-`unknown` rather than inferred from filesystem timestamps. Normalization and
-English translation were explicitly not run. This local batch does not checksum-
-join to the pinned 6,068-row inventory snapshot, so the grant finding for that
-inventory should not be generalized to all these 15 inputs.
+## Verification
 
 Focused tests in `tests/test_assistant_intermediate.py` use synthetic HTML and
 verify cache reuse, deterministic replay, source-span checks, rejection
@@ -202,3 +176,5 @@ Keep both the ledger and its absolute source/cache locations in private storage.
 Never commit source bodies, raw assistant responses, or a ledger containing
 private absolute paths. This provenance records work performed; it is not a
 rights determination or authorization for downstream use.
+
+Apply the [source-faithful parsing contract](source-faithful-parse.md) before reusing extraction results.

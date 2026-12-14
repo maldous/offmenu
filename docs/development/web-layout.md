@@ -13,7 +13,7 @@ deploy/
   netlify/public/     # Curated-publication landing template
   auth-return/        # Separate authentication return-page adapter
 integrations/
-  staged/auth/        # Unmounted reviewed authentication source preparation
+  staged/auth/        # Staged assets, separate from apps/web/server/auth-runtime.mjs
   staged/private-product-lookup/
   candidates/         # Retained unmounted domain and local-adapter candidates
 ```
@@ -44,7 +44,7 @@ npm run i18n:check
 npm run build
 ```
 
-`check:web-imports` first reproduces the inactive auth package's hash-checked
+`check:web-imports` first reproduces the staged auth package's hash-checked
 assets in its ignored `dist/` directory, then parses maintained modules and
 verifies relative imports without executing or mounting them. It separately reports the existing unmounted
 production-scanner worker's absent `scanner-decode.js` helper. That source hold

@@ -7,6 +7,9 @@
   "guides": {
     "repository": "docs/standards/repository.md",
     "task-routing": "docs/development/task-routing.md",
-    "uif-worker-policy": "docs/agents/uif-worker-policy.md"
+    "uif-worker-policy": "docs/agents/uif-worker-policy.md",
+    "project-map": "docs/README.md",
+    "maintainer": "docs/maintainer.md",
+    "source-rights": "docs/source-acceptance-contract.md"
   }
 }

@@ -1,17 +1,10 @@
 # Account and authentication state machines
 
-Status: **bounded source investigation**, not a deployment, security audit or
-runtime qualification. This is one semantic slice of
-[UIF-252](https://linear.app/maldous/issue/UIF-252), not completion of the
-[state-machine inventory](README.md).
+Read this guide with the [state-machine inventory](README.md).
+It covers server-side account selection, sessions and principal reduction.
+Verify the actual deployment, migration and security posture separately.
 
 ## Source boundary
-
-This document selects accepted source
-`51ad2b27a226f097dcaa9a27db5fade33d9ef4dd`, tree
-`6212683d485706ed894674348c64599e8c990289`. File and line ranges below describe
-that edition. The inventory's earlier `436f16c2` coverage ledger remains its own
-frozen edition; it is not silently rebased or extended by this document.
 
 The complete implementation slice is
 [auth-runtime.mjs](../../apps/web/server/auth-runtime.mjs),
@@ -19,14 +12,14 @@ The complete implementation slice is
 [auth-principal.mjs](../../apps/web/server/auth-principal.mjs) and
 [auth-schema.sql](../../apps/web/server/auth-schema.sql). The state names below
 summarize predicates and boundaries, not new enums or proposed implementation.
-Focused test sources were read, **not executed**. No accounts, authentication
-requests, databases, secrets, sessions or providers were accessed or changed.
+Verify the selected configuration with synthetic tests. Keep accounts,
+credentials and private requests outside repository evidence.
 
 Browser identity-client behavior, legacy verifier internals, the dispatcher's
 complete implementation, private state persistence and synchronization are not
 reconstructed here. Dispatcher assertions are identified separately as test
 evidence. This does not amend the separate session-state/D1 or sync/persistence
-slices, shared index or coverage ledger.
+slices, or overall coverage assessment.
 
 ## OM-AUTH-MODE-001: deployment selection and request dispatch
 
@@ -111,9 +104,7 @@ migration or validation of the separate persistence implementation.
 
 ## Test-source evidence and remaining work
 
-All links below are navigational; line ranges are bound to the source edition
-above. **No listed test, build, auth request or schema operation was run for this
-documentation change.** Earlier receipts retain their own source and scope.
+Use the following tests to verify the selected revision.
 
 * [Principal tests](../../tests/web/auth-principal.test.mjs): exact subject,
   reduced/frozen shape, malformed roles, owner mismatch and propagated outage.

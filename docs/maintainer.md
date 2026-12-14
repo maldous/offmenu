@@ -159,18 +159,16 @@ that a clean full application build passed with lifecycle scripts disabled.
 Keep private environment values in the existing local/deployment configuration;
 changing a variable in a file does not mount an adapter or qualify activation.
 
-## Work tracking and historical operational ledger
+## Automatic work tracking
 
-Current discovery, delivery and maintenance use the versioned repository standard
-and private LangGraph task receipts. Linear may record selected work and acceptance;
-it is optional for local deterministic execution. GitHub pull requests remain the
-code-review route. Neither assignment nor issue closure proves execution.
+Use native Linear for current UIF work, ownership, dependencies and acceptance.
+Use the repository standard and private execution receipts to verify delivery.
+GitHub pull requests remain the review route. An issue assignment or closure
+cannot prove execution.
 
-The following ledger contract belongs to the retained historical operational
-lanes and their existing callers. It is preserved for their eventual authorized
-handoff; it does not gate this workstream, start a scheduler, or resume workers.
-Those existing callers retain their original pickup/result/review/activation/pause
-records. A source migration does not rewrite those historical obligations.
+Preserve pickup, result, review, activation and pause records in the same
+ledger for its existing callers. It does not schedule work or resume workers.
+Use the existing adapter against the original pair of stores.
 
 The same authority is
 `/home/user/src/offmenu-data/runtime/control/interim-obligation-index.json` plus
@@ -264,12 +262,9 @@ infer idle time from silence or subtract unrelated intervals. Missing endpoints,
 wait causes, token/cost attribution or causal speedup stay `UNKNOWN`, with the
 available observation window. This uses existing receipts, not new telemetry.
 
-Two examples from 25 October 2026 show why these distinctions matter:
-
-| Existing receipt | Correct interpretation |
-| --- | --- |
-| Image index v3, terminal failure16475 and disposition16479 | One actual attempt failed with `field_count_limit` after committing an **unqualified 13,312-occurrence prefix**. Execution was not zero. Full EOF/hash/extent and target validation did not complete; normalized, mapped and Gold-admitted counts remained zero. Retain the failed prefix and consumed admission; no automatic retry or source reread follows. |
-| PR130 provider timestamps,03:09:46–03:21:14UTC (14:09:46–14:21:14AEDT) | **11m28s is creation-to-merge PR time only**, not task duration, ready-to-usable time, a measured wait/rework reduction or a cost/speedup claim. Develop integration did not activate the runtime or admit source data. |
+An attempt can fail after partial output. Retain its consumed admission,
+quarantine unqualified output and do not repeat source reads automatically.
+Measure pull request latency separately from end-to-end delivery.
 
 Keep completed scope, unique partial outputs, failure evidence and source/resume
 pointers in their existing custody. Completion does not authorize destroying
@@ -303,7 +298,7 @@ originals and source stores stay local; only selected publication projections
 enter static delivery, while D1 retains account/application state. The dated
 counts and live assertions in architecture checkpoints require their matching
 release evidence; they are not a new deployment observation. The code map and
-current-versus-historical navigation are in the [docs index](README.md).
+project navigation are in the [docs index](README.md).
 
 For the actual operation contracts, see [source acceptance](source-acceptance-contract.md),
 [refresh and acquisition](refresh-acquisition-contract.md),

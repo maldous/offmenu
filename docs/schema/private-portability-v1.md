@@ -1,32 +1,21 @@
-# Private portability v1 — source preparation
+# Private portability v1
 
-This is an unmounted source implementation with generated verification. It does
-not authorize or perform an actual private export, import, connection, key
-provisioning, sharing operation, migration, route activation or deployment.
-Worker19 owns the five-file proposal; Worker64 reviews the exact freeze and
-Worker00 owns Git custody, integration and any later actual DDL execution.
-
-The prepared architecture originally came from immutable commit
-`011745f3aad5b5debf8765f74620437614039d31`, branch
-`feature/normalization-second-crash-isolation-20261023`. The four PR106 provider
-corrections use published baseline `2cc7b402d7b474475e2dd9cdbdce1da49ca64d44`
-on `feature/private-portability-contracts-20261023`; its change from `666f949`
-was CI-only and the five private files were unchanged before correction. These
-source pins do not establish runtime adoption or an accepted release.
-Worker57's frozen 17-kind schema is unreviewed design input. Its record shapes
-are reused with qualification, encrypted packaging, lifecycle, clinical
-provenance, attachment bodies, relationship provenance and versioned extensions.
+The portability contract covers 17 record kinds. It authorises no private
+export, import, connection, key provisioning, sharing, migration, activation
+or deployment. Worker19 owns the proposal, Worker64 reviews the exact freeze
+and Worker00 retains integration and actual DDL custody. Confirm assignments
+in native Linear. The schema remains design input pending acceptance.
 No external-standard or legal-compliance certification follows.
 
 ## Existing identity and credential contract
 
 | Existing source | Exact contract and portability consequence |
 | --- | --- |
-| `cloud/auth-principal.mjs` | `getOffMenuPrincipal` calls the existing server session verifier with cookie cache and refresh disabled, checks `session.userId === user.id`, then preserves the exact opaque `user.id`. Email, names and roles do not establish portable identity. The principal does **not** expose a verified issuer/subject pair. |
-| `cloud/auth-runtime.mjs`, `cloud/auth.mjs` | Existing mode is deployment-owned; absent mode retains the legacy verifier. Better Auth is an unmounted option, with account linking disabled and no social provider registration. This proposal adds no IdP, JWT verifier, bearer bridge, account link or login method. |
-| Legacy `provider_connections` / `cloud/provider-data.mjs` | Existing `sealed` credentials use existing owner/provider binding. No credential, key, legacy sealed credential, provider token or session material enters a portable payload. No rekey or legacy migration occurs. |
+| `apps/web/server/auth-principal.mjs` | `getOffMenuPrincipal` calls the existing server session verifier with cookie cache and refresh disabled, checks `session.userId === user.id`, then preserves the exact opaque `user.id`. Email, names and roles do not establish portable identity. The principal does **not** expose a verified issuer/subject pair. |
+| `apps/web/server/auth-runtime.mjs`, `apps/web/server/auth.mjs` | Existing mode is deployment-owned; absent mode retains the legacy verifier. Better Auth requires explicit deployment selection and complete factory settings, with account linking disabled and no social provider registration. This proposal adds no IdP, JWT verifier, bearer bridge, account link or login method. |
+| Legacy `provider_connections` / `apps/web/server/provider-data.mjs` | Existing `sealed` credentials use existing owner/provider binding. No credential, key, legacy sealed credential, provider token or session material enters a portable payload. No rekey or legacy migration occurs. |
 | `20261022-byoc-security-v1.sql` | Existing `sec_provider_connections` binds owner/provider, entitlement revision, consent revision, source policy, expiry and credential envelope reference. `sec_sessions` is revocation metadata, not a session issuer. None of these creates portable effective authority. |
-| `cloud/byoc-envelope-v1.mjs` | Reuses `createEnvelopeCryptor`, external nonextractable AES-256-GCM keys, fresh nonce and authenticated owner/object/purpose binding. No fallback key generation or plaintext/wrapped key export. Existing `credentialUseAllowed` remains a separate private-provider-use snapshot predicate; portability never treats it as authentication or a transferable entitlement. |
+| `apps/web/server/byoc-envelope-v1.mjs` | Reuses `createEnvelopeCryptor`, external nonextractable AES-256-GCM keys, fresh nonce and authenticated owner/object/purpose binding. No fallback key generation or plaintext/wrapped key export. Existing `credentialUseAllowed` remains a separate private-provider-use snapshot predicate; portability never treats it as authentication or a transferable entitlement. |
 | `20261022-household-domain-v1.sql` | Reuses exact owners, kitchens, profiles, encrypted envelopes and inventory concepts. Kitchen ownership/membership does not grant another member's profile, medical, credential or inventory access. CLI/ingest tables are distinct and are not migration targets. |
 
 Issuer and subject are separately compared as exact opaque strings, together
@@ -240,7 +229,7 @@ available across backup restoration. Restored consent history is evidence only.
 Run from the exact granted workdir:
 
 ```sh
-node --test tests-web/private-portability-v1.test.mjs
+node --test tests/web/private-portability-v1.test.mjs
 ```
 
 Tests exercise all 17 kinds, encrypted round trip and destination AAD, profile
@@ -255,34 +244,7 @@ executor tests the callback contract's rollback/CAS/idempotence behavior. These
 are not native D1, actual private-data, real encryptor custody, external recovery,
 remote atomicity or deployment qualification.
 
-The predecessor's 28 generated tests and seven existing BYOC tests passed. The
-corrected suite adds three focused R1/R2 tests: 99/100 source-extension round trips
-with independently bounded origin and exact destination-shape/secret rejection.
-The existing auth-principal suite initially could not load `better-auth`.
-The documented `npm ci --ignore-scripts --no-audit --no-fund --offline` setup
-resolved that environment gap from the local cache without source/manifest/lock
-changes. Its five principal tests then passed, recorded separately. The four
-native D1/workerd tests in `tests-edge/better-auth.test.mjs` remain NOT_RUN;
-no full auth/runtime qualification is claimed. Dependency setup is not repeated
-for these R1/R2 corrections, and no mock package or auth-source edit is used.
-
-Four PR106 regressions cover metadata forgery even after public digests and fresh
-authority are changed together, generic extension credentials, exact clinical
-consent insert/update scope, and raw URI syntax. URI validation follows the
-[RFC 3986 Appendix A grammar](https://www.rfc-editor.org/rfc/rfc3986#appendix-A)
-without WHATWG URL normalization, network resolution or identity rewriting.
-Runtime controls check raw invalid spaces/controls, escapes, authority/IP-literal
-syntax and accepted URI strings. Scheme-specific validity and IRI support are
-separate. This environment's Python JSON Schema installation has no optional
-`uri` format checker; that independent URI check is reported NOT_AVAILABLE,
-not silently counted as passing. Metaschema/structural checks and the explicit
-runtime URI positive/negative controls still run.
-After those corrections the full private suite has 35 passing tests and the
-separate BYOC suite has seven. The prior five principal passes remain separate
-historical evidence; the four native authentication tests remain NOT_RUN.
-
-No actual private records, paid models, provider calls, sessions, source-cache
-reacquisition, denied diagnostic inputs, live jobs, additional workers or security
-settings are used. Country ownership and all retained source/denial holds remain
-unchanged. Exact freeze review belongs to Worker64; Worker00 alone integrates
-and decides later schema/runtime execution under existing gates.
+Require independent URI syntax checks and explicit results for optional schema
+format checkers. Report unavailable validators separately. Keep authentication,
+BYOC and portability test results distinct. Use generated records only.
+Preserve all country ownership, source restrictions and denied actions.

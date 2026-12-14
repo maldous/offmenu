@@ -16,19 +16,9 @@ npm run validate:dev -- tests/web/scanner.test.mjs --plan
 npm run validate:dev -- tests/web/scanner.test.mjs
 ```
 
-The 2026-10-29 migration relocated 191 tracked files from `tests-web/`,
-`tests-edge/`, and `tests-compat/`. Top-level test imports and project-root
-resolution were adjusted by one directory. The 40 fixture files with no project-root imports retain their exact bytes.
-The shared photo fixture import advances one directory, and the compatibility
-loader translates historical fixture paths without modifying its pinned manifest. No application source, runtime data,
-provider setting, dependency version, or GitHub Actions trigger changed.
-
-Old paths in dated handoffs, source-custody manifests, review records, and
-consolidated evidence describe the tree at their recorded revision. Keep them
-unchanged. The third-party compatibility runner intentionally selects old
-`tests-web/` and `tests-edge/` paths from immutable historical snapshots; it
-uses today's `tests/compat/` harness for schema replay. Translate old test
-commands to `tests/web/` or `tests/edge/` when working on the current checkout.
+Use the current layout for development. The compatibility runner translates
+pinned fixture paths into the test harness. Preserve the original manifest,
+source identities and fixture bytes.
 
 Some retained tests require historical Git objects, installed project
 dependencies, or external acceptance evidence. A layout check does not certify

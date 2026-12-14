@@ -126,17 +126,8 @@ Let k be the number of records with observations. Then k<=min(O,R) and
 dictionary and graph wire bound is
 `1MiB + K*Q + R*B + O*G`. Sharing/deduplication can only reduce this quantity.
 
-The recorded independent witness supplies F=2101279,O=27195013,R=4202558:
-Worker57 terminal result9995 at
-`/home/user/Documents/Codex/2026-10-20/worker57-usda-full-witness-execution/terminal-result.json`,
-SHA-256 `aba42829675c17293104440f27e5190e2fdf543fdd0b0ec057a33b3a787efb5d`;
-Worker64 output review9993 at
-`/home/user/Documents/Codex/2026-10-20/worker64-usda-witness-output-review/terminal-output-review.json`,
-SHA-256 `b0c4b52d078a6bc50e49d578e0ebef27535083a6cd9e12c3d670998df17b29d7`.
-These are consumed as recorded count evidence, without opening original data.
-The result packet contains exact evaluated arithmetic. This is a conditional
-wire-only theorem, not a sample extrapolation or proof that the real producer
-satisfies the profile. It excludes native/reference candidate bytes, DB/indexes,
+Use independently verified witness counts for each evaluation. The bound covers
+wire size only and requires the producer to satisfy the profile. It excludes native/reference candidate bytes, DB/indexes,
 staging, virtual expansion work, peak RAM, CPU and physical capacity. Spans,
 non-USDA shapes and multiple dictionaries are outside this bound.
 
@@ -145,7 +136,7 @@ non-USDA shapes and multiple dictionaries are outside this bound.
 Run from the isolated checkout:
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tests /home/user/src/offmenu-preservation-20261020/checkpoint-venv/bin/python -B -m unittest test_compact_product_origins -v
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:tests python3 -B -m unittest test_compact_product_origins -v
 ```
 
 Tests cover exact nested roundtrip/order/repeated inputs, CSV/JSONL/spans,

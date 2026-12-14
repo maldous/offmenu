@@ -1,57 +1,53 @@
 # Better Auth foundation
 
-This records the historical first bounded slice of [requirement 32](https://github.com/maldous/offmenu/issues/32), based on reviewed commit `ac04ab98914658bc0443189b3fa04f86ebbc6525`. That slice added an **unmounted** Better Auth 1.7.10 factory, explicit additive D1 schema, trusted principal adapter, and synthetic tests. That statement describes the original slice, not the current dispatcher. No account import, provider registration, credential provisioning, remote migration, or deployment was performed by that slice.
+Better Auth is an optional identity mode. Source integration does not select the
+mode, apply a schema, configure a provider, import users, provision credentials
+or activate a deployment.
 
-## Current integration status
+## Active contract
 
-At `9e007c742dad43fa2c35caecf7e97c46ec4c30f4`, [handler.mjs](../apps/web/server/handler.mjs) imports and uses [the runtime adapter](../apps/web/server/auth-runtime.mjs), mounts its handling before the legacy identity proxy/catch-all, and passes its verifier to protected routes. Missing `OFFMENU_AUTH_MODE` or exact `netlify` preserves legacy verification. Explicit `better-auth` requires deployment-owned configured factory options; the default handler supplies none. Unknown modes or incomplete configuration fail closed with a generic 503 and no legacy fallback. No inspected source establishes Better Auth selection or live activation.
+`createOffMenuAuth(env, options)` accepts the native `env.DB` binding, an
+explicit HTTPS `BETTER_AUTH_URL`, a separately provisioned
+`BETTER_AUTH_SECRET`, and an explicit session policy. It does not derive values
+from a request, generate secrets, run a migration or mount routes. Missing or
+incomplete configured options must fail closed.
 
-Browser selection is independent: [app.js](../apps/web/src/app.js) passes only the Netlify client to [createOffMenuIdentityClient](../apps/web/src/offmenu-identity-client.js), retaining default `netlify`. The optional Better Auth client supports email login/logout and session lookup/refresh, without exporting tokens. Signup, password recovery, invite, profile/password changes and provider flows are intentionally unavailable in that client; account linking is disabled in the factory. This is not evidence that the current Netlify Google path is broken.
+Email authentication remains disabled unless an authorised deployment supplies
+its complete delivery configuration. Social providers, account linking,
+administrative plugins and a parallel permission system are outside this
+foundation. Signup, recovery, invitations, profile and password changes need
+their own selected interface and continuity evidence.
 
-The [principal](../apps/web/server/auth-principal.mjs) preserves opaque `user.id` and requires `session.userId === user.id`. Private `user_state` ownership and revision CAS, exact-ID browser storage, and [vault AAD](../apps/web/server/provider-data.mjs) `user.id + '|' + source.id` must remain intact. Browser `requestIdentity` rotation and [sessionFetch](../apps/web/src/session-fetch.js) protect account switches across refresh, current-user lookup, response headers, delayed bodies and clones. [Delegated admin proofs](../apps/web/server/admin-mcp.mjs) still seal legacy JWTs and require fresh bearer verification; Better Auth cookies are not interchangeable and compatibility remains unresolved. See [runtime seam status and cutover requirements](better-auth-runtime-seam.md).
+The schema is additive only. Apply it through the approved migration and
+backup/restore process. Do not treat repeated `CREATE IF NOT EXISTS` statements
+as an upgrade path or repair mechanism. Preserve opaque user IDs, private
+`user_state` ownership and revision CAS, and provider-vault AES-GCM AAD
+`user.id + '|' + source.id`. Do not equate matching email addresses with
+identity continuity.
 
-## Files and contracts
+The principal adapter accepts only a server-verified session with matching user
+and session owner. It omits secrets and untrusted metadata. Cookie refresh is
+handled only through the selected ordinary session endpoint. The adapter does
+not accept legacy bearer tokens or fall back between identity systems.
 
-- `apps/web/server/auth.mjs`: `createOffMenuAuth(env, options)` accepts the native `env.DB` binding, an explicit HTTPS origin in `BETTER_AUTH_URL`, and a separately provisioned `BETTER_AUTH_SECRET`. It requires an explicit `sessionPolicy: {expiresIn, updateAge}` in seconds. Production values must follow verified session requirements; the test's one-hour policy is only a fixture. The factory does not read a request host, generate secrets, run migrations, or mount routes.
-- Email authentication is disabled by default. Enabling it requires explicit `email: {enabled: true, allowSignUp, sendVerificationEmail, sendResetPassword}` configuration. The callbacks must deliver through the separately approved sender. Google is absent from `socialProviders`. Synthetic callbacks are confined to the test fixture.
-- The factory sets fixed `/api/auth` routing, host-only Secure/HttpOnly/SameSite=Lax cookies, database-backed rate limiting, disabled cookie caching, verified-email requirements, reset-session revocation, and disabled account linking. No role can be supplied through signup/profile input. No administrative plugin or parallel permission system is introduced.
-- `apps/web/server/auth-schema.sql` contains only five prefixed tables and three indexes. It was generated against the pinned configuration and checked using Better Auth's migration inspector on native D1. It is safe to apply repeatedly to the initial schema, but is **not** an upgrade engine: future library/schema changes require a separately reviewed migration. `CREATE IF NOT EXISTS` does not repair incompatible existing columns. No request runs this file automatically.
-- `apps/web/server/auth-principal.mjs` translates a server-verified session to `{id, name, email, emailVerified, app_metadata: {roles}}`. It preserves the exact opaque ID and omits session secrets and untrusted metadata. Imported role JSON must come from a trusted server source. Malformed role storage denies roles. The adapter requires the session owner to match the verified user and propagates operational failures rather than treating an outage as logout.
-- Route checks use `disableCookieCache: true` and `disableRefresh: true`. Session renewal must use the ordinary client session endpoint so its Set-Cookie headers reach the browser. The adapter itself does not renew cookies, accept legacy bearer tokens, or fall back between identity systems.
+## Required checks and cutover holds
 
-## Historical local verification
+Run the focused auth checks and all affected application checks from the selected
+checkout:
 
-The original slice documented `npm ci --ignore-scripts` and `npm run test:auth` with a Node version supported by the locked Miniflare (tested with Node 24.19.0). These tests use esbuild 0.25.12, Miniflare 4.20260730.0 and workerd 1.20260730.1, matching the inspected lock. All pre-existing package versions are unchanged; Better Auth and its resolved dependencies are additive.
+```sh
+npm ci --ignore-scripts
+npm run test:auth
+npm test
+npm run i18n:check
+npm run build
+```
 
-These are retained historical results, not checks rerun for this correction or current production acceptance. The nine tests included native D1/workerd execution, explicit/repeatable schema application, schema compatibility inspection, no default provider activation, required email verification, secure host-only cookies, trusted-role injection resistance, fresh role removal, rejected wrong-origin writes, tampered/expired/revoked sessions, one-use reset tokens, and reset-response account enumeration resistance. The fixture disables outbound Worker network access and never sends real email.
+Before any cutover, obtain approved backup/restore, source account inventory,
+exact ID and trusted-role reconciliation, session and provider policy, password,
+invite and recovery continuity, staged rollback evidence and owner approval.
+Retain existing domain rows, ciphertext, revisions, memberships and audit
+ownership. Never replace the full D1 database over later pantry edits.
 
-An imported synthetic user retains its original opaque ID, private state/revision, and AES-GCM owner/source binding. The encryption assertion exercises the retained `user.id + '|' + source.id` contract; it does not read a real vault or prove an actual user import. Copying a synthetic password hash between fixture rows is not a Netlify password migration strategy.
-
-The Worker fixture uses `conditions: ['workerd']` and `external: ['node:*']`. It asserts that the native async-hooks export is selected rather than the browser-only fallback and that its synthetic bound secret is not embedded in the compiled script. Missing-schema, bad-origin and missing-provider tests deliberately produce library error logs. Existing application regression tests and the full application build must still run after integration into the current reviewed branch.
-
-## Historical integration order and remaining ownership
-
-The sequence below records the original slice handoff. Source integration now includes the runtime mount and Worker build options; those are not future mount prerequisites. Deployment-owned options/browser selection, explicit schema application with backup/restore, auth realm and separate DEV configuration with production-rejects-DEV proof, original-account/private-state/vault continuity, password/invite/recovery, delegated proof compatibility and rollback acceptance remain unproved here. No live work is authorized by this document.
-
-1. The original handoff required applying these eight files on the latest integration branch. Reconcile `package.json` and `package-lock.json` with concurrent dependency work, preserving other owners' changes. Keep `@netlify/identity` until the later transition is complete. Run the focused tests, full existing tests, and full build. Do not use a historical application snapshot to replace active files.
-2. The later runtime integration added [Worker build options](../scripts/worker-build-options.mjs) in [the build script](../scripts/build.mjs), including `conditions: ['workerd']` and `external: ['node:*']`; it retains normal browser settings for frontend bundles. Verify the real deployment's `nodejs_compat` configuration. The fixture verifies compatibility date `2026-08-06`; it is not a production settings receipt.
-3. Before any live schema/import action, obtain the approved backup/restore and account inventory. Reconcile original IDs, confirmed status, trusted roles, disabled users, duplicate emails and verified provider subject mappings. Preserve existing domain rows, ciphertext, revisions, memberships and audit ownership. Do not infer identity equivalence from matching emails. Resolve password and pending invite/recovery continuity before cutover.
-4. Apply the reviewed additive migration explicitly through the approved deployment process. Import each existing user with the original Netlify ID as `auth_user.id`. The existing provider-vault key and ciphertext remain unchanged. New Better Auth sessions are created by the library; Netlify access tokens are not imported as sessions. Provider registrations and persistent credential setup require their separate authorization.
-5. Reserve and coordinate `apps/web/server/handler.mjs`, `scripts/build.mjs`, the client/session files, `apps/web/server/locale.mjs`, `apps/web/server/service-support.mjs`, and delegated-admin proof code with their owners. The current dispatcher already handles `/api/auth` and its children before catch-alls and preserves separate Set-Cookie headers. Preserve existing security/no-store behavior. Use the principal adapter through the existing authenticated-handler dependency. Adapt verified-email checks explicitly; do not synthesize legacy confirmation timestamps.
-6. Preserve lifecycle guards for account switches, delayed response bodies, failed logout, guest/demo work and restore conflicts. Migrate the administrator delegation proof deliberately: it currently depends on a sealed Netlify JWT. Keep ordinary OAuth/MCP grants, scopes, resource binding and kitchen roles unchanged. No shared dispatcher, data handler, frontend, build or delegated-access file was modified by the original foundation slice.
-7. Qualify real Google consent and exact-subject restoration with an approved OffMenu-owned client, authentication email delivery, legacy links, session renewal, two-user isolation and rollback in staging before switching production. Historical Netlify-managed Google credentials and a successful real linking flow are not established by the preserved evidence.
-
-## Rollback boundary
-
-The original foundation slice described source/dependency reversion before activation while its factory was unmounted. The current runtime is mounted in source; that historical statement is not a current rollback acceptance claim. If additive tables have later been created, leave them intact rather than dropping user data as part of a code rollback. After activation, use the retained application artifact and reviewed auth-mode strategy. Never restore the entire D1 database over subsequent pantry edits. New Better-Auth-only accounts and password changes need a tested continuity path before rollback can be claimed safe. Do not fall back to a different identity system after an invalid new session.
-
-The historical SAME4 validator `65df4acd070871d8e89e071fe45dd0373af87e5a` remains preserved scoped preflight only, with no adoption or authentication conclusion. The original reviewer receipt was unavailable in the inspected qualification packet.
-
-## Primary sources
-
-- [Better Auth installation](https://better-auth.com/docs/installation)
-- [Native D1 support](https://better-auth.com/blog/1-5) and [Worker runtime/async-hooks guidance](https://better-auth.com/blog/1-4)
-- [Custom schema and server-owned fields](https://better-auth.com/docs/concepts/database)
-- [Session management](https://better-auth.com/docs/concepts/session-management), [cookies](https://better-auth.com/docs/concepts/cookies), and [database rate limiting](https://better-auth.com/docs/concepts/rate-limit)
-- [Email/password and verification](https://better-auth.com/docs/authentication/email-password), [Google provider](https://better-auth.com/docs/authentication/google), and [account linking](https://better-auth.com/docs/concepts/users-accounts)
-- [Reviewed provider-vault binding](https://github.com/maldous/offmenu/blob/ac04ab98914658bc0443189b3fa04f86ebbc6525/cloud/provider-data.mjs#L33) and [preserved Google qualification limits](https://github.com/maldous/offmenu/blob/9ee0a5b54c87685dd6cfa3208cefa7c35f71d44a/docs/google-identity-integration.md)
+The mounted route and dispatch behavior are defined by
+[the runtime seam](better-auth-runtime-seam.md).

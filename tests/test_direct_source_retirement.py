@@ -150,8 +150,11 @@ class Retirement(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             current = root/'docs/research'
-            shutil.copytree(ROOT/'docs/research', current,
-                            ignore=lambda _,names: [x for x in names if not x.startswith('OffMenu') and x!='manifest.json'])
+            current.mkdir(parents=True)
+            shutil.copyfile(ROOT/'docs/research/manifest.json', current/'manifest.json')
+            registers = Path('docs/archive/legacy/research')
+            shutil.copytree(ROOT/registers, root/registers,
+                            ignore=lambda _, names: [x for x in names if not x.startswith('OffMenu')])
             old = (current/'manifest.json').read_bytes()
             (root/'tools/data-processing').mkdir(parents=True)
             for name in ['consolidate_research.py','source_territories.py']:

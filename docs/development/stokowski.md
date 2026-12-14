@@ -63,16 +63,9 @@ isolated Codex configuration does not inherit workstation MCP servers or their
 credentials. Configure selected worker tools explicitly only when useful and
 authorized. Do not copy broad workstation configuration into every coding child.
 The journal and validation continuation now submit Windmill jobs through native
-MCP and a typed Windmill-side SDK dispatcher. This path is proven in explicit
-draft-test mode, including terminal restart and backend cancellation, at source
-`8815c61bca80cf6546919ac9394cfdf7b8e9d252`. Automatic approval review initially
-rejected deployment of the new workspace item. After the user explicitly approved
-the exact source, one normal retry deployed `u/admin/offmenu_delivery_dispatch`.
-Deployed SHA-256 `4908969d73c2b2b0464771f543d35657da880c39c3b0162731d548aad2bb66b7`
-matches reviewed source; extra permissions remain empty. Native MCP inspection of
-the completed validation through the deployed route confirms success and cleanup.
-No alternate deployment route was attempted. Full stage-to-job-to-merge
-synchronization remains the pending ADR 0005 implementation.
+MCP and a typed Windmill-side SDK dispatcher. Verify the deployed dispatcher, grants, cancellation and terminal readback
+against the approved source before relying on it. Preserve denied actions.
+Qualify the complete stage, job and merge sequence separately.
 
 The native MCP client reuses the existing configured Windmill OAuth session in
 coordinator memory; no token/grant is created or copied into worker processes.
@@ -108,13 +101,10 @@ optional and unverified; ordinary Linear API access already works.
 | Human gates and merge stage | Example stages are not the end state; ADR 0005 specifies autonomous evidence-bound integration |
 | MCP, Windmill, LangChain/LangGraph | Explicit adapters with separate credentials and state ownership; no automatic credential sharing or competing manager |
 
-## First bounded task and remaining activation work
+## Activation and recovery
 
-UIF-92 adds real restart/ownership regressions to the reviewed adapter. The initial
-workflow ends at evidence-pending/In Review until independent checks and source
-acceptance are recorded. This is a bounded installation/use demonstration, not
-the final autonomous merge controller or a permanent requirement for human gates.
-Do not mark the issue Done merely because a model exits successfully.
+Require independent evidence and source acceptance for the exact task.
+Model exit alone cannot establish completion.
 
 Runtime manifests, requests, provider readiness, intents, logs, leases and receipts
 remain private. Existing intent, completed receipt, source drift or uncertain

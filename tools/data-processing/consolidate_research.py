@@ -3,7 +3,7 @@ import json, hashlib, gzip, base64, sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
 from offmenu.refresh.source_retirement import retired, active_providers
 root=Path(__file__).resolve().parents[2]
-def read(name):return json.loads((root/'docs/research'/name).read_text())
+def read(name):return json.loads((root/'docs/archive/legacy/research'/name).read_text())
 g=read('OffMenu_Global_Data_Source_Register.json');e=read('OffMenu_Enrichment_Source_Register_249.json');b=read('OffMenu_Country_Basket_Register.json');n=read('OffMenu_Basket_Normalization_Spec.json')
 geo={x['code']:x for x in g['countries']};en={x['iso2']:x for x in e['countries']};ba={x['iso2']:x for x in b['countries']}
 assert len(geo)==249 and set(geo)==set(en)==set(ba)
@@ -26,7 +26,7 @@ add('specification','enrichment-recommendations','',{'recommendations':e['report
 add('specification','global-providers','',{'providers':list(active_providers(g['global_providers'])),'legend':g['legend']})
 counts={kind:sum(x['kind']==kind for x in docs) for kind in sorted({x['kind'] for x in docs})}
 assert counts['basketLine']==3230,counts
-manifest={'version':'2026-11-19.1','counts':counts,'countries':249,'sourceFiles':[{ 'name':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in sorted((root/'docs/research').glob('OffMenu*.json'))],'limits':b['important_limits'],'metrics':len(n['metric_dictionary'])}
+manifest={'version':'2026-11-19.1','counts':counts,'countries':249,'sourceFiles':[{ 'name':p.name,'sha256':hashlib.sha256(p.read_bytes()).hexdigest()} for p in sorted((root/'docs/archive/legacy/research').glob('OffMenu*.json'))],'limits':b['important_limits'],'metrics':len(n['metric_dictionary'])}
 (root/'docs/research'/'active-manifest.json').write_text(json.dumps(manifest,indent=2))
 def quote(v):return "'"+str(v).replace("'","''")+"'"
 out=root/'dist'/'catalogue.sql';out.parent.mkdir(exist_ok=True)

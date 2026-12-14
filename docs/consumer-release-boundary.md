@@ -41,7 +41,7 @@ No consumer pack, real dataset, deployment or runtime activation is supplied her
 Focused invented-fixture verification:
 
 ```sh
-node --test --test-isolation=none tests-web/consumer-release-boundary.test.mjs
+node --test --test-isolation=none tests/web/consumer-release-boundary.test.mjs
 ```
 
 All fetches in that file are replaced with in-memory responses. Tests assert

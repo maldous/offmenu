@@ -61,10 +61,9 @@ change under its existing contract; this adapter never clears retained intent.
 
 ## Native API source and exact readback
 
-The API selections were checked against the [official Linear SDK GraphQL
-schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql)
-and [Linear attachment documentation](https://linear.app/developers/attachments)
-on 1 November 2026. Existing `_graphql` is used because the pinned native comment
+Verify operations against the [Linear SDK schema](https://github.com/linear/linear/blob/master/packages/sdk/src/schema.graphql)
+and [attachment documentation](https://linear.app/developers/attachments).
+Existing `_graphql` is used because the pinned native comment
 reader does not expose complete pagination or distinguish read failure from an
 empty collection.
 

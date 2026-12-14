@@ -19,14 +19,10 @@ this code does not allocate another job or budget. Current source metadata:
 - Declared original archive SHA-256
   `337f7bc662a8c8f880c457d966fffed7998722b25f2ed460b6194ba01f6653e0`.
   This code does not stat, hash, read or revalidate that original.
-- Worker57's exact handoff is
-  `/home/user/Documents/Codex/2026-10-21/worker57-retained-barcode-family/current-contract-hold-handoff.json`.
-  The result packet pins this handoff, operation evidence and all current declared
-  partition paths/counts/bytes/hashes. All256 current compressed hashes differ
-  from historical committed collection metadata. Equal counts/archive assertions
-  prove neither content equivalence nor freshness; old gzip pins are not adopted.
+- Reconcile all 256 compressed partition hashes with Worker57's held operation
+  and its exact handoff before use. Equal counts and archive assertions cannot
+  prove content equivalence or freshness. Do not substitute older gzip pins.
 
-The accepted source baseline is `c670fb4aefa90c820bf902f311959871f19b5343`.
 The projection is `scripts/collect-jsonl.mjs` with `normalizePrices` in
 `apps/web/src/unified-data.js`. It differs from a fresh-source `product_adapters._price`
 output; mixing their schemas would fabricate source fields or drop cache fields.
@@ -120,7 +116,7 @@ review/integration and required operation/resource gates.
 Run from the isolated checkout:
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tests /home/user/src/offmenu-preservation-20261020/checkpoint-venv/bin/python -B -m unittest test_openprices_cache_contract -v
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:tests python3 -B -m unittest test_openprices_cache_contract -v
 ```
 
 Tests use synthetic256-partition manifests and authored price packets only. They

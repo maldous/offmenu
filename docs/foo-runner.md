@@ -81,7 +81,7 @@ sudo -u offmenu-runner -H env -i \
 The script chooses the architecture from the actual host, downloads from `github.com/actions/runner`, and verifies the entire archive before extracting it. It copies the verified `bin/runsvc.sh` into the runner root as the dedicated account, matching the official service layout without invoking privileged `svc.sh` or enabling boot. Pinned initial release: [v2.337.0](https://github.com/actions/runner/releases/tag/v2.337.0), verified against official release-asset digests on 2026-10-17:
 
 | Architecture | Official archive | SHA-256 |
-|---|---|---|
+| --- | --- | --- |
 | x86-64 | actions-runner-linux-x64-2.337.0.tar.gz | `70920811a4f8ad4328818682bca5c6469c1c942fab52448868071d0063816613` |
 | ARM64 | actions-runner-linux-arm64-2.337.0.tar.gz | `9b1dc70626422526e3c94767cf024896beb15da5342a3f4819bf2feac13e0393` |
 
@@ -166,15 +166,13 @@ bash tools/operations/setup-foo-runner.sh publish-report --issue EXISTING_ISSUE_
 
 This uses your existing `gh` login only. It creates a fresh fixed-field report rather than accepting an arbitrary file, and posts only to `maldous/offmenu`. It does not authenticate, create tokens, grant access, or copy credentials. Run it once after the compatible setup/diagnostic steps; do not publish one comment per command.
 
-## Preparation validation and remaining host checks
+## Validate the runner
 
-The package's unit tests cover default read-only operation, exact pins, safe extraction, conflicting-install preservation, interactive-only registration, scrubbed environments, schema/injection rejection, bounded profiles, dependency behavior, exit/timeout/cancel reporting, receipt replay protection, and kernel-lock release. Synthetic local integration ran the real refresh tests and the complete five-step smoke batch successfully, including idempotent replay. These are preparation checks, not evidence of a working foo runner.
-
-Remaining verification: actual OS/architecture/dependencies and cache permissions; dedicated account/service sandbox; local registration and idle runner; published trusted SHA and workflow; actual connector actor; real first-batch report and conclusion. No live foo data, runner registration, GitHub workflow execution, or deployment was used in the preparation tests.
+Verify platform, dependencies, cache access, dedicated account, sandbox,
+registration, idle status, trusted source, workflow, actor and terminal report
+separately. A synthetic batch cannot prove source coverage or data access.
 
 ## Delivery diagnostics extension (reviewed execution code required)
-
-The existing transport is proven by the completed [smoke run 39043749665](https://github.com/maldous/offmenu/actions/runs/39043749665), request commit `784ba35b000b54a7443094133e22cfc3f7ca5301`, execution SHA `5722ca925e0c8543a8dc58f40d94e7f1768f475b`, job `foo-bootstrap-smoke-20261017-001`, and runner ID 21. The preserved sanitized receipt is `tests/fixtures/foo-runner/prior-smoke-receipt.json`. Its inventory explicitly did not establish source coverage or asset hashes. This result does not prove access to the real Norway or CIQUAL assets.
 
 The new allowlisted `delivery-diagnostics` profile adds a substantial, restartable batch while retaining the existing exact three-field request schema. It runs:
 
@@ -188,18 +186,12 @@ At most two child processes run concurrently. Ledger, dataset metadata and fixtu
 
 ### Separate immutable evidence checkout
 
-The workflow checks out only the following eight tracked files into sibling `ledger-source`, from commit `8c25c6d76088c958d17f7adc4a3c0af7aab5c298`:
-
-- `docs/handover/2026-10-17/operational-ledger/authority.json`
-- `docs/handover/2026-10-17/operational-ledger/base-initial-copy.json`
-- `docs/handover/2026-10-17/operational-ledger/interim-obligation-index.json`
-- `docs/handover/2026-10-17/operational-ledger/handover.json`
-- `docs/handover/2026-10-17/operational-ledger/management-summary.json`
-- `docs/handover/2026-10-17/operational-ledger/events.jsonl`
-- `docs/handover/2026-10-17/morgan-batches-20261017/current-checkpoint.json`
-- `docs/handover/2026-10-17/morgan-batches-20261017/transport-checkpoint-current.json`
-
-This checkout alone has `continue-on-error` so an input checkout failure does not suppress unrelated diagnostics. The ledger audit independently verifies its fixed source revision and all file byte counts, SHA-256 and Git blob pins from `tools/operations/offmenu-ledger-source-pins.json`. Missing or invalid inputs fail the ledger step and overall job. The audit streams the complete 9,647,254-byte journal, reports JSON/object/newline structure and bounded top-level field/type counts, and compares the 5,269-record prefix and retained 5,271/5,105 lineage cuts. It does not reconstruct semantic state, current ownership, current worker capacity or sequence semantics.
+Use the exact eight paths and source revision selected by
+[the workflow](../.github/workflows/foo-runner.yml) for its separate
+`ledger-source` checkout. Resolve paths against that immutable commit,
+never against a reorganised project checkout. Keep the execution source
+and evidence source separate. Do not copy data, execute ledger content or
+select a substitute revision.
 
 ### Selected-cache boundaries
 

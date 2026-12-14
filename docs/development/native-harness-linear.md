@@ -10,23 +10,10 @@ authenticated Linear connection. Coding children receive no credentials.
 ## Resolve current authority
 
 Resolve issue UUID, project UUID and team UUID from Linear, never from a branch,
-slug or a previous attempt. The 31 October 2026 native readback resolved:
-
-| Native record | UUID |
-| --- | --- |
-| UIF team | `53f584e7-70a1-4b1e-b982-b815210e47d4` |
-| UIF project | `ffb6c7d9-4eff-46eb-a805-99f0cc2edfa0` |
-| OffMenu project | `ce60c1ab-a732-4a71-8471-14c9dc393886` |
-| UIF-123 outcome in UIF | `67ce7259-7dee-473c-88ed-26a409a25b44` |
-
-These are observed routing facts, not a new configuration binding. The old
-`symphony-linear-binding.json` OffMenu issue remains historical/current to its
-own runtime and is untouched. Select the actual project for every issue. Native
-cross-project dependencies are allowed; they do not move or duplicate outcomes.
-
-UIF-123's native blocker is UIF-121. UIF-122 is its parallel interface dependency;
-compatibility must be checked before coherent acceptance, without serializing
-independent implementation behind the whole UIF-122 outcome.
+slug or a previous attempt. Verify project membership, blocker status
+and interface compatibility against the current issue and scope. Keep each
+active runtime on its original binding until the owner authorises a transition.
+Cross-project dependencies do not transfer or duplicate outcomes.
 
 ## Root adapter input and output
 

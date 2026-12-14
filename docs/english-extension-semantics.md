@@ -1,10 +1,15 @@
 # Linked English extension: bounded semantic resolver boundary
 
-This is the Worker19 r3 correction of candidate44822a80 after independent Worker56 review9665 (manifest0dfda1ec), preserving proposal37176706 and its earlier review9525. It is a minimal, unregistered callback candidate, not an English corpus, production resolver, graph mapper, admission or activation. Existing00 integrates reviewed source; fresh56 review is required. Source/operation/privacy/no-read/custody/denial/production/CIX holds remain. No real source body, cache envelope, translator/model/API or dataset is exercised.
+This unregistered callback requires Worker56 review and Worker00 integration.
+It grants no corpus, resolver, graph, admission or activation authority.
+Keep all source, operation, privacy, no-read, custody, denial, production and
+CIX holds in force. Use generated fixtures only.
 
-## Baseline and compatibility
+## Compatibility
 
-Author base is accepted develop4e654924a5362707b6ecfaab6847ee302eadc11b, verified from Gateway's fresh origin/local evidence9570 and actual HEAD before work. It includes reviewed PR59: parser1.3.2, assistant transform1.0.2, cache2. This callback consumes an already qualified parsed artifact; it does not reinterpret or replay caches or migrate old envelopes. The separate new proposal-2 schema preserves all original closed field shapes, with version/identity pins advanced to this baseline. The original proposal-1 packet remains immutable. Stale parser/transform inputs are held, not silently reclassified as corrected.
+Require parser 1.3.2, assistant transform 1.0.2 and cache 2. Consume only a
+qualified parsed artifact. Preserve closed field shapes and the immutable
+proposal-1 packet. Hold incompatible inputs without replay or migration.
 
 `EnglishPolicy` pins reviewed application schema/policy, original Asset, exact parsed Asset and record format/line/pointer/ID, and the existing input SourceContract. These are caller code inputs, never constructed from the source sidecar or a CLI plugin. The source artifact still needs its independent extraction/encoding/grant/provenance qualification under the current parser/cache contracts. This module is not a replacement extraction validator.
 

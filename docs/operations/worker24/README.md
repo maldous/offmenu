@@ -1,10 +1,10 @@
 # PF / SL / TF / UY retained metadata bindings
 
-M-STAGING-BIND-20261018-W24. Baseline: reviewed develop snapshot
-`abecb99ee1125730ccbc2824b6ec49ffc5cc4302` (PR41). Pending PR42 and its
-reproduced P2 are outside this baseline. No shared core edits.
+Use the pinned catalogue for read-only metadata validation only.
 
 Run from the repository:
+
+Use the fixed clock below only for deterministic fixture checks.
 
 ```sh
 python3 -m offmenu.refresh.worker24_bindings --now 2026-10-18T00:00:00Z

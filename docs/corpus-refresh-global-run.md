@@ -1,7 +1,5 @@
 # Global refresh assessment contract
 
-Baseline: `2266e85046eb22d5baccba09149c0f3b70dadd25`.
-
 ## Read-only CLI
 
 `python3 -B -m offmenu.refresh.global_run --matrix /approved/matrix.json --ledger /approved/ledger.json --compact`
@@ -20,8 +18,8 @@ Foo, not GitHub or shared control logs. `--output /approved/foo/report.json`
 streams canonical JSON to an exclusive output file and emits only compact stdout.
 Existing files and symlink paths are rejected. Serialization and digesting are
 incremental, avoiding a second giant JSON string; the bounded report object remains
-in memory (maximum 4,096 source jobs). No full global report was written in cloud
-tests, only tiny synthetic writer fixtures. The CLI returns 2 for incomplete coverage
+in memory (maximum 4,096 source jobs). Use tiny synthetic
+fixtures for cloud tests. The CLI returns 2 for incomplete coverage
 or invalid metadata. Assessment completion and dataset completion are separate.
 
 ## Exhaustive reporting

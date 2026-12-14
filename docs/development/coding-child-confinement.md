@@ -118,15 +118,6 @@ Proposed nonsecret policy shape (placeholders are not valid activation values):
 }
 ```
 
-Source-only build evidence on 2026-10-31, existing compiler
-`cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0`:
-
-| Artifact | SHA256 |
-| --- | --- |
-| Guard source | `3a8f2d1403313f0148ce80f23f8aaa7e65a7c57a7049ad90a9ad28989cfd5fc5` |
-| Dropper source | `64f8152a07d50cc2994f89f0956df2009aebc2394c25eeae4cb05fc3d0856646` |
-| Unconfigured temporary compile, `-Wall -Wextra -Werror -O2` | `da44edbbca30fddcd1c98b704c62380c5b62570432916254a28dcd9a57d9db0b` |
-
 The temporary compile is a test artifact, not an installable/pinned production
 build. Source changes invalidate these hashes. The sole publisher must retain
 exact reviewed source, configured build/native/policy hashes and actual installed
@@ -150,14 +141,8 @@ root/symlink/hash/environment/path contracts and worker hook/Pool failure behavi
 are tested without sudo/setpriv or model execution. Existing resource sampling,
 affinity, memory/process/log limits, cancellation and cleanup remain in place.
 
-The production compiled guard was invoked only in a proven unsafe nonroot tool
-context and returned 126 before security mutation or exec. Exact selected context:
-UID/GID real/effective/saved/fs all 1000; supplementary groups as reported in
-`/proc/self/status`: eleven 65534 entries, 1000, then two 65534 entries;
-NNP 1; CapInh/Prm/Eff/Bnd/Amb all zero; Seccomp 2. `id` reports the distinct groups
-1000 and 65534. This is the ordinary remapped tool jail, **not** publisher or host
-native service proof. No filter, groups, capabilities or security settings were
-changed by the production guard test.
+Offline tests and refusal in an isolated tool environment cannot qualify
+a native host or publisher context. Preserve the current enforcement boundary.
 
 Activation remains held until independent source review and nonsecret evidence
 from the exact adopted service/workspace/output/auth context establishes: all

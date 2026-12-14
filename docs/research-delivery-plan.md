@@ -22,7 +22,7 @@ Programme completion has two separate statements: (1) all feasible work implemen
 ## 2. Current evidence and the gap
 
 | Current baseline | What remains to deliver |
-|---|---|
+| --- | --- |
 | 249 indexed countries; 1,303 source entries; 1,400 applicability links | Source-by-source access verification and collection; field-level operational coverage per country |
 | 15,312 composition records across AFCD/Ciqual/CoFID/BLS | Reconcile each against its actual full release; identify missing tables/fields/releases; expand eligible national datasets |
 | Live barcode lookup and dated prices | Full permitted OFF product release, supporting taxonomies and refresh; complete eligible price/retailer releases |
@@ -37,7 +37,7 @@ Existing counts are checkpoint evidence, not proof that every national release o
 ## 3. Dependency order and release gates
 
 | Stage | Work and concrete output | Completion gate |
-|---|---|---|
+| --- | --- | --- |
 | A — Traceability and source decisions | Recommendation register; source delivery ledger; country matrix; deduplicated provider/endpoints without losing original IDs | All five PDFs and four registers mapped; every source/country has an owner, role, scope and next action |
 | B — Collection platform and rights | Versioned policies, grants, quota budgets, raw-release metadata, resumable collectors, staging/quarantine, run accounting and refresh/invalidation | Live small run, interruption/resume, full-run accounting, idempotent replay, withdrawn source and cross-account tests pass |
 | C — Open foundations | Full permitted barcode/product, price, composition, vocabulary and identity releases; related tables; normalized indexed projections | Whole releases acquired/reconciled; original and normalized lineage retained; lookup/scan/food-entry workflows use the imported records |
@@ -51,7 +51,7 @@ Release useful increments throughout one programme. Do not wait for inaccessible
 ## 4. Dataset delivery by domain
 
 | Domain | Collection scope and sources to process | Normalized output and actual OffMenu use |
-|---|---|---|
+| --- | --- | --- |
 | Barcodes and product versions | Entire eligible Open Food Facts release; product/ingredient/allergen/label taxonomies and translations; USDA branded foods; approved GS1 NPC/Trusted Content/DataKart/member feeds; licensed manufacturer/retailer releases | Original barcode + canonical GTIN, market/pack/label revision, ingredient/allergen observations. Scanner/manual lookup, fridge inventory and food matching use locally served records; unknown codes remain usable |
 | Generic food composition | Reconcile full AFCD, Ciqual, CoFID and BLS releases; full eligible USDA Foundation/FNDDS/SR Legacy/Experimental and supporting tables; AUSNUT/CNF and every national lead in the 249-country register after rights review | Source food IDs, 45 canonical metrics, all additional original nutrients, analytical method, qualifiers, state, portions, densities/yields/retention. Loose foods, actual-lot recipe estimates, health history and basket comparisons |
 | Food identity and vocabularies | Complete eligible FoodOn/ChEBI/INFOODS reference resources; source taxonomies, Unicode names and regional aliases; original 337 proposed concepts reviewed and expanded | Many-to-many concept/source/product mappings with evidence and locale. Search, ingredient substitution and composition matching; ambiguous candidates stay unresolved |
@@ -96,7 +96,7 @@ Baskets support totals, per-100g, per-1,000 kcal, analytical 2,000-kcal equivale
 A delivered source needs a retained evidence package. Do not accept a mocked adapter, a single API response or a count of registered URLs as completion.
 
 | Gate | Required proof |
-|---|---|
+| --- | --- |
 | Access and rights | Real endpoint/release retrieved; edition, market, entitlement, permitted actions/audiences/fields/retention and required attribution recorded |
 | Whole-scope collection | Exhaust all eligible files/pages/cursors; record byte checksums and source totals. If provider reports no authoritative total, mark completeness as traversal-verified, not independently count-verified |
 | Reconciliation | `raw records = accepted + duplicates + quarantined + explicitly excluded`; every category has reason codes. Validate every required relational file and orphan join |
@@ -111,7 +111,7 @@ Run quantitative fixtures and full-record structural validation as appropriate. 
 ## 8. Product recommendations beyond collection
 
 | Workstream | Recommendations included and functional acceptance |
-|---|---|
+| --- | --- |
 | Capture and reliable inventory | Produce/manual/unknown foods; front/rear camera and hardware-scanner alternatives; reviewed receipt/label OCR; duplicate receipt handling; opened/frozen/thawed and partial/decanter lots; private labels; location-aware review/cleanup and undo. Received stock remains distinct from shopping intentions |
 | Meal and household planning | 30 independently reviewed quantified starter meals and at least 100 useful mappings as the initial floor, followed by complete rights-cleared packs; attendance, lunchboxes, reusable weeks, swaps, batch cooking, equipment/time/budget, preferences/feedback and explicit substitutions. Quantities and safety unknowns are visible |
 | Cooking and observed consumption | Actual ingredient-lot allocation and substitutions; measured batch/yield; per-diner serving, eaten/saved/shared/discarded/unknown events; useful leftovers; date-aware reservations. No duplicated raw deductions or misleading zero-intake entries |
@@ -138,7 +138,7 @@ The country starter and published basket tracks must remain separate. Extract ex
 This is a delivery organization, not a claim that eight agents are running. Use available workers within measured shared-resource and provider limits; refill lanes with useful independent work.
 
 | Lane | Primary output | Dependency |
-|---|---|---|
+| --- | --- | --- |
 | 1 — Requirements/rights/operations | Complete recommendation/source/country registers; decisions; quota/resource scheduling | Starts immediately; ongoing gates for all lanes |
 | 2 — Products/barcodes/prices | Full open product/offer acquisition, identifier and retailer projections | Collection platform; source policies |
 | 3 — Composition/vocabulary | Full eligible nutrient releases, multilingual identity, state/quantity conversions | Collection platform; source policies |
@@ -164,16 +164,13 @@ At each checkpoint report release IDs, raw/accepted/quarantined/excluded counts,
 
 Final acceptance requires all applicable recommendation IDs resolved, all sources/countries accounted for, all delivered collections reconciled and used, and all unresolved access/licensing/native/clinical/device constraints explicitly stated. Keep the live acceptance register and operational coverage dashboard authoritative. The earlier directory/workspace release is the foundation for this programme, not the completion of it.
 
-## Research traceability and current bulk-source references
+## Current source references
 
-- `docs/research/reports/01-OffMenu_Basket_Normalization_Addendum.pdf`: quantity/state/edible basis, 45 metrics, 17 groups, seven comparison views, costs, qualifications and reproducibility.
-- `docs/research/reports/02-OffMenu_Product_Review_and_Plan-1-.pdf`: P0/P1/P2 feature portfolio, datasets/integrations, household routine, privacy/safety, accessibility/locales and promotion/pilots.
-- `docs/research/reports/03-OffMenu_Enrichment_Discovery_249_Countries.pdf`: identity, companies/growers/providers, origin, ownership, certification, regulatory and recall evidence; all country leads.
-- `docs/research/reports/04-OffMenu_User_Driven_Cache_and_Enrichment_Design-1-.pdf`: field-level rights, resolver partitions, grants, refresh/invalidation, contribution, privacy and collection/reuse acceptance.
-- `docs/research/reports/05-OffMenu_Global_Shopping_Baskets.pdf`: all country findings and separation of editorial/statistical/basic-needs/meal-planning baskets.
-- All four `docs/research/OffMenu*.json` registers and `docs/research/manifest.json` remain the original evidence baseline; the accompanying delivery ledger adds status without rewriting research.
+Use the maintained source contract and repository data schemas for current work.
+Check applicable usage rights and evidence with the source owner.
 
-Primary documentation checked 13 October 2026:
+## Source references
+
 - [Open Food Facts API/reuse guidance](https://github.com/openfoodfacts/openfoodfacts-server/blob/main/docs/api/index.md): use bulk exports for large acquisition; verify database, contents and image rights separately.
 - [USDA complete datasets](https://fdc.nal.usda.gov/download-datasets/): select current complete releases and their related tables, rather than query samples.
 - [Open Prices public exports](https://openfoodfacts.github.io/open-prices/guides/import-data/): prices, locations and proofs are separate export inputs; assets/privacy still need their own admission.

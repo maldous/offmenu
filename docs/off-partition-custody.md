@@ -139,7 +139,7 @@ All source/privacy/custody/denial/incident10230/production/CIX holds remain.
 ## Generated verification
 
 ```sh
-PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=.:tests /home/user/src/offmenu-preservation-20261020/checkpoint-venv/bin/python -B -m unittest test_off_partition_custody test_off_partition_witness test_product_input_witness -v
+PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=src:.:tests python3 -B -m unittest test_off_partition_custody test_off_partition_witness test_product_input_witness -v
 ```
 
 Controls cover exact selection/rights/clock/code binding before original open,

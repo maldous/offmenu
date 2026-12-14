@@ -1,11 +1,9 @@
-# Proposed current Stokowski service
+# Stokowski service template
 
-Source-only proposal for [UIF-106](https://linear.app/maldous/issue/UIF-106), based
-on `165523b64e7f3bf7a691edf858d5a5877820442a`. Only this guide and
-[`offmenu-stokowski-current.service.in`](../../deploy/stokowski/offmenu-stokowski-current.service.in)
-are proposed source. Nothing is installed, launched, committed or published.
-The source owner will freeze the exact candidate head for independent review.
-This does not change repository standards, policies or runtime qualification.
+The [unit template](../../deploy/stokowski/offmenu-stokowski-current.service.in)
+defines a source contract only. Verify the exact candidate, independent
+review and owner approval before adoption. Source presence supplies no
+installation, launch, publication or production authority.
 
 The proposed system-manager unit is `offmenu-stokowski-current.service`, manually
 started as the existing `user` (verified UID 1000); Group is omitted to use its

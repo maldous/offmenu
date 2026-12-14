@@ -1,8 +1,6 @@
 # Local corpus refresh pilot
 
-This is a small, transport-neutral vertical slice based on `develop`
-`922ab2d3f0cb56f0b034752f13b24c391b14744a`. It reuses the historical
-`tools/data-processing/collect_wikibooks.py` adapter and its existing `offmenu-collection/1`
+The offline fixture pilot uses the `tools/data-processing/collect_wikibooks.py` adapter and its existing `offmenu-collection/1`
 manifest and normalized recipe records. It does not migrate the entire corpus
 or claim current source or country completion.
 
@@ -43,7 +41,7 @@ On the machine holding the existing datasets:
 
 ```sh
 python3 -B -m offmenu.refresh inventory \
-  --root /home/user/src/offmenu-data --max-entries 10000 --max-depth 4
+  --root "${APPROVED_DATA_ROOT:?select the authorised data root}" --max-entries 10000 --max-depth 4
 ```
 
 The root shown is the documented historical location, **not verified current
@@ -224,7 +222,7 @@ stdout independently; the CLI never sends it anywhere.
   separately configured network-disabled container. This pilot never creates
   a container, installs a service or changes host security settings.
 
-## Verification and next slice
+## Verification and extension
 
 Run the focused suite above. It covers repeat/force determinism, count/provenance
 invariants, corrupt cache/output/input, strict schemas, network guard tripwires,

@@ -12,7 +12,7 @@ This README is the human-readable product North Star and delivery guide. It desc
 
 ## The complete loop
 
-**Barcode → Product → Ingredient → Recipe → Quantity → Nutrition → Menu → Serving → Consumption → Leftovers → History → Planning → Integration → Ordering → Receipt → Barcode**
+Barcode → Product → Ingredient → Recipe → Quantity → Nutrition → Menu → Serving → Consumption → Leftovers → History → Planning → Integration → Ordering → Receipt → Barcode
 
 There are fifteen distinct stages in three connected phases. The return to Barcode closes the loop when goods actually arrive; a shopping intention or draft order is not stock.
 
@@ -98,7 +98,7 @@ These decisions are the reconciliation target. Selected wording and visual desig
 | **Persistence and recovery** | Durable edits, retry-safe stock/intake operations, explicit conflicts, interruption recovery, backup/restore and multi-device/offline evidence without duplicate consumption or stock. |
 | **Release evidence** | The exact source and data release exercised through the intended workflow, with live/device acceptance where applicable and unresolved limitations stated plainly. |
 
-Keep the existing requirement identities in the [detailed delivery programme](docs/research-delivery-plan.md), [recommendation register](docs/recommendation-delivery-register.json) and [delivery reconciliation](docs/delivery-reconciliation.json). This README is their readable product guide, not a second task tracker. Current actions and release decisions remain in the established delivery record; dated checkpoints remain evidence, not automatic current status.
+Keep requirement identities in the [delivery programme](docs/research-delivery-plan.md) and [recommendation register](docs/recommendation-delivery-register.json). Use native Linear for current work and acceptance.
 
 ## Architecture and development
 
@@ -111,8 +111,6 @@ The current authentication default remains the established Netlify path. The alt
 ### Source availability and rights
 
 OffMenu records product, composition, recipe, price, provider, place and personal-connection sources. A named source is not a collection permission, a qualified release, a working connection or a live feature. The maintained [source acceptance contract](docs/source-acceptance-contract.md) defines the evidence required before a source enters a product workflow. The [curation architecture](docs/curation-architecture.md) separates original releases, qualified projections and private account state.
-
-Use the source contract for current rights, provenance and publication boundaries. The [documentation archive](docs/archive/README.md) retains source-programme records only when an exact historical identifier or compatibility check requires them.
 
 ## Developer delivery
 

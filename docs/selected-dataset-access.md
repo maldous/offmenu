@@ -40,23 +40,22 @@ inspector copy and administrative receipts. It checks free space with a further
 
 ## One local batch
 
-Use a checkout pinned to the reviewed commit. The owner-facing wrapper verifies
-this helper's digest, invokes it once, saves stdout as private JSON, and posts that
-one sanitized receipt to the verified GitHub destination even on exit 2. The
-wrapper must preserve the helper's actual exit code. Do not use a moving branch or
-put any token in the helper. The complete wrapper is supplied separately after
-review and after the queue is confirmed idle.
+The [owner wrapper](../tools/operations/run_selected_dataset_grant.py)
+coordinates the selected-data batch. Require separate owner authority,
+the exact reviewed commit and a quiet runner queue. Keep the queue quiet
+through receipt review. The wrapper checks the selected source and fixed
+dependencies before invoking the helper once. The helper is not a substitute
+for the wrapper. No automatic checkout, installation, retry or new access is
+authorised by this guide.
 
-Its privileged invocation is:
+Keep raw evidence private. Inspect grant, runner readability, rollback
+and publication separately. A zero exit cannot establish all four. Preserve
+an uncertain helper outcome without assuming the service stopped or rolled
+back. The wrapper permits a single sanitised receipt on OffMenu PR 30.
+If publication is uncertain, inspect that destination for the original
+before any further action. Do not retry the helper to recreate a report.
 
-```sh
-sudo /usr/bin/python3 -I -B tools/operations/grant_selected_dataset_view_v1.py --apply
-```
-
-`-I` is mandatory: user-controlled import paths must not affect root execution.
-Omit `--apply` for root-local validation only. The helper itself never calls sudo,
-uses the network, reads credentials or gives the runner privileged capabilities.
-It requires the original completed-bootstrap unit and installed helper pins, the
+The helper requires the original completed-bootstrap unit and installed helper pins, the
 exact dedicated account/group and no unrecognized systemd drop-ins.
 
 Exit 0 means validated, applied or already-applied. Exit 2 means blocked. Controlled

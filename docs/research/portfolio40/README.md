@@ -1,16 +1,16 @@
 # HT/HU/ID/IE source-input staging bindings
 
-Metadata/code successor M-STAGING-BIND-20261018-W40, based on verified develop
-`abecb99ee1125730ccbc2824b6ec49ffc5cc4302`. The original worker40 checkout and
-frozen external country artifacts are preserved. This package requires exact
-independent review and integration; it installs no admission or production route.
+Preserve the frozen country artifacts. Require independent review and
+integration before use. This package installs no admission or production route.
 
 Run from the repository root, without AI, network, original inputs or new packages:
 
+Use the fixed clock below only for deterministic fixture checks.
+
 ```sh
 PYTHONDONTWRITEBYTECODE=1 python3 -m offmenu.portfolio40.binding \
-  --bindings research/portfolio40/bindings.json \
-  --snapshots research/portfolio40/snapshots.json --now 2026-10-18T00:00:00Z
+  --bindings docs/research/portfolio40/bindings.json \
+  --snapshots docs/research/portfolio40/snapshots.json --now 2026-10-18T00:00:00Z
 PYTHONDONTWRITEBYTECODE=1 python3 -m unittest tests.test_portfolio40_binding -v
 ```
 

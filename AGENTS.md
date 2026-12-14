@@ -24,10 +24,10 @@ Cloud Git, Foo Codex inference and Foo MCP commands retain distinct prerequisite
 Project cloud CPU/storage are independent of Foo; host execution must bind the
 actual project, host, owner, worktree and branch. Deterministic MCP commands do
 not consume a Foo Codex session. Quota return permits fresh admitted work only
-after current ownership and original-operation reconciliation. Historical workers
-remain held. ADR 0014 records this instruction-distribution change.
+after current ownership and original-operation reconciliation. Keep suspended workers
+on hold.
 
-# OffMenu developer and agent entrypoint
+## Product development
 
 When the user requests an Impeccable critique, apply every proposed fix within
 the requested scope and verify the affected flows in the same task, unless the

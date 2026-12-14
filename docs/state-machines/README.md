@@ -1,34 +1,13 @@
 # OffMenu state-machine inventory
 
-Status: **in-progress source investigation**, not exhaustive completion or
-runtime qualification. This is the versioned continuation of
-[UIF-252](https://linear.app/maldous/issue/UIF-252), not a new implementation,
-framework, scheduler or acceptance gate.
+Use these source contracts to verify state changes at the selected revision.
+Check the linked implementations and their callers before relying on any
+transition. The map has limited coverage. It cannot establish production
+behaviour, eligibility, permissions or release acceptance.
 
-## Bound source and coverage
-
-This pass selects accepted `develop` commit
-`436f16c2a62a5e53af0ee7bf7bc06cd971910d63`, tree
-`c46efaf40ffce140bfa2d14cf7a6195ac44e1f16`. All relative source/line anchors below
-refer to that immutable edition. Later `develop` changes do not rewrite it.
-PR #227 scanner/localisation, PR #234 standalone-product and other retained
-editions are not assumed integrated. Private ignored data and runtime stores
-were not traversed or exported.
-
-The [coverage ledger](coverage.json) enumerates all 2,298 tracked entries with
-their Git blob identities and initial classification. Its 1,150 code-extension
-candidates include tests and history; they are not 1,150 discovered machines.
-No keyword match is a completeness proof. Ten broad source passes remain:
-account/authentication; scanner/camera/identity; household/pantry/expiry;
-planning/shopping; corpus/enrichment/provenance; cache/withdrawal/privacy;
-navigation/help/locales; background/provider work; supporting delivery
-infrastructure; cross-component persistence and recovery. Generated origins,
-schemas/configuration, fixtures and unmerged editions need explicit treatment.
-
-The first semantic slice below reconstructs four domain machines from two
-complete model modules and their UI caller. It does not close any parent issue.
-Tests listed here were **read**, not rerun. Existing execution receipts remain
-credited only at their original source and scope.
+- [Authentication and principal scope](account-authentication.md)
+- [Local checkpoints and server acknowledgement](offline-sync.md)
+- [Meal planning and inventory](meal-plan-transitions.md)
 
 ## OM-COOK-001: raw allocation to a cooked batch
 
@@ -53,7 +32,6 @@ not established by this pure-model slice. Undo is compensation, not a database
 rollback. No retry/backoff or timeout is implemented in these functions.
 Read assertions: [identity undo tests:26-120](../../tests/web/cooking-undo-identity.test.mjs)
 and [finite household accounting:46-85](../../tests/web/household-inventory-finite.test.mjs).
-Relevant open work: UIF-98/99/148/150/152 and current source-identity residuals.
 
 ## OM-SERVE-001: cooked stock to serving/intake/remainder
 
@@ -77,7 +55,6 @@ Exhaustion is `remaining===0`, not deletion of the retained history. There is no
 model-level timeout, automatic retry or new recovery worker.
 Read assertions: [finite accounting:46-85](../../tests/web/household-inventory-finite.test.mjs)
 and [unknown/split stock:77-86](../../tests/web/continuation.test.mjs).
-Relevant work: UIF-98/99/148/149/150 and actual consumption/privacy boundaries.
 
 ## OM-SCAN-COMMIT-001: prepared scan to inventory
 
@@ -98,7 +75,6 @@ cancellation or transaction. The scanner UI/server commit path needs its own
 later pass; a model guard is not proof of cross-request atomicity.
 Read assertions: [checkout:6-18](../../tests/web/checkout.test.mjs) and
 [finite receipt accounting:22-43](../../tests/web/household-inventory-finite.test.mjs).
-Relevant work: UIF-93/98/99/143/149 and scanner identity/persistence acceptance.
 
 ## OM-SCAN-GATE-001: suppressing a held code
 
@@ -115,8 +91,7 @@ It depends on caller-supplied time and has no independent timeout worker.
 
 Both model modules are source-read and mapped to the four IDs above. Their
 normalizers, nutrient calculations and shape validators support these machines;
-the UI caller is only partially traced. The ledger marks everything else pending
-or explicitly classified, never reviewed-stateless by extension alone.
+the UI caller is only partially traced. Do not infer statelessness from a file extension.
 
 Remaining interactions include actual UI save/storage/server/database boundaries,
 authentication and household projection, interrupted dialogs, pending wake-lock

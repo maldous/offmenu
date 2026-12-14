@@ -5,12 +5,8 @@ are three different outcomes. **Synced** means the latest sampled browser state
 matched the acknowledged baseline for that scope. **Pending** and **conflict**
 do not establish what a server committed after a lost response.
 
-This [UIF-252](https://linear.app/maldous/issue/UIF-252) inventory entry describes
-`maldous/offmenu` develop [51ad2b27](https://github.com/maldous/offmenu/commit/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd),
-tree `6212683d485706ed894674348c64599e8c990289`. It covers the full `sync-model.js`
-and `sync-ui.js` modules, plus the cited portions of callers, schema and tests.
-State names below describe source predicates, not new enums or product behavior.
-This does not change the [earlier inventory's source edition](README.md).
+Trace the [queue][queue], [model][model] and [sync handler][sync] together.
+The names describe source predicates and observable outcomes.
 
 ## OM-SYNC-CHECKPOINT-001: preserve and recover local edits
 
@@ -94,8 +90,8 @@ cancellation assertions][scope-tests] use a stub environment and rejected
 requests for changed account, stale/abort and ordinary failure. They do not
 change context during a checkpoint, check the scheduled queue-failure message,
 simulate a live role demotion, or exercise a physical browser database or a
-successful server-side write with a lost response. These tests were **read**, not rerun; no live account, device,
-database, provider, service or deployment was used.
+successful server-side write with a lost response. Verify these outcomes independently
+before claiming support across devices.
 
 * **UIF-145** (account journeys): account-key changes and stale-result handling
   matter; migration, sign-in and cutover are not qualified by this trace.
@@ -104,25 +100,20 @@ database, provider, service or deployment was used.
 * **UIF-98/99** (household planning): merge conflicts on common lots and batch
   events constrain concurrent edits; inventory and meal acceptance stay separate.
 
-For revalidation compare the two module blobs
-(`11a9ad5b07226d881a7542f63ef58c6bd63b2596` and
-`31ad13c52e48544141675baa8021ff7b943d5bf7`) and *all* cited caller, handler,
-schema and assertion ranges against the next selected revision. Recheck changed
-interfaces, not just the two blobs. Browser storage failures, concurrent-device
-timing, quota/eviction, hosted schema and deployed behavior remain unverified.
-Other source editions and the project-wide coverage ledger retain their own
-owners; this entry is not exhaustive project acceptance.
+Verify all callers, handlers, schema and assertions at the selected revision.
+Browser storage failure, timing, quota, eviction and deployed behaviour need
+separate qualification.
 
-[queue]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/apps/web/src/sync-ui.js#L4-L13
-[model]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/apps/web/src/sync-model.js#L1-L4
-[sync]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/apps/web/src/sync-ui.js#L9-L18
-[app-clear]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/apps/web/src/app.js#L336
-[account]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/apps/web/src/app.js#L153-L165
-[app]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/apps/web/src/app.js#L324-L334
-[sharing]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/apps/web/src/sharing-ui.js#L6-L51
-[projection]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/apps/web/src/sync-model.js#L5-L6
-[server]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/apps/web/server/handler.mjs#L63-L72
-[schema]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/apps/web/server/schema.sql#L1-L14
-[kitchens]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/apps/web/server/kitchens.mjs#L6-L12
-[journey-tests]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/tests/web/journey.test.mjs#L7-L19
-[scope-tests]: https://github.com/maldous/offmenu/blob/51ad2b27a226f097dcaa9a27db5fade33d9ef4dd/tests/web/sync-scope-cancellation.test.mjs#L4-L28
+[queue]: ../../apps/web/src/sync-ui.js
+[model]: ../../apps/web/src/sync-model.js
+[sync]: ../../apps/web/src/sync-ui.js
+[app-clear]: ../../apps/web/src/app.js
+[account]: ../../apps/web/src/app.js
+[app]: ../../apps/web/src/app.js
+[sharing]: ../../apps/web/src/sharing-ui.js
+[projection]: ../../apps/web/src/sync-model.js
+[server]: ../../apps/web/server/handler.mjs
+[schema]: ../../apps/web/server/schema.sql
+[kitchens]: ../../apps/web/server/kitchens.mjs
+[journey-tests]: ../../tests/web/journey.test.mjs
+[scope-tests]: ../../tests/web/sync-scope-cancellation.test.mjs
