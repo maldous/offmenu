@@ -519,7 +519,6 @@ roles and reject wrong role/path/digest/closure, absent PUBLICRECORD pin, omitte
 new-role selection, changed bytes and arbitrary PEM/private-key names. No
 protected dependency file or actual key is read by these tests.
 
-
 ## Installed native coordinator launcher
 
 The Foo protected coordinator uses

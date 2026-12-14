@@ -90,9 +90,9 @@ budget extension** for existing64 review/00 integration, not another allocator o
 permission framework. One source at a time, one fresh0700 private scratch tree:
 
 | Source | SQLite key/reference DB cap | Diagnostics cap | Result/control slack | Total ceiling |
-|---|---:|---:|---:|---:|
-| OFF |8GiB |2GiB−2MiB |1MiB result+1MiB slack |10GiB |
-| USDA |24GiB |4GiB−2MiB |1MiB result+1MiB slack |28GiB |
+| --- | ---: | ---: | ---: | ---: |
+| OFF | 8GiB | 2GiB−2MiB | 1MiB result+1MiB slack | 10GiB |
+| USDA | 24GiB | 4GiB−2MiB | 1MiB result+1MiB slack | 28GiB |
 
 These are prospective fail-closed ceilings, not measured sufficiency or actual
 needs. No original bodies, normalized candidates or field-origin outputs are

@@ -135,7 +135,6 @@ binding. Worker00 then creates the honest import-only PR and applies normal
 current provider/CI/security/expected-head/postmerge gates. This boundary grants
 no approval bypass, runtime activation, production deployment or CIX execution.
 
-
 ## Explicit closed-checkpoint continuation
 
 `resume_existing_product_details(db, assets, *, checkpoint_receipt,

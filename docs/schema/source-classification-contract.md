@@ -1,12 +1,19 @@
-The exact R3 validator and schema are accepted for the source format under independent review fefdef610b82949a0506db313ab6b762aff9c77744ad8b21542390131c69dc65. This does not admit semantic classifications, data, images, a dataset index or runtime use. The reviewed module lives at public/source-classification-contract.mjs; its schema is alongside this document. The retained author contract follows, including its historical candidate descriptions.
+# Source classification and relationship projection
 
-# One source classification and relationship projection — candidate v1
+The [validator](../../apps/web/src/source-classification-contract.mjs) and
+[schema](source-classification-contract.schema.json) are accepted for format
+validation only. They confer no semantic, data, image, index or runtime approval.
+Worker57 owns the projection, Worker56 the snapshot relationship index, Worker19
+the source DTO, Worker13 the visual resolver and Worker00 serialized integration.
+Gateway retains scheduling.
 
-Status: **reviewable source contract candidate**, not an already accepted taxonomy, mapper, admission or whole-dataset adoption. Existing accepted source/registry receipts retain their exact scopes. Worker57 owns this projection contract candidate; Worker56 owns the selected completed-snapshot relationship index, Worker19 its source DTO, Worker13 the shared visual resolver, and Worker00 serialized integration. Gateway remains scheduler.
-
-Candidate revisionR1 closes Worker19's concrete empty-reason gap: nonfood and not-applicable, as well as unresolved/conflict, require nonempty reason codes in both validator and schema. Proposed common logical module path: `public/source-classification-contract.mjs`; source carriers use `.classificationProjection`. R0 source/pins are retained in `contract-r0/`. No original claim/admission or dataset classification changed.
-
-RevisionR2 also closes a reproduced structural mismatch: a visual payload array was accepted by JS but rejected by the schema. Object/reference/relationship types, evidence pins and explicit identity state now agree; reason strings are nonempty and finite JSON data is required to avoid silently coercing invalid numbers or dropping undefined evidence. R1 is retained in `contract-r1/`. These are format checks, not semantic admission or a new mapper.
+Use `.classificationProjection` on source carriers. Require nonempty reason
+codes for nonfood, not-applicable, unresolved and conflicting records. Require
+finite JSON data, explicit identity state, typed relationships and evidence pins.
+Accept only ordinary objects or null prototypes for object fields. Reject arrays
+as visual objects, Date, Map and Set instances. Preserve literal prototype-shaped
+keys, nulls and exact decimal strings. Non-null idScope and relation strings
+must contain at least one character.
 
 `source-classification-contract.mjs` exports `offmenu-source-classification-relationships/1`, a structural validator and an explicit unresolved constructor. It performs no matching, translation, normalization, source lookup, numerical conversion or semantic qualification. Producers must actually verify backing-source/admission pins before constructing positive records. A client status flag or schema validation alone is never admission authority.
 
@@ -22,8 +29,14 @@ Each envelope has:
 
 All visual consumers call the **existing** `associateProductVisual` / `selectProductVisual` path. The resolver chooses an eligible source photo, then a qualified canonical ingredient/type illustration where the exact evidence and approved presentation exist, then approved OffMenu fallback. Views do not implement another visual taxonomy or infer it from names. The current Beurre consumer calls this resolver and returns its fallback because no valid observation/2/detail/icon crosswalk is available for the curated graph.
 
-Existing accepted registry `bd94d9fb…` and schema `1d0139d9…` cover13 source-local aliases and6 microgram notation aliases under exact context restrictions. They create zero global ingredient identities. Preserve original codepoints/language/form/source sense; no case, Unicode, substring, translation or unit/basis inference. Its prior consumer application was exact225 only; any new completed-snapshot index must bind its own selected operation/snapshot and report scope honestly. The registry's source-local restriction remains.
+The accepted registry covers 13 source-local aliases and six microgram
+notation aliases within their exact contexts. Preserve original codepoints,
+language, form and source sense. Do not infer global ingredient identity,
+case, Unicode, substring, translation, unit or basis equivalence.
 
-Worker56's next selected completed `d578…` snapshot index supplies the actual incremental adoption and denominator/snapshot/count receipts after terminal qualification. This candidate is not a second corpus index. Worker57's two-path consumer is reuse evidence and a focused contract demonstration, **not** whole-corpus completion. Record mapped/source-local/joinable/nonfood/not-applicable/unresolved/conflicting counts separately; retain all paths supported by actual evidence. New semantic assertions or visual presentations require their existing source/review/admission process.
-
-RevisionR3 addresses ONLY Reviewer62 findings W62-BEURRE57-R2-01 and02: objects must have Object.prototype or null prototype, rejecting Date/Map/Set instances without coercion; nullable idScope/relation strings require minLength1, matching JS. Plain JSON and literal prototype-shaped keys, null and exact decimal strings are preserved. The original R2 remains immutable. Three focused generated regressions and schema negative/null controls pass; actual queries, f43 arithmetic, source bodies and the dataset index were not rerun.
+Bind each index to the selected operation and terminally qualified snapshot.
+Worker56 supplies the denominator and counts. Worker57's two-path consumer
+cannot qualify the entire corpus. Record mapped, source-local, joinable,
+nonfood, not-applicable, unresolved and conflicting counts separately.
+Preserve all evidenced paths and require independent source review and
+admission for new semantic assertions and visual presentations.

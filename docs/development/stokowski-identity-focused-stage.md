@@ -8,7 +8,7 @@ publication capability.
 
 The only test command is:
 
-```
+```sh
 /bin/node --test --test-isolation=none --test-reporter=tap tests/web/offmenu-identity-client.test.mjs tests/edge/handler-auth-dispatch.test.mjs
 ```
 

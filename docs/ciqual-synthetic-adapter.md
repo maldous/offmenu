@@ -28,7 +28,7 @@ that does not establish complete French coverage or dietary suitability.
 
 The observed source notice is `Etalab Licence Ouverte 2.0`, attribution is
 `Anses. 2025. Ciqual French food composition table.`, and the collector's source
-URL is https://zenodo.org/records/17550133. These are retained source metadata,
+URL is <https://zenodo.org/records/17550133>. These are retained source metadata,
 not a fresh legal/source-use review.
 
 `docs/evidence/ciqual-synthetic/source-evidence.json` records links and historical comparison pins. The recovered

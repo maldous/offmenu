@@ -152,7 +152,6 @@ observations, not new admission/dispatch authority. Missing provider or platform
 capability is explicit. Active operation IDs, aggregate limits, legacy pauses and
 publication permissions remain unchanged.
 
-
 Standard 2.3.1 adds the bounded completed-native evidence consumer in
 [ADR 0007](../adr/0007-completed-native-validation-consumption.md). Original
 native admission, coding receipt, Engine validation and completed integration

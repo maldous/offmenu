@@ -15,6 +15,7 @@ verified pinned ZIP under the existing bounded metadata checks. Relative asset
 paths come directly from the source contract. No frozen dependency is modified.
 
 Outputs in the new destination:
+
 - candidate.jsonl: canonical single-element arrays containing enriched records
 - field-origins.jsonl: canonical single-element arrays containing matching record
   IDs and complete fieldOrigins maps

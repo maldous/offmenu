@@ -30,7 +30,7 @@ byte less fails. Caller transport wrappers need their own bounds.
 
 Focused verification uses generated fixtures only:
 
-```
+```sh
 python -m unittest tests.test_native_barcode_lookup tests.test_product_label_sections
 ```
 

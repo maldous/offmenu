@@ -50,7 +50,7 @@ full source provenance and existing remaining holds, with ordered `events`:
 - `source-context`: the complete original field, original Unicode span,
   citation/revision/rights, source-file pin metadata and source binding.
 - `source-caution`: the complete original line (optionally excluding a leading
-  `* `, `# ` or `- ` marker), with an exact `beforeActionId` and sequence.
+  `*`, `#` or `-` marker followed by one space), with an exact `beforeActionId` and sequence.
 - `instruction`: the existing qualified English text, action/sequence,
   evidence, full citations and unchanged unknown parameters. Both the action's
   `run_id` and its matching `actionRecord.run_id` must equal the selected native
