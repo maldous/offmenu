@@ -1,7 +1,7 @@
 """Inert installed Worker31 catalogue; original JSON mirror remains authoritative.
 
 Code literals only: loading grants no source-use or execution permission.
-Keep exactly equivalent to docs/portfolios/worker31-input-bindings.json.
+Keep exactly equivalent to docs/archive/workstreams/portfolios/worker31-input-bindings.json.
 """
 from copy import deepcopy
 

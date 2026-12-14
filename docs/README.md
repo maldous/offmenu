@@ -52,15 +52,16 @@ For repository layout, use the [root architecture](development/root-layout.md).
 For repeatable discovery, delivery and recovery, use the
 [delivery workflow](../tools/delivery/README.md).
 
-## Historical and specialist evidence
+## Archive and specialist evidence
 
-The [corpus/research index](OFFMENU_CORPUS_INDEX.md), dated handovers and
-consolidation reports preserve their original provenance, paths and status cuts.
-Use them as historical evidence, not current setup, worker allocation or release
-commands. Foo runner documentation describes a separate selected execution
-workflow; it is not required to build or run the small local demo. AI instruction
-files have their own maintenance lane and are not a substitute for this human
-maintainer guide.
+The [documentation archive](archive/README.md) preserves dated handovers,
+consolidation records, reconciliation material and review receipts. It is kept
+outside the maintained navigation set. Use an archived record only when a
+current guide identifies the exact record needed for provenance or compatibility.
+
+Foo runner documentation describes a separately selected execution workflow. It
+is not required to build or run the local demo. AI instruction files have their
+own maintenance lane and do not replace this maintainer guide.
 
 ## Community task guides
 

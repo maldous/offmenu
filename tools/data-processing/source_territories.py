@@ -5,8 +5,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'src'))
 from offmenu.refresh.source_retirement import retired
 
 root = Path(__file__).resolve().parents[2]
-g = json.loads((root / 'docs/research/OffMenu_Global_Data_Source_Register.json').read_text())
-e = json.loads((root / 'docs/research/OffMenu_Enrichment_Source_Register_249.json').read_text())
+g = json.loads((root / 'docs/archive/legacy/research/OffMenu_Global_Data_Source_Register.json').read_text())
+e = json.loads((root / 'docs/archive/legacy/research/OffMenu_Enrichment_Source_Register_249.json').read_text())
 links = set()
 
 def walk(value, country):

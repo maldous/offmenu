@@ -13,7 +13,7 @@ CANONICAL_PROVENANCE = {
     'original_proof': ('e064b5dcc205e058922dd5d926759ab98950c25292afb251d055d4e3177d4d81',
                        'original_proof_commit', '6bf021a81d7660ae48b3eeba3656aa656f3553bf'),
 }
-DEFAULT_EVIDENCE = Path(__file__).resolve().parents[3] / 'docs/global-data-validation/worker-42-culinary-names.json'
+DEFAULT_EVIDENCE = Path(__file__).resolve().parents[3] / 'docs/archive/workstreams/global-data-validation/worker-42-culinary-names.json'
 LOCALES = {'hi', 'ar', 'cs', 'el', 'fa', 'zh'}
 
 

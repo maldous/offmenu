@@ -19,7 +19,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     errors = []
-    docs = root / 'docs/consolidation/2026-10-18'
+    docs = root / 'docs/archive/consolidation/2026-10-18'
     try:
         refs = json.loads((docs / 'bulk-artifact-references.json').read_text())['artifacts']
         paths = [e['logicalArtifact'] for e in refs]
@@ -39,7 +39,7 @@ def main():
         if any(e['acceptance'] not in ('already-pinned-baseline-copy', 'unfinished-not-accepted') or e['disposition'] == 'integrated' for e in paused):
             errors.append('Paused work promoted')
         for name, expected in DESIGNS.items():
-            path = root / 'docs/handover/2026-10-17/corpus-refresh-design' / name
+            path = root / 'docs/archive/handover/2026-10-17/corpus-refresh-design' / name
             if not path.is_file() or path.is_symlink():
                 errors.append('Missing or symlink design: ' + name)
                 continue

@@ -3,7 +3,7 @@ import {calculateBasket,edibleMass,compareBaskets} from '../../apps/web/src/bask
 import {admission,canonicalGTIN,qualify,ownershipPath,matchRecall} from '../../apps/web/src/evidence-model.js';
 import {validateHealthRecords,healthStatistics} from '../../apps/web/src/health-model.js';
 import {catalogueRoutes} from '../../apps/web/server/catalogue.mjs';
-const spec=JSON.parse(readFileSync(new URL('../../docs/research/OffMenu_Basket_Normalization_Spec.json',import.meta.url)));
+const spec=JSON.parse(readFileSync(new URL('../../docs/archive/legacy/research/OffMenu_Basket_Normalization_Spec.json',import.meta.url)));
 const nutrient=(value,unit)=>({value,unit,basisAmount:100,basisUnit:'g',state:'prepared',definition:'synthetic-v1',sourceId:'synthetic',status:'analytical'});
 const line=(id,g,kcal,protein,fat,c)=>({id,edibleG:g,state:'prepared',nutrients:{energy_kcal:nutrient(kcal,'kcal'),protein_g:nutrient(protein,'g'),fat_total_g:nutrient(fat,'g'),vitamin_c_mg:nutrient(c,'mg')}});
 const a={id:'A',track:'synthetic',state:'prepared',lines:[line('starch',300,130,2.5,.3,0),line('pulse',150,120,8,.5,2),line('veg',200,30,2,.2,40),line('fruit',150,50,.5,.2,30),line('oil',15,900,0,100,0)]};

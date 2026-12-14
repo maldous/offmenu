@@ -11,7 +11,7 @@ from offmenu.refresh import portfolio15_catalogue
 
 class CatalogueTransportTests(unittest.TestCase):
     def test_exact_json_mirror_equivalence(self):
-        mirror = Path(__file__).resolve().parents[1] / 'docs/source-bindings/owner15.json'
+        mirror = Path(__file__).resolve().parents[1] / 'docs/archive/workstreams/source-bindings/owner15.json'
         self.assertEqual(canonical(load_catalog()), canonical(strict_json(mirror.read_bytes())))
 
     def test_deep_copy_and_no_resource_io(self):

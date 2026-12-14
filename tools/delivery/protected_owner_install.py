@@ -32,7 +32,7 @@ SYSTEM_PYTHON_HOME_ALIASES = {Path('/bin'): (Path('/usr/bin'), 'usr/bin')}
 EXCLUDED_ARCHIVAL_EVIDENCE = {
     'archive/migrations/migration-checks.log': 'b191d6ec4fe799cd51691a54c3e7409eb8ef0391',
     'archive/migrations/original-resume-tests.log': '717ae781008e4f1dc8563e48ea9285d69df923c3',
-    'docs/reviews/worker16-04-queue-compatibility/results.log': 'ad1f9dc7b2503f5e9c3f9a9f7ce378c820137c7f',
+    'docs/archive/reviews/worker16-04-queue-compatibility/results.log': 'ad1f9dc7b2503f5e9c3f9a9f7ce378c820137c7f',
 }
 REQUIRED = {'version', 'owner', 'runtime_root', 'catalog', 'source_head',
             'source_sha256', 'workflow_sha256', 'policy_sha256', 'installation_sha256'}

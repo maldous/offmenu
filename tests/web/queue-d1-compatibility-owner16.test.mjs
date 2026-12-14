@@ -8,7 +8,7 @@ import {build} from 'esbuild';
 import {fileURLToPath} from 'node:url';
 import {verifyFixtures} from './fixtures/queue-state-owner16/verify.mjs';
 verifyFixtures();
-const inputs = JSON.parse(readFileSync(new URL('../../docs/reviews/worker16-04-queue-compatibility/inputs.json', import.meta.url)));
+const inputs = JSON.parse(readFileSync(new URL('../../docs/archive/reviews/worker16-04-queue-compatibility/inputs.json', import.meta.url)));
 // Keep the reviewed logical paths/hashes historical while resolving current
 // checkout locations through the accepted repository migration contract.
 const movedPaths = new Map(JSON.parse(readFileSync(new URL('../../docs/standards/layout-migration-v2.json', import.meta.url))).moves.map(({from, to}) => [from, to]));

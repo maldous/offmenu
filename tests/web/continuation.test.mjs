@@ -14,7 +14,7 @@ import {kitchenProjection} from '../../apps/web/src/sync-model.js';
 import {healthStatistics,validateHealthRecords} from '../../apps/web/src/health-model.js';
 import {qualify} from '../../apps/web/src/evidence-model.js';
 import {integrationRoutes} from '../../apps/web/server/integrations.mjs';
-const spec=JSON.parse(readFileSync(new URL('../../docs/research/OffMenu_Basket_Normalization_Spec.json',import.meta.url)));
+const spec=JSON.parse(readFileSync(new URL('../../docs/archive/legacy/research/OffMenu_Basket_Normalization_Spec.json',import.meta.url)));
 function database(){
  const db=new DatabaseSync(':memory:');
  for(const file of ['schema.sql','catalogue-schema.sql'])db.exec(readFileSync(new URL('../../apps/web/server/'+file,import.meta.url),'utf8'));

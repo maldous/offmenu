@@ -3,7 +3,7 @@
   "repository": "maldous/offmenu",
   "role": "offmenu",
   "policy": "2.0.1",
-  "boundary": "Keep source rights, privacy, data and release gates intact. ADR 0014 is a review candidate about instruction distribution only. Read 0010 and 0012 for the earlier scope.",
+  "boundary": "Keep source rights, privacy, data and release gates intact. Verify the selected environment policy and project instructions before dependent work.",
   "guides": {
     "repository": "docs/standards/repository.md",
     "task-routing": "docs/development/task-routing.md",

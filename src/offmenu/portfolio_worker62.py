@@ -20,7 +20,7 @@ from .refresh.serialization import encode_records
 from .portfolio_worker62_catalogue import load_catalogue
 
 # Repository documentation mirror; never used by the installed default loader.
-CONFIG = Path(__file__).resolve().parents[2] / 'docs/portfolios/worker62-inputs.json'
+CONFIG = Path(__file__).resolve().parents[2] / 'docs/archive/workstreams/portfolios/worker62-inputs.json'
 COUNTRIES = ('GR', 'OM', 'TT', 'ZA')
 TYPES = ('ingredients', 'recipes', 'nutrition', 'retailers/providers',
          'prices/baskets', 'dietary references')

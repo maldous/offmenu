@@ -20,7 +20,7 @@ from .global_run import StageResult
 from .portfolio31_catalogue import load_catalogue
 
 # Retained source-checkout mirror; the installed default uses inert code literals.
-CONFIG = Path(__file__).resolve().parents[3] / 'docs/portfolios/worker31-input-bindings.json'
+CONFIG = Path(__file__).resolve().parents[3] / 'docs/archive/workstreams/portfolios/worker31-input-bindings.json'
 COUNTRIES = ('CO', 'MP', 'ST', 'UZ')
 TYPES = ('ingredients', 'recipes', 'nutrition', 'retailers/providers',
          'prices/baskets', 'dietary references')

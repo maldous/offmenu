@@ -24,7 +24,7 @@ def main():
     from offmenu.refresh.core import canonical, sha
     assert Path(w.__file__).resolve().is_relative_to(installed)
     assert Path(catalogue.__file__).resolve().is_relative_to(installed)
-    assert not (installed / 'docs/portfolios/worker62-inputs.json').exists()
+    assert not (installed / 'docs/archive/workstreams/portfolios/worker62-inputs.json').exists()
     observed = []
     def no_actual_metadata(config):
         observed.append(copy.deepcopy(config))

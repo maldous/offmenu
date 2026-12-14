@@ -12,11 +12,17 @@ def main():
     parser.add_argument('--check-other-lane', action='store_true')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    directory = root / 'docs/consolidation/2026-10-18/knowledge'
+    directory = root / 'docs/archive/consolidation/2026-10-18/knowledge'
     manifest = json.loads((directory / 'document-hashes.json').read_text())
     artifacts = manifest['documents']
     other = manifest['otherLaneDocuments']
     errors = []
+
+    def retained_path(path):
+        """Map preserved logical source paths to their archive location."""
+        prefix = 'docs/consolidation/'
+        return ('docs/archive/consolidation/' + path[len(prefix):]
+                if path.startswith(prefix) else path)
     def require(ok, reason):
         if not ok:
             errors.append(reason)
@@ -35,7 +41,7 @@ def main():
         require(not relative.is_absolute() and '..' not in relative.parts, 'Unsafe path')
         if relative.is_absolute() or '..' in relative.parts:
             continue
-        path = root / relative
+        path = root / retained_path(target)
         require(path.is_file() and not path.is_symlink(), 'Missing or symlink: ' + target)
         if not path.is_file() or path.is_symlink():
             continue
@@ -47,8 +53,10 @@ def main():
             require(bool(re.fullmatch(r'[0-9a-f]{40}', entry['sourceCommit'])), 'Invalid source commit')
             original = Path(entry['sourcePath'])
             require(not original.is_absolute() and '..' not in original.parts, 'Unsafe original path')
-    actual = {p.relative_to(root).as_posix() for p in (directory / 'sources').iterdir() if p.is_file()}
-    require(actual == allowed, 'Missing or unexpected source documents')
+    actual = {p.relative_to(root).as_posix()
+              for p in (directory / 'sources').iterdir() if p.is_file()}
+    require(actual == {retained_path(path) for path in allowed},
+            'Missing or unexpected source documents')
     mapping = json.loads((directory / 'requirements-map.json').read_text())['requirements']
     require(len(mapping) == 52, 'Requirement-ID navigation count changed')
     for entries in mapping.values():

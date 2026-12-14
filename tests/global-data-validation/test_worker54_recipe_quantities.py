@@ -70,7 +70,7 @@ class ActualRetainedRecipe(unittest.TestCase):
 class ActualOriginalCustody(unittest.TestCase):
     def test_six_pinned_original_languages_fail_closed(self):
         import json,copy
-        proof=json.loads((ROOT/'docs/global-data-validation/worker-54-quantity-fixtures.json').read_text())
+        proof=json.loads((ROOT/'docs/archive/workstreams/global-data-validation/worker-54-quantity-fixtures.json').read_text())
         results=w.inspect_original(proof)
         self.assertEqual([r['language'] for r in results],['hi','ar','cs','el','fa','zh'])
         for record in results:

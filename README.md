@@ -108,88 +108,11 @@ The existing interface contracts include REST `/api/v1`, MCP `/mcp` and OpenAPI 
 
 The current authentication default remains the established Netlify path. The alternative authentication seam is integrated in source, but a live change still requires explicit configuration, staging, account-continuity and release work; it is not a completed sign-in migration. See the [current configuration guide](docs/maintainer.md#configuration-and-authentication-state).
 
-### Source catalogue and coverage
+### Source availability and rights
 
-OffMenu's source programme is much broader than the small CLI examples below. It spans product labels, national food composition, recipes, prices, companies, safety notices, places and optional personal connections. The [source catalogue](docs/OFFMENU_CORPUS_INDEX.md#source-catalogue) points to the existing registers, release mappings and later country/recipe catalogues, rather than treating six import examples as the whole corpus.
+OffMenu records product, composition, recipe, price, provider, place and personal-connection sources. A named source is not a collection permission, a qualified release, a working connection or a live feature. The maintained [source acceptance contract](docs/source-acceptance-contract.md) defines the evidence required before a source enters a product workflow. The [curation architecture](docs/curation-architecture.md) separates original releases, qualified projections and private account state.
 
-The repository records **1,303 discovery entries**, **22 historical retained-release mappings** and **54 app-directory entries**, with additional country and recipe evidence. These inventories overlap and have different purposes; they are **not an additive total of collected or live sources**. Discovery, collection, parsing, qualification and live use are separate milestones. Historical counts and directory labels are not a current coverage guarantee.
-
-| Source group | Named sources and what they contribute | Delivery boundary |
-| --- | --- | --- |
-| Products and barcodes | Open Food Facts; GS1 GDSN and certified pools such as 1WorldSync and Syndigo; GS1 India DataKart and Australia Trusted Content/National Product Catalogue; NIQ Label Insight/Brandbank. | OFF has retained-release and implementation evidence. The other product-content routes are documented candidates or agreement-dependent services, not automatically available datasets. |
-| National and regional nutrition | USDA FoodData Central; Australia AFCD and AUSNUT; UK CoFID; Canada CNF; France CIQUAL; Germany BLS; Norway Matvaretabellen; Denmark Frida; Finland Fineli; New Zealand FOODfiles; Sweden's food composition database; Japan MEXT. The wider catalogues also name NEVO, TBCA, TACO, PortFIR, Czech NutriDatabaze, Cyprus composition tables, IFCT, TKPI, China CDC, Russian composition references and the Pacific Nutrient Database. | Named releases for a subset are mapped and have historical parser evidence. Other entries remain discovery, retained-reference or permission-review work. FAO/INFOODS, EFSA, EuroFIR and regional tables are additional routes, not proof of complete country coverage. |
-| Recipes and cookbooks | Wikibooks language editions; HowToCook; based.cooking; TacoFancy; OpenRecipe; UniTools; Open Recipe Archive; Smithsonian book texts; recetasdemami, Indisch-eten, libre_cuisine and Ricette. Later research also records Wellcome works, Library of Congress leads and country-specific cookbooks. | The dated recipe reports distinguish collected/parsed material, qualified local candidates and excluded records. Metadata for a book is not a parsed recipe. RecipeNLG and other restricted or uncleared corpora are not general-purpose bundled content. |
-| Prices and household baskets | Open Prices; FAO FPMA; WFP food prices via HDX; OpenDOSM PriceCatcher; national statistics, household-budget and CPI sources, including Statistics Canada, STATEC and country-portfolio records. | Dated observations, commodity series, household baskets and price indices remain different types. None alone establishes a current offer, local stock or a complete shopping basket. |
-| Producers, ownership and certification | Wikidata; GLEIF; OpenCorporates; Companies House; Open Ownership; USDA Organic INTEGRITY, EU TRACES, national organic registers, Fairtrade/FLOCERT, Rainforest Alliance, RSPO, ASC, halal, kosher and vegan certification directories. | Discovery/reference evidence must retain its issuer, date and scope. A company link or certification-directory entry is not a verified ownership chain, product claim or automatic boycott decision. |
-| Safety and food guidance | UK FSA alerts and hygiene ratings; France RappelConso; openFDA enforcement; FSANZ and Canadian recalls; EU RASFF; China SAMR; Indonesia BPOM; USDA FoodKeeper; national dietary-guideline references. | Country, affected product and batch must match. Inspections are not necessarily recalls; registration identifiers are not barcodes. Historical openFDA enforcement research is not a public-alert or recall-lifecycle feed. |
-| Places, menus and shopping connections | Overture Places and Google Places (direct OpenStreetMap ingestion is retired; upstream Overture attribution and external map links remain); country retailer and restaurant catalogues; ALDI country portals; WhichGrocer, Instacart, Kroger, Square, Toast, Deliverect, Uber Eats, DoorDash and Wolt. | Place references and retained menus do not establish live menus, nutrition or inventory. Commercial and merchant routes need their own access, scope and terms; future ordering still requires explicit confirmation. |
-| Meaning, units and enrichment | FoodOn, FAO AGROVOC, QUDT, ChEBI and Codex references, alongside source-native classifications and nutrient definitions. | Some named releases have reference adapters; others are research candidates. A vocabulary or parser does not itself prove ingredient equivalence, a unit conversion or a dietary conclusion. |
-| Optional personal services and imports | USDA's personal API, Edamam, Spoonacular, fatsecret and Nutritics; Apple HealthKit, Android Health Connect, Google Health, Withings, Garmin and Strava; user-provided files, receipts and open document formats. | Provider approval, plan-specific rights and per-person consent remain separate from source registration. Private account data is not the shared food corpus. Native OffMenu JSON and Schema.org Recipe are formats, not external datasets. |
-
-For exact source IDs, releases, historical evidence and outstanding restrictions, use the [catalogue and status guide](docs/OFFMENU_CORPUS_INDEX.md#source-catalogue), [source acceptance contract](docs/source-acceptance-contract.md) and [delivery programme](docs/research-delivery-plan.md). This summary is not fresh licence clearance, download permission, provider entitlement or proof that a connector is live.
-
-<details>
-<summary>Historical small-CLI import notes — a limited subset, not the source catalogue</summary>
-
-The following notes preserve the earlier README's small-CLI scope and historical licence observations; they are not fresh permission or present coverage claims.
-
-| Source | Preserved scope and limitations |
-| --- | --- |
-| [Open Food Facts products](https://static.openfoodfacts.org/data/openfoodfacts-products.jsonl.gz) | The small CLI's `import-products` accepts JSONL/gzip, preserves barcode strings and existing ingredient mappings, and can filter supplied country tags; that filter is not exhaustive national coverage. The importer does not download photos. Historical licence notes distinguish the ODbL database from DbCL contents; image rights are separate. |
-| [Native OffMenu recipe JSON](examples/recipes.json) | `import-recipes` accepts the example array format with source/licence provenance, explicit culinary ingredient names and quantities in `g`, `ml` or `count`. Missing amounts remain unresolved. This command is not a direct Wikibooks or RecipeNLG importer. |
-| [Wikibooks Cookbook candidate](https://huggingface.co/datasets/gossminn/wikibooks-cookbook) | The historical candidate declared CC BY-SA 4.0. Collection/extraction tools are retained in [`collect-wikibooks.py`](tools/data-processing/collect_wikibooks.py) and [`collect-wikibooks-live.py`](tools/data-processing/collect_wikibooks_live.py); the small CLI still requires its own interchange format. Earlier adapter/parsing roadmap items and later recipe-library work are distinct scopes, not evidence that every recipe is reviewed or usable. |
-| [RecipeNLG](https://recipenlg.cs.put.poznan.pl/) | Recorded as restricted to non-commercial research/education and not bundled. Its appearance in the source inventory is not approval for commercial ingestion or redistribution. |
-| [Open Prices](https://github.com/openfoodfacts/open-prices/blob/main/docs/guides/data.md) | The small CLI's `import-prices` expects product code, price, currency and date; retailer/location metadata is optional. Unjoined locations show an unknown retailer. Repeated imports historically append duplicate observations. `shops` returns dated observations, not current stock; Australian coverage was unmeasured. Historical licence note: ODbL. |
-| [WhichGrocer](https://www.whichgrocer.com/developers) | A future optional backend connector in the earlier README, with no account, calls or paid service configured at that checkpoint. Issued access, attribution and cache/retention terms need review; catalogue prices do not establish store-level stock. |
-
-</details>
-
-### Setup, build and checks
-
-Start with the [maintainer guide](docs/maintainer.md) for the supported Node/Python environment, declared dependencies, configuration and precise commands. There is no `npm run dev` or `npm start` script. The small Python server is not a substitute for the full browser/Worker app.
-
-For an already prepared development checkout, check tracked generated-file drift before building:
-
-```sh
-npm run check:generated
-npm run build
-```
-
-Use the [validation workflow](docs/development/validation-workflow.md) to select checks appropriate to a change and the [maintainer check sequence](docs/maintainer.md#checks-and-generated-files) for explicit full validation. The retained full baseline workflow is manual, not an automatic push/PR guarantee. A build does not deploy the app or publish data, and checks not run must remain reported as unrun.
-
-### Small local demo
-
-After installing the declared Python dependencies, use a separate temporary demo database and the authored examples:
-
-```sh
-OFFMENU_DEMO_DIR="$(mktemp -d)"
-OFFMENU_DEMO_DB="$OFFMENU_DEMO_DIR/offmenu.sqlite"
-python3 -m offmenu --db "$OFFMENU_DEMO_DB" init
-python3 -m offmenu --db "$OFFMENU_DEMO_DB" import-products examples/products.jsonl
-python3 -m offmenu --db "$OFFMENU_DEMO_DB" import-recipes examples/recipes.json
-python3 -m offmenu --db "$OFFMENU_DEMO_DB" map 0000000000001 'coconut milk'
-python3 -m offmenu --db "$OFFMENU_DEMO_DB" map 0000000000002 rice
-python3 -m offmenu --db "$OFFMENU_DEMO_DB" add 0000000000001 400 ml
-python3 -m offmenu --db "$OFFMENU_DEMO_DB" add 0000000000002 1000 g
-python3 -m offmenu --db "$OFFMENU_DEMO_DB" meals --servings 2
-python3 -m offmenu.server --db "$OFFMENU_DEMO_DB" --host 127.0.0.1 --port 8765
-```
-
-Open `http://127.0.0.1:8765`; stop your own server with Ctrl-C. Example barcodes are fictional. The small demo uses explicit ingredient mappings and measured quantities; it does not silently assume staples, substitute ingredients or invent density conversions. Its expiry bookkeeping is not a food-safety assessment. The CLI is not a read-only inspector for retained source databases.
-
-For a phone on the same network, camera access needs HTTPS with a certificate trusted by that phone and valid for the server's address. The local server accepts `--cert certificate.pem --key private-key.pem`; configure trust or a suitable HTTPS reverse proxy deliberately. Plain HTTP to a LAN address is insufficient. Do not expose the unauthenticated Python prototype to the public internet. Local-server connectivity, browser/PWA offline behaviour and real camera acceptance are separate concerns.
-
-### Source, release and further reading
-
-- [Documentation index](docs/README.md): current guides and specialist evidence.
-- [Maintainer guide](docs/maintainer.md) and [operations](docs/operations.md): setup, source/configuration boundaries and release procedure.
-- [Source acceptance contract](docs/source-acceptance-contract.md) and [curation architecture](docs/curation-architecture.md): source rights, original data, qualified projections and publication boundaries.
-- [Common data contract](contracts/corpus/common-data-contract.json): shared identities, source assertions, quantities, citations and private/public distinctions.
-- [Internationalization](docs/i18n.md): interface and source languages, original text and explicit fallback. Arabic remains a preview, not a fully translated release.
-- [Private portability contract](docs/schema/private-portability-v1.md): the bounded source implementation and remaining identity, consent, custody and restore dependencies.
-- [Historical product review](docs/product-review-status.md) and [acceptance register](docs/acceptance-register.md): dated evidence and limitations, not certification of the current runtime.
-
-Source licences and per-record attribution remain attached to the data; normalization does not relicense it. Credentials, private customer records and raw datasets do not belong in this repository. Health interpretation, high-risk dietary claims and physical-device reliability require evidence beyond source code and automated fixtures.
+Use the source contract for current rights, provenance and publication boundaries. The [documentation archive](docs/archive/README.md) retains source-programme records only when an exact historical identifier or compatibility check requires them.
 
 ## Developer delivery
 
