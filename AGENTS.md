@@ -115,3 +115,8 @@ integrated the shared worker directions and standalone validation fixes into
 base and the version 4 existing-PR contract for independently reviewed exact-source
 cloud validation of explicit Foo-independent scope. Unknown/Foo-dependent scope
 and historical bindings retain Windmill. No host configuration is changed.
+
+## Documentation lookup
+
+Use the [instruction and decision index](docs/agents/index.md) for scoped references.
+All applicable project requirements and holds remain in force.
