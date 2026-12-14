@@ -40,5 +40,3 @@ For white-room restart, reconstruct the selected task from current accepted Git
 and Linear, reconcile retained work/checkpoints and original operation receipts,
 then obtain fresh admission. Reuse accepted recovery evidence without replaying
 superseded work or reclassifying protected data as a product prerequisite.
-Local policy 1.2.3 and its manifest are preserved unchanged in
-`history/` as dated evidence; they are not current startup instructions.

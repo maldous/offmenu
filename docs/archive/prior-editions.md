@@ -9,6 +9,7 @@ Use only for a scoped comparison against the original revision.
 | [`docs/README.md`](https://github.com/maldous/offmenu/blob/a671ae2f3f7457d52ba69b048d4dc4ddc0c8335f/docs/README.md) | `7764a81e4c674d172ec010bbef0230cd4ade2449` |
 | [`docs/acceptance-register.md`](https://github.com/maldous/offmenu/blob/a671ae2f3f7457d52ba69b048d4dc4ddc0c8335f/docs/acceptance-register.md) | `5e0f8497c1f87c6dab5b59d24db9c994be79b608` |
 | [`docs/adr/0001-repository-standard-and-delivery-boundaries.md`](https://github.com/maldous/offmenu/blob/a671ae2f3f7457d52ba69b048d4dc4ddc0c8335f/docs/adr/0001-repository-standard-and-delivery-boundaries.md) | `0558ce79a5b24f12974c1223f468930bad01602d` |
+| [`docs/agents/uif-worker-policy.md`](https://github.com/maldous/offmenu/blob/a671ae2f3f7457d52ba69b048d4dc4ddc0c8335f/docs/agents/uif-worker-policy.md) | `0f13856aa8b19a3eff1f31de1ebf413091af5a35` |
 | [`docs/better-auth-foundation.md`](https://github.com/maldous/offmenu/blob/a671ae2f3f7457d52ba69b048d4dc4ddc0c8335f/docs/better-auth-foundation.md) | `7bb54d334accd4c3ab8d4222854c9f34f6469492` |
 | [`docs/better-auth-runtime-seam.md`](https://github.com/maldous/offmenu/blob/a671ae2f3f7457d52ba69b048d4dc4ddc0c8335f/docs/better-auth-runtime-seam.md) | `b143ba33bd2398420ac7d8dd36d6145a424fe11f` |
 | [`docs/cache-custody-summary-profile.md`](https://github.com/maldous/offmenu/blob/a671ae2f3f7457d52ba69b048d4dc4ddc0c8335f/docs/cache-custody-summary-profile.md) | `b31eb4413b286c9e3eb22dfe554788ad664de26f` |
