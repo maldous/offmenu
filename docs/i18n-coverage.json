@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
+  "messages": 4050,
   "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "arabicMissing": 3475,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -12007,6 +12007,27 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Invalid personal file endpoint": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid personal file size": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid personal row count": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Invalid photo bounds": {
       "sources": [
         "apps/web/server/off-photos.mjs"
@@ -12242,6 +12263,13 @@
     "Invalid revision.": {
       "sources": [
         "apps/web/server/handler.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid row selection": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -16371,9 +16399,44 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Personal export exceeds file limit": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Personal file owner mismatch": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Personal file scope mismatch": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Personal import denied": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Personal integration": {
       "sources": [
         "apps/web/server/integrations.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Personal preview closed": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -20511,6 +20574,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Select personal record kinds": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Select the exact reviewed USDA result on this device. It stays in this tab’s memory. No upload, persistence or live fallback.": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
@@ -24285,6 +24355,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Unexpected personal record kind": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Unexpected preference field": {
       "sources": [
         "apps/web/src/meal-preference-model.js"
@@ -24717,6 +24794,13 @@
     "Unsupported record type": {
       "sources": [
         "apps/web/server/health-import-owner28.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Unsupported row selection": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -27693,6 +27777,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "offmenu.personal-food/1": {
+      "sources": [
+        "apps/web/server/personal-food-file.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "offmenu.snapshot.": {
       "sources": [
