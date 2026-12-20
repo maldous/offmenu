@@ -11,7 +11,7 @@ import {pathToFileURL} from 'node:url';
 const source=readFileSync(process.env.OFFMENU_APP_SOURCE||new URL('../../apps/web/src/app.js',import.meta.url),'utf8');
 const moduleURL=(variable,name)=>process.env[variable]?pathToFileURL(process.env[variable]).href:new URL('../../apps/web/src/'+name,import.meta.url).href;
 const {planSummary,NUTRIENTS}=await import(moduleURL('OFFMENU_MENU_MODULE','menu-model.js'));
-const {rankedMenus,householdPortions}=await import(moduleURL('OFFMENU_HOUSEHOLD_MODULE','household-model.js'));
+const {rankedMenus,householdPortions,groupSuitability,householdDayDecision}=await import(moduleURL('OFFMENU_HOUSEHOLD_MODULE','household-model.js'));
 const {quantified}=await import(moduleURL('OFFMENU_INGREDIENT_MODULE','ingredients.js'));
 function declaration(name,end){
  const marker='function '+name+'(';
@@ -39,7 +39,7 @@ function harness({people=members,mapped=true,recipeCount=1}={}){
  // values. No source-local DTO identity or product name establishes this join.
  const products={'synthetic-product':{name:'Rice',product_quantity:500,product_quantity_unit:'g',nutrition_data_per:'100g',nutriments:{proteins_100g:7}}};
  const store=new Map();let dirty=0;
- const ctx={$,recipeLibrary:null,profile:{members:plain(people),units:'metric',plan:[]},recipes:Array.from({length:recipeCount},(_,i)=>({...plain(recipe),id:recipeCount===1?recipe.id:recipe.id+':'+i})),products,absentDiners:new Set(),selections:[],PROFILE:'synthetic-profile',crypto:webcrypto,NUTRIENTS,planSummary,rankedMenus,householdPortions,quantified,
+ const ctx={$,requestIdentity:{owner:null},groupSuitability,recipeLibrary:null,profile:{members:plain(people),units:'metric',plan:[]},recipes:Array.from({length:recipeCount},(_,i)=>({...plain(recipe),id:recipeCount===1?recipe.id:recipe.id+':'+i})),products,absentDiners:new Set(),selections:[],PROFILE:'synthetic-profile',crypto:webcrypto,NUTRIENTS,planSummary,rankedMenus,householdPortions,quantified,
   document,appendRecipeIngredientCoverage,
   today:()=>date,menuInventory:()=>inventory,normalizeSearchText:s=>String(s).toLowerCase(),multilingualSearchText:r=>r.title.toLowerCase(),normalize:s=>String(s).toLowerCase(),locationKey:()=>'',
   setLocalizedText:(el,text,values={})=>{el.textContent=String(text).replace(/\{(v\d+)\}/g,(_,k)=>String(values[k]));},t:(s,values={})=>String(s).replace(/\{(v\d+)\}/g,(_,k)=>String(values[k])),getLanguage:()=> 'en',
@@ -97,3 +97,49 @@ test('anonymous measured menu keeps no invented household identity',()=>{
  h.$('show-all-meals').checked=true;h.ctx.findMeals();
  assert.equal(h.$('meals').children.length,130);
  });
+
+test('a menu card rechecks the current diner rules and the account before saving', () => {
+ const h=harness();
+ const button=h.$('meals').children[0].children.find(el=>el.tag==='button'&&el.className==='coral');
+ h.ctx.profile.members[0].advisors=['dairy-free'];
+ button.onclick();
+ assert.equal(h.ctx.profile.plan.length,0);
+ const held=h.$('meals').children[0];
+ assert.ok(held.children.find(el=>el.tag==='button'&&el.className==='coral').disabled);
+ assert.ok(held.children.some(el=>el.textContent?.includes('Unknown dietary evidence for dairy-free: rice')));
+ h.ctx.profile.members[0].advisors=[];
+ h.ctx.requestIdentity={owner:'another-synthetic-account'};
+ button.onclick();
+ assert.equal(h.store.size,0);
+});
+
+test('Generate Day exposes the withheld recipe and alternative without saving its private reasons', () => {
+ const h=harness({people:[{id:'test-diner',name:'Test diner',portion:1,advisors:['dairy-free']}]});
+ const held={...h.ctx.recipes[0],servingsUnknown:true};
+ h.ctx.recipes=[held];
+ let saved=0,view='';
+ Object.assign(h.ctx,{householdDayDecision,unexpiredInventory:()=>[],persistProfile:()=>saved++,setView:v=>{view=v;}});
+ const start=source.indexOf("$('generate-day').onclick=");
+ const end=source.indexOf('\n};',start);
+ assert.ok(start>=0&&end>start);
+ vm.runInContext(source.slice(start,end+3),h.ctx);
+ h.$('generate-day').onclick();
+ const note=h.$('household-plan-note');
+ const [details,browse]=note.children;
+ const reason=details.children[1].children[0].textContent;
+ for(const part of ['Test diner',held.title,'dairy-free','Source yield is unknown'])assert.ok(reason.includes(part));
+ assert.equal(saved,0);
+ assert.equal(h.ctx.profile.plan.length,0);
+ browse.onclick();
+ assert.equal(view,'meals');
+ h.ctx.profile.members[0].advisors=[];
+ h.ctx.recipes.push({...held,id:'measured',servingsUnknown:false});
+ for(const day of ['2026-11-22','2026-11-23']){
+  h.$('plan-date').value=day;
+  h.$('generate-day').onclick();
+ }
+ assert.deepEqual(plain(h.ctx.profile.plan.map(row=>[row.date,row.recipeId,row.memberIds])),
+  [['2026-11-22','measured',['test-diner']],['2026-11-23','measured',['test-diner']]]);
+ assert.equal(saved,2);
+ assert.ok(!JSON.stringify(h.ctx.profile.plan).includes('Source yield'));
+});

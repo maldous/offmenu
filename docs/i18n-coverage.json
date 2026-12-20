@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
+  "messages": 4042,
   "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "arabicMissing": 3467,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -106,13 +106,6 @@
     " Labelled derived form: ": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
-    },
-    " No compatible menu found for ": {
-      "sources": [
-        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -5407,6 +5400,13 @@
       "classification": "heuristic-candidate"
     },
     "Choose an item to correct on the final receipt.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Choose another meal": {
       "sources": [
         "apps/web/src/app.js"
       ],
@@ -14221,7 +14221,7 @@
         "apps/web/src/app.js"
       ],
       "arabic": false,
-      "classification": "heuristic-candidate"
+      "classification": "explicit-ui"
     },
     "Needs review": {
       "sources": [
@@ -19305,6 +19305,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Review withheld meals": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Review your receipt, update that shelf, then find a meal that starts with what you have.": {
       "sources": [
         "apps/web/assets/index.html",
@@ -21953,6 +21960,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Source recipe needs review": {
+      "sources": [
+        "apps/web/src/household-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Source record ID": {
       "sources": [
         "apps/web/src/data-ui.js"
@@ -22091,6 +22105,13 @@
     "Source value unknown": {
       "sources": [
         "apps/web/src/source-field-page-presenter.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Source yield is unknown": {
+      "sources": [
+        "apps/web/src/household-model.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -24442,6 +24463,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Unknown dietary evidence for ": {
+      "sources": [
+        "apps/web/src/household-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Unknown ingredient evidence: ": {
       "sources": [
         "apps/web/src/household-model.js"
@@ -24503,6 +24531,13 @@
     "Unknown source": {
       "sources": [
         "apps/web/server/provider-data.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Unknown source quantity: ": {
+      "sources": [
+        "apps/web/src/household-model.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
