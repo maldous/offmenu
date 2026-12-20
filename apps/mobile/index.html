@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>OffMenu · Pantry</title>
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./phone.css">
+  <script type="module" src="./phone.js"></script>
+</head>
+<body>
+  <main class="phone-pantry">
+    <header><span class="brand">offmenu.</span><h1>Receive groceries</h1></header>
+    <p data-i18n="Guest pantry · saved in this browser.">Guest pantry · saved in this browser.</p>
+    <label for="language" data-i18n="Interface language">Interface language</label>
+    <select id="language" data-ui-language><option value="en" lang="en">English</option><option value="ar" lang="ar">العربية</option></select>
+    <form id="receive">
+      <label for="photo" data-i18n="Scan a barcode photo">Scan a barcode photo</label>
+      <input id="photo" type="file" accept="image/*" capture="environment">
+      <label for="barcode" data-i18n="Barcode">Barcode</label>
+      <input id="barcode" inputmode="numeric" pattern="[0-9]{4,32}" maxlength="32" dir="ltr" required>
+      <label for="shelf" data-i18n="Shelf / container">Shelf / container</label>
+      <input id="shelf" value="Pantry" maxlength="60" required>
+      <button>Receive one pack</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <h2>On your shelves</h2>
+    <ul id="inventory"></ul>
+    <a href="scanner-licenses.txt">Scanner licences</a>
+  </main>
+</body>
+</html>

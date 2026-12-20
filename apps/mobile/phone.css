@@ -1,0 +1,4 @@
+.phone-pantry { max-width: 34rem; margin: auto; padding: 1.5rem 1.25rem 2rem; padding: max(1.5rem, env(safe-area-inset-top)) 1.25rem max(2rem, env(safe-area-inset-bottom)); }
+.phone-pantry form { display: grid; gap: .5rem; padding-block: 1rem; }
+.phone-pantry li { overflow-wrap: anywhere; margin-block: .5rem; }
+.phone-pantry header { position: static; display: block; padding: 0; }

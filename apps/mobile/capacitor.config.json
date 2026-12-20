@@ -1,0 +1,5 @@
+{
+  "appId": "app.offmenu.guest",
+  "appName": "OffMenu",
+  "webDir": "../../dist/phone"
+}
