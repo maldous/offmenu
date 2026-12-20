@@ -3,7 +3,7 @@ import {weekDates} from './menu-model.js';
 import {validGTIN} from './scanner-model.js';
 import {shoppingItems,plannedShoppingRows} from './integrations.js';
 import {weekListId,shoppingState,shoppingList,blankList,validateShoppingLists,shoppingRow,
-  appendRows,removeRows,setCollected,parseShoppingLines} from './named-shopping.js';
+  stockReceiptOrigin,appendRows,removeRows,setCollected,parseShoppingLines} from './named-shopping.js';
 
 const $=id=>document.getElementById(id);
 function el(tag,content='') {const node=document.createElement(tag);node.textContent=content;return node;}
@@ -89,7 +89,7 @@ export function setupShopping({getData,canWrite=()=>false,getKitchenScope=()=>nu
     box.append(button('Confirm add to this list',handle(()=>change(pending.binding,(list)=>{
       if(draft!==pending)throw Error('This confirmation expired. Review your items again.');
       if(!pending.sourceCurrent())throw Error('The source items changed. Review them again.');
-      appendRows(list,pending.rows,{consolidate:merge.checked});
+      appendRows(list,pending.rows,{consolidate:merge.checked,stockReceipts:getData().profile.stockReceipts});
     },{after:()=>{
       $('shopping-name').value='';$('shopping-amount').value='';
     }}))),button('Cancel',()=>{draft=null;render();}));host.append(box);
@@ -211,7 +211,7 @@ export function setupShopping({getData,canWrite=()=>false,getKitchenScope=()=>nu
           for(const r of moved){
             const id=from.id.startsWith('week:')&&(r.id.startsWith('planned:')||r.id.startsWith('review:'))?crypto.randomUUID():r.id;
             if(to.rows.some(other=>other.id===id))throw Error('An item with this identity already exists in the destination.');
-            const receiptOrigin=r.receiptOrigin ?? {listId:from.id,rowId:r.id};
+            const receiptOrigin=stockReceiptOrigin(from.id,r);
             to.rows.push(shoppingRow({...r,receiptOrigin},id));
           }
         }else appendRows(to,moved);

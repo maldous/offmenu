@@ -1,3 +1,4 @@
+import {stockReceiptOrigin} from './named-shopping.js';
 import {pantrySummary, receivedLot, confirmReceived} from './pantry-workflow.js';
 
 const $ = id => document.getElementById(id);
@@ -35,7 +36,7 @@ export function openReceivedStock({rows, readCurrentRows, binding, state, curren
   for (const row of rows) {
     const group=document.createElement('fieldset'), legend=document.createElement('legend');
     legend.textContent=row.name+(row.amount?' · requested '+row.amount:''); group.append(legend);
-    const origin=row.receiptOrigin ?? {listId,rowId:row.id};
+    const origin=stockReceiptOrigin(listId,row);
     const prior=state().profile.stockReceipts?.find(item => item.listId===origin.listId && item.rowId===origin.rowId);
     if (prior) {
       const p=document.createElement('p'); p.textContent='Already received · '+prior.lot.quantity+' '+prior.lot.unit;

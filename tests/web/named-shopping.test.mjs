@@ -147,17 +147,23 @@ test('a package with unknown contents cannot reduce a measured count deficit',()
  assert.equal(shoppingItems(profile,[recipe],[{...lot,amountBasis:'manual'}],{},week)[0].quantity,1);
 });
 
-for(const planned of [false,true])test('receiving a '+(planned?'weekly planned':'manual')+' row survives moving it to another list',async t=>{
-  const {context,shopping,host,checklist,ids}=ui(t,{reviewReceived(rows,readCurrentRows,binding){
+function receivingUI(t){
+  const controls=ui(t,{reviewReceived(rows,readCurrentRows,binding){
     openReceivedStock({rows,readCurrentRows,binding,state:()=>context.data,current:()=>shopping.isCurrent(binding),
       verifyWrite:async()=>true,commit:({inventory,profile})=>Object.assign(context.data,{inventory,profile}),saved(){}});
   }});
+  const {shopping,context,ids}=controls;
   const originalOption=globalThis.Option;
   globalThis.Option=Element;
   t.after(()=>{globalThis.Option=originalOption;});
   for(const suffix of ['fields','form','preview','submit','back','status','cancel','']){
     ids.set(suffix?'stock-intake-'+suffix:'stock-intake',new Element('div'));
   }
+  return controls;
+}
+
+for(const planned of [false,true])test('receiving a '+(planned?'weekly planned':'manual')+' row survives moving it to another list',async t=>{
+  const {context,shopping,host,checklist,ids}=receivingUI(t);
   if(planned){
     context.data.recipes=[{id:'meal',title:'Soup',servings:1,ingredients:[{ingredient:'onion',quantity:100,unit:'g'}]}];
     context.data.profile.plan=[{date:week,recipeId:'meal',servings:1}];
@@ -192,4 +198,60 @@ for(const planned of [false,true])test('receiving a '+(planned?'weekly planned':
   await submit();await submit();
   assert.deepEqual(context.data.inventory,savedLots);
   assert.deepEqual(context.data.profile.stockReceipts,receipts);
+});
+
+for (const move of [false,true]) test('consolidation keeps a later purchase receivable '+
+    (move?'after moving the received row':'in the original list'), async t=>{
+  const {context,shopping,host,checklist,ids,confirm}=receivingUI(t);
+  context.data.profile.shoppingLists.lists[0].rows=[];
+  shopping.render();
+  async function add(amount){
+    ids.get('shopping-name').value='Rice';
+    ids.get('shopping-amount').value=amount+' g';
+    ids.get('shopping-add-form').onsubmit({preventDefault(){}});
+    host.find('label','Combine compatible measured items').children[0].checked=true;
+    await confirm();
+  }
+  function selectRow(index){
+    const box=checklist.children[index].find('label','Select Rice').children[0];
+    box.checked=true;box.onchange();
+  }
+  const submit=()=>ids.get('stock-intake-form').onsubmit({preventDefault(){}});
+  async function receive(index,amount){
+    selectRow(index);
+    await host.find('button','Receive selected').onclick();
+    const fields=ids.get('stock-intake-fields').children[0];
+    for(const [label,value] of [['Amount received',String(amount)],['Measured unit','g'],['Storage area','Pantry'],['Shelf or container','Shelf']]){
+      fields.find('label',label).children[0].value=value;
+    }
+    await submit();
+    assert.equal(ids.get('stock-intake-submit').textContent,'Confirm received stock');
+    await submit();
+  }
+  await add(100);
+  await receive(0,100);
+  const profile=()=>context.data.profile;
+  const originalReceipt=structuredClone(profile().stockReceipts[0]);
+  if(move){
+    host.find('label','Transfer amounts and units').children[0].checked=true;
+    host.find('label','Destination list').children[0].value='other';
+    await host.find('button','Move selected').onclick();
+    const picker=host.find('label','Shopping list').children[0];picker.value='other';picker.onchange();
+  }
+  await add(50);
+  assert.deepEqual(shopping.items().map(row=>row.quantity),[100,50]);
+  assert.deepEqual(context.data.inventory.map(lot=>lot.quantity),[100]);
+  await receive(1,50);
+  const receipts=structuredClone(profile().stockReceipts), lots=structuredClone(context.data.inventory);
+  assert.deepEqual(lots.map(lot=>[lot.quantity,lot.unit]),[[100,'g'],[50,'g']]);
+  assert.deepEqual(receipts.map(r=>r.lot),lots);
+  assert.deepEqual(receipts[0],originalReceipt);
+  assert.equal(receipts[1].rowId,shopping.items()[1].id);
+  assert.equal(receipts[1].listId,shopping.capture().listId);
+  await host.find('button','Receive selected').onclick();
+  assert.equal(ids.get('stock-intake-submit').disabled,true);
+  assert.match(ids.get('stock-intake-status').textContent,/already been received/);
+  await submit();await submit();
+  assert.deepEqual(context.data.inventory,lots);
+  assert.deepEqual(profile().stockReceipts,receipts);
 });

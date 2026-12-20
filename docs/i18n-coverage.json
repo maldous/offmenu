@@ -1771,7 +1771,8 @@
       "sources": [
         "apps/web/src/insights-model.js",
         "apps/web/src/integrations.js",
-        "apps/web/src/named-shopping-ui.js"
+        "apps/web/src/named-shopping-ui.js",
+        "apps/web/src/received-stock-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"

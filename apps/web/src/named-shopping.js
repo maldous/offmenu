@@ -102,7 +102,19 @@ export function setCollected(list,row,checked) {
   if(stored) stored.checked=checked;
   if(isPlanned(row.id)) list.checks=[...list.checks.filter(id=>id!==row.id),...(checked?[row.id]:[])];
 }
-export function appendRows(list,rows,{consolidate=false}={}) {
+export function stockReceiptOrigin(listId,row) {
+  return row.receiptOrigin ?? {listId,rowId:row.id};
+}
+
+export function appendRows(list,rows,{consolidate=false,stockReceipts=[]}={}) {
+  const receivedRows=new Set();
+  if(consolidate && stockReceipts.length){
+    const receiptIds=new Set(stockReceipts.map(receipt=>receipt.id));
+    for(const existing of list.rows){
+      const {listId,rowId}=stockReceiptOrigin(list.id,existing);
+      if(receiptIds.has(JSON.stringify([listId,rowId]))) receivedRows.add(existing.id);
+    }
+  }
   for(const input of rows){
     const row=shoppingRow(input);
     delete row.overrides;
@@ -110,7 +122,7 @@ export function appendRows(list,rows,{consolidate=false}={}) {
     if(row.sourceKey && list.rows.some(r=>r.sourceKey===row.sourceKey)) throw Error('This source item is already on this list.');
     // Preserve provenance, annotations and unknown quantities by keeping those rows separate.
     const compatible=consolidate && row.quantity>0 && !row.checked && !row.sourceKey && !row.sourceLotId && !row.lotDetails && list.rows.find(old=>
-      old.quantity>0 && !old.lotDetails && !old.checked && old.unit===row.unit && old.name.toLowerCase()===row.name.toLowerCase() &&
+      !receivedRows.has(old.id) && old.quantity>0 && !old.lotDetails && !old.checked && old.unit===row.unit && old.name.toLowerCase()===row.name.toLowerCase() &&
       ['recipe','aisle','shop','notes','alternative','source','sourceKey','sourceLotId','barcode'].every(key=>old[key]===row[key]));
     if(compatible) {
       const sum=compatible.quantity+row.quantity;
