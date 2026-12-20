@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
+  "messages": 4045,
   "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "arabicMissing": 3470,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -1697,6 +1697,7 @@
         "apps/web/src/pantry-duration-optimizer.js",
         "apps/web/src/product-visual-association.js",
         "apps/web/src/recipe-ingredient-coverage.js",
+        "apps/web/src/recipe-library-model.js",
         "apps/web/src/recipe-review.js",
         "apps/web/src/scanner-product-visuals.js",
         "apps/web/src/shelf-scanner.js",
@@ -1853,6 +1854,7 @@
     },
     "./recipe-library-model.js": {
       "sources": [
+        "apps/web/src/app.js",
         "apps/web/src/recipe-library-ui.js"
       ],
       "arabic": false,
@@ -8163,6 +8165,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Edit or duplicate personal recipe": {
+      "sources": [
+        "apps/web/src/recipe-library-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Edit preferences": {
       "sources": [
         "apps/web/src/app.js",
@@ -8502,6 +8511,13 @@
         "apps/web/src/recipe-library-model.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Enter a recipe name.": {
+      "sources": [
+        "apps/web/src/recipe-library-ui.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Enter a recipe search of at most 100 characters.": {
@@ -15530,13 +15546,6 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Open an editable kitchen before saving a recipe.": {
-      "sources": [
-        "apps/web/src/app.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Open camera scanner ▥": {
       "sources": [
         "apps/web/assets/index.html",
@@ -15638,6 +15647,13 @@
     "Open your account panel to download an encrypted backup.": {
       "sources": [
         "apps/web/src/owned-backup-account-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Open your private kitchen before saving a personal recipe.": {
+      "sources": [
+        "apps/web/src/app.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -18327,6 +18343,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Recipe name": {
+      "sources": [
+        "apps/web/src/recipe-library-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Recipe no longer available": {
       "sources": [
         "apps/web/src/app.js",
@@ -18753,6 +18776,13 @@
     "Removed from this checkout": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Reopen the current recipe before editing.": {
+      "sources": [
+        "apps/web/src/recipe-library-model.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -19764,6 +19794,14 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Save as new personal variant": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/recipe-library-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Save batch to my profile": {
       "sources": [
         "apps/web/assets/index.html"
@@ -19861,10 +19899,16 @@
     },
     "Save my reviewed recipe": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Save name": {
+      "sources": [
+        "apps/web/src/recipe-library-ui.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Save one private recipe using the owner’s current state revision.": {
@@ -23685,6 +23729,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "This recipe already exists.": {
+      "sources": [
+        "apps/web/src/recipe-library-model.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "This recipe has a cooked batch. Use Kitchen → Serve / after meal to keep stock and intake linked.": {
       "sources": [
@@ -27803,6 +27854,13 @@
       "sources": [
         "apps/web/server/care-community.mjs",
         "apps/web/server/recipe-community.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "personal:": {
+      "sources": [
+        "apps/web/src/recipe-library-model.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"

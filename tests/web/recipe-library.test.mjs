@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {matchRecipeStock,personallyReviewedRecipe,recipeJSONLD,recipeIngredientKey} from '../../apps/web/src/recipe-library-model.js';
+import {recipeForReview} from '../../apps/web/src/recipe-review.js';
+import {loadKitchenRecipes,persistPersonalRecipe,matchRecipeStock,personallyReviewedRecipe,recipeJSONLD,recipeIngredientKey} from '../../apps/web/src/recipe-library-model.js';
 const item=(amount=100,unit='g')=>({name:'rice',ingredientId:'rice',amount,unit,originalText:'100 g rice',optional:false,sourceQuantity:{value:100,unit:'g',original:'100 g rice',status:'parsed'}});
 const record=()=>({id:'world-recipes:recipe:test',kind:'recipe',countries:[],provenance:{sourceId:'world-recipes',visibility:'public',license:'CC BY-SA 4.0',licenseUrl:'https://creativecommons.org/licenses/by-sa/4.0/',url:'https://example.org/recipe',attribution:'Recipe author'},data:{name:'Rice',languages:['en'],yield:{value:null,unit:'portion'},ingredients:[item()],directions:['Boil rice.'],automaticPlanningEligible:false}});
 test('pantry quantities aggregate compatible lots and exclude unusable stock',()=>{
@@ -56,4 +57,29 @@ test('partial OCR extraction cannot claim pantry coverage or become a kitchen re
  const match=matchRecipeStock(r.data,[{ingredient:'rice',quantity:100,unit:'g'}]);
  assert.equal(match.quantitiesAvailable,false);assert.equal(match.coverage,0);assert.equal(match.incomplete,true);
  assert.throws(()=>personallyReviewedRecipe(r,{servings:1,ingredients:[{name:'rice',amount:100,unit:'g',optional:false}],confirmed:true}),/complete historical OCR/);
+});
+
+test('personal variants survive catalogue refresh and an edit to their sibling', () => {
+ const source = record();
+ const original = structuredClone(source);
+ const catalogue = [recipeForReview(source)];
+ const bytes = new Map();
+ const storage = {getItem:key => bytes.get(key), setItem:(key,value) => bytes.set(key,value)};
+ const key = 'offmenu-recipes-v1-user-test';
+ const reload = () => loadKitchenRecipes(storage,key,catalogue);
+ const variant = amount => personallyReviewedRecipe(source,{
+  servings:2, confirmed:true, ingredients:[{name:'rice',amount,unit:'g'}]
+ });
+ const first = variant(80), second = variant(120);
+ persistPersonalRecipe(storage,key,reload(),first);
+ persistPersonalRecipe(storage,key,reload(),second);
+ assert.deepEqual(reload(),[catalogue[0],first,second]);
+ assert.equal(new Set([source.id,first.id,second.id]).size,3);
+ for(const entry of [first,second])assert.equal(entry.provenance.personalReview.sourceRecipeId,source.id);
+ const loaded = reload();
+ const revised = {...loaded[1],title:'Rice for two'};
+ persistPersonalRecipe(storage,key,loaded,revised,loaded[1]);
+ assert.deepEqual(reload(),[catalogue[0],revised,second]);
+ assert.deepEqual(source,original);
+ assert.deepEqual(catalogue,[recipeForReview(original)]);
 });

@@ -46,7 +46,7 @@ allergen or food-safety certification follows from a match.
 
 ## Review a recipe for your kitchen
 
-You need an editable kitchen to save a personal recipe. Viewing shared recipes
+You need your private kitchen to save a personal recipe. Viewing shared recipes
 does not itself give you permission to edit a kitchen.
 
 1. Choose **Read recipe & review quantities**. Read **Source instructions** and
@@ -60,12 +60,13 @@ does not itself give you permission to edit a kitchen.
    source recipes may describe another scaling rule.
 5. Select the confirmation stating that you have reviewed ingredient identities,
    measurements, yield and instructions and choose linearly scalable quantities.
-6. Choose **Save my reviewed recipe**. A successful callback displays
+6. Choose **Save as new personal variant**. A successful callback displays
    **Your reviewed recipe is saved in this kitchen.** This guide does not verify
    hosted persistence, account synchronization or another device's copy.
 
-Your review creates a personal recipe and retains source provenance; it does not
-edit the original source. Personal review is not independent dietary
+Each variant keeps its own identity and the original source credit. In the menu
+list, open **Edit or duplicate personal recipe**, enter a recipe name, and choose
+**Save name** to edit that entry or **Save as new personal variant** to keep both. Personal review is not independent dietary
 certification.
 
 Historical OCR candidates can have incomplete ingredient extraction. For those

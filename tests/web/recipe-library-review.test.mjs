@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {setupRecipeLibrary} from '../../apps/web/src/recipe-library-ui.js';
+import {loadKitchenRecipes,persistPersonalRecipe} from '../../apps/web/src/recipe-library-model.js';
+import {appendPersonalRecipeActions,setupRecipeLibrary} from '../../apps/web/src/recipe-library-ui.js';
 
 class Element {
   children = [];
@@ -25,7 +26,7 @@ class Element {
   }
 }
 
-function fixture(t) {
+function fixture(t, saveRecipe) {
   const elements = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, new Element());
@@ -49,7 +50,7 @@ function fixture(t) {
       records:query === 'withdrawn' ? [] : [record], nextCursor:null});
   });
   const saved = [];
-  const ui = setupRecipeLibrary({inventory:() => [], saveRecipe:recipe => saved.push(recipe)});
+  const ui = setupRecipeLibrary({inventory:() => [], saveRecipe:saveRecipe || (recipe => saved.push(recipe))});
   const get = name => element('world-recipe-' + name);
   async function search(query) {
     get('query').value = query;
@@ -98,4 +99,38 @@ test('a late open and a detached same-ID result cannot select or save a replacem
   assert.equal(get('dialog').open, true);
   save();
   assert.deepEqual(saved.map(r => r.provenance.attribution), ['replacement']);
+});
+
+test('review saves separate portions, and the personal editor renames or duplicates after reload', async t => {
+ const bytes = new Map();
+ const storage = {getItem:key => bytes.get(key), setItem:(key,value) => bytes.set(key,value)};
+ const key = 'offmenu-recipes-v1';
+ const reload = () => loadKitchenRecipes(storage,key,[]);
+ let recipes = reload();
+ const persist = (recipe,original) => { recipes = persistPersonalRecipe(storage,key,recipes,recipe,original); };
+ const {search,reviewButton,get,save} = fixture(t,persist);
+ await search('credited source');
+ for(const servings of [2,4]){
+  await reviewButton().onclick();
+  get('yield').value = servings;
+  save();
+  get('close').onclick();
+ }
+ recipes = reload();
+ assert.deepEqual(recipes.map(r=>r.servings),[2,4]);
+ const [first,second] = recipes;
+ const card = new Element();
+ appendPersonalRecipeActions(card, first, persist, assert.fail);
+ const [,label,rename,duplicate] = card.children[0].children;
+ label.children[0].value = 'Family rice';
+ duplicate.onclick();
+ label.children[0].value = 'Weeknight rice';
+ rename.onclick();
+ const [edited,sibling,copy] = reload();
+ assert.equal(edited.title,'Weeknight rice');
+ assert.equal(edited.id,first.id);
+ assert.deepEqual(sibling,second);
+ assert.equal(copy.title,'Family rice');
+ assert.equal(new Set([edited.id,sibling.id,copy.id]).size,3);
+ assert.deepEqual(copy.provenance,first.provenance);
 });
