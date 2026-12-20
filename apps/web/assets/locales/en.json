@@ -4,6 +4,7 @@
   "\n     ON CONFLICT(session_id,realm,epoch,operation_id) DO NOTHING": "\n     ON CONFLICT(session_id,realm,epoch,operation_id) DO NOTHING",
   "\nAlways check the package for allergens.": "\nAlways check the package for allergens.",
   "\nReported allergens: ": "\nReported allergens: ",
+  " (gross recipe requirement)": " (gross recipe requirement)",
   " (quantity needs review)": " (quantity needs review)",
   " (synthetic fixture)": " (synthetic fixture)",
   " - VALIDATE_STATUS ": " - VALIDATE_STATUS ",
