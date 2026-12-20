@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
+  "messages": 4118,
   "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "arabicMissing": 3543,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -1177,6 +1177,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "../src/dated-planner.js": {
+      "sources": [
+        "apps/web/server/state.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "../src/evidence-model.js": {
       "sources": [
         "apps/web/server/business-identity-owner27.mjs",
@@ -1485,6 +1492,21 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "./dated-planner-ui.js": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./dated-planner.js": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "./documents.js": {
       "sources": [
         "apps/web/src/app.js"
@@ -1556,6 +1578,7 @@
         "apps/web/src/cooking-model.js",
         "apps/web/src/data-ui.js",
         "apps/web/src/data-workspace.js",
+        "apps/web/src/dated-planner-ui.js",
         "apps/web/src/documents.js",
         "apps/web/src/freshness-ui.js",
         "apps/web/src/health-model.js",
@@ -1674,6 +1697,8 @@
       "sources": [
         "apps/web/src/app.js",
         "apps/web/src/cooking-model.js",
+        "apps/web/src/dated-planner-ui.js",
+        "apps/web/src/dated-planner.js",
         "apps/web/src/documents.js",
         "apps/web/src/household-model.js",
         "apps/web/src/insights-model.js",
@@ -1894,6 +1919,15 @@
       "sources": [
         "apps/web/src/app.js",
         "apps/web/src/insights-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./saved-recipe-reference.js": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/dated-planner.js",
+        "apps/web/src/menu-model.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -2747,6 +2781,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "A shared template needs a dated recipe edition.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "A short pulse after each scan.": {
       "sources": [
         "apps/web/assets/index.html",
@@ -3162,6 +3203,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Add entry": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Add household member +": {
       "sources": [
         "apps/web/assets/index.html"
@@ -3179,6 +3227,13 @@
     "Add matching ingredients to your kitchen.": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Add meal types: {v0}": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -3220,12 +3275,26 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Add planned meal": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Add recipe for review": {
       "sources": [
         "apps/web/src/data-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Add template meal": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Add these {v0} scanned items to the shelf’s existing stock?": {
       "sources": [
@@ -4525,7 +4594,7 @@
     "Breakfast": {
       "sources": [
         "apps/web/assets/index.html",
-        "apps/web/server/state.mjs",
+        "apps/web/src/dated-planner.js",
         "apps/web/src/insights-model.js",
         "apps/web/src/locales/ar.js",
         "apps/web/src/plan-template-model.js"
@@ -4569,6 +4638,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Browse saved recipes": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Browse source ↗": {
       "sources": [
         "apps/web/src/data-ui.js"
@@ -4589,6 +4665,14 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Build template from scratch": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Bulk API / reuse terms not verified": {
       "sources": [
@@ -4778,6 +4862,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Calendar view": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Camera": {
@@ -5160,6 +5251,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Check meal type and portions.": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/dated-planner.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Check measurement units": {
       "sources": [
         "apps/web/server/health-import-owner28.mjs",
@@ -5202,6 +5301,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Check the prep note.": {
+      "sources": [
+        "apps/web/src/dated-planner.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Check your email for recovery instructions.": {
       "sources": [
@@ -5327,6 +5433,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Choose a new template name.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Choose a new week": {
       "sources": [
         "apps/web/src/plan-template-model.js"
@@ -5355,6 +5468,14 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Choose a saved recipe.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js",
+        "apps/web/src/dated-planner.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Choose a setup, then open the camera.": {
       "sources": [
         "apps/web/assets/index.html",
@@ -5381,6 +5502,27 @@
     "Choose a supported namespace and barcode hint.": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Choose a template.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Choose a valid date range.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Choose a valid meal date.": {
+      "sources": [
+        "apps/web/src/dated-planner.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -5427,6 +5569,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Choose meals within one year of the start.": {
+      "sources": [
+        "apps/web/src/dated-planner.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Choose mode": {
       "sources": [
@@ -5499,6 +5648,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Choose unique meal types.": {
+      "sources": [
+        "apps/web/src/dated-planner.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Choose unit": {
       "sources": [
@@ -5595,6 +5751,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Clear selection": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Clear this device’s account copy? Cloud data stays available. Export pending changes first.": {
       "sources": [
         "apps/web/src/app.js"
@@ -5629,6 +5792,7 @@
     },
     "Close": {
       "sources": [
+        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -6205,6 +6369,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Confirm": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Confirm & finish": {
@@ -7266,6 +7437,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Day": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Day to plan": {
       "sources": [
         "apps/web/assets/index.html"
@@ -7620,8 +7798,8 @@
     "Dinner": {
       "sources": [
         "apps/web/assets/index.html",
-        "apps/web/server/state.mjs",
         "apps/web/src/cooking-model.js",
+        "apps/web/src/dated-planner.js",
         "apps/web/src/household-model.js",
         "apps/web/src/insights-model.js",
         "apps/web/src/insights-ui.js",
@@ -7881,12 +8059,26 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Download selected shopping list": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Download source recipe as JSON-LD": {
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Download template": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Download your account backup as an encrypted file. Kitchen backups below are separate.": {
@@ -8136,6 +8328,7 @@
     "Edit": {
       "sources": [
         "apps/web/src/care-ui.js",
+        "apps/web/src/dated-planner-ui.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -8162,6 +8355,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Edit planned meal": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Edit preferences": {
       "sources": [
@@ -8467,6 +8667,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Enter a meal title.": {
+      "sources": [
+        "apps/web/src/dated-planner.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Enter a measured basket using the JSON contract. Volume requires density; count requires unit mass; nutrient evidence requires its state, basis, source and definition. Unknown quantities never become invented national nutrition totals.": {
       "sources": [
         "apps/web/assets/data-workspace.html"
@@ -8628,6 +8835,13 @@
     "Entry outside source week": {
       "sources": [
         "apps/web/src/plan-template-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Entry type": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -10011,6 +10225,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "From": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "From your shopping bag to its new home.": {
       "sources": [
         "apps/web/src/app.js",
@@ -10895,6 +11116,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Import template into this kitchen": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Import unified JSON, OFF or USDA JSON, or map CSV columns. Private to your account; no public redistribution.": {
@@ -11861,12 +12089,28 @@
     },
     "Invalid meal plan.": {
       "sources": [
-        "apps/web/server/state.mjs"
+        "apps/web/server/state.mjs",
+        "apps/web/src/dated-planner-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
     },
     "Invalid member metric.": {
+      "sources": [
+        "apps/web/server/state.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid menu template.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js",
+        "apps/web/src/dated-planner.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid menu templates.": {
       "sources": [
         "apps/web/server/state.mjs"
       ],
@@ -12253,6 +12497,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Invalid saved recipe reference.": {
+      "sources": [
+        "apps/web/src/dated-planner.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Invalid saved records response": {
       "sources": [
         "apps/web/src/saved-price-observations.js"
@@ -12411,6 +12662,13 @@
     "Invalid target IDs": {
       "sources": [
         "apps/web/src/plan-template-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid template day.": {
+      "sources": [
+        "apps/web/src/dated-planner.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -12659,6 +12917,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Keep meal types used in the plan.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Keep scanning": {
       "sources": [
@@ -13367,7 +13632,7 @@
     "Lunch": {
       "sources": [
         "apps/web/assets/index.html",
-        "apps/web/server/state.mjs",
+        "apps/web/src/dated-planner.js",
         "apps/web/src/insights-model.js",
         "apps/web/src/locales/ar.js",
         "apps/web/src/plan-template-model.js"
@@ -13582,6 +13847,7 @@
     "Meal": {
       "sources": [
         "apps/web/assets/index.html",
+        "apps/web/src/dated-planner-ui.js",
         "apps/web/src/documents.js",
         "apps/web/src/insights-ui.js",
         "apps/web/src/locales/ar.js"
@@ -13592,6 +13858,13 @@
     "Meal / person": {
       "sources": [
         "apps/web/src/documents.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Meal date": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -13626,6 +13899,28 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Meal type already occupied": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Meal types and order": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Meal types in order, separated by commas": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Meal-plan shopping list": {
       "sources": [
@@ -13946,6 +14241,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Month": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Monthly comment contribution limit reached.": {
       "sources": [
         "apps/web/server/recipe-community.mjs"
@@ -14115,6 +14417,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Name the template and select up to 100 meals.": {
+      "sources": [
+        "apps/web/src/dated-planner.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Name unavailable": {
       "sources": [
@@ -15516,6 +15825,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Open an editable kitchen and review the selection again.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Open an editable kitchen before adding recipes.": {
       "sources": [
         "apps/web/src/app.js"
@@ -15531,6 +15847,13 @@
       "classification": "explicit-ui"
     },
     "Open an editable kitchen before saving a recipe.": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Open an editable kitchen before saving.": {
       "sources": [
         "apps/web/src/app.js"
       ],
@@ -15597,6 +15920,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Open recipe": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Open recipe details": {
       "sources": [
@@ -16568,6 +16898,7 @@
     },
     "Portions": {
       "sources": [
+        "apps/web/src/dated-planner-ui.js",
         "apps/web/src/documents.js",
         "apps/web/src/insights-ui.js",
         "apps/web/src/locales/ar.js"
@@ -16649,6 +16980,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Prep note": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Prepare these synthetic example ingredients.": {
       "sources": [
         "apps/web/src/lifecycle-fixture.js"
@@ -16691,6 +17029,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Preview copy": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Preview document": {
       "sources": [
         "apps/web/assets/index.html"
@@ -16705,6 +17050,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Preview move": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Preview public post": {
       "sources": [
         "apps/web/src/care-ui.js"
@@ -16718,6 +17070,13 @@
         "apps/web/src/recipe-community-ui.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Preview template": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Preview your message before sending.": {
@@ -16779,6 +17138,13 @@
       "classification": "heuristic-candidate"
     },
     "Print / Save PDF ↓": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Print selected": {
       "sources": [
         "apps/web/assets/index.html"
       ],
@@ -18328,9 +18694,17 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Recipe missing from this kitchen.": {
+      "sources": [
+        "apps/web/src/dated-planner.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Recipe no longer available": {
       "sources": [
         "apps/web/src/app.js",
+        "apps/web/src/dated-planner-ui.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -19232,6 +19606,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Review target dates": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Review the comment before submitting.": {
       "sources": [
         "apps/web/src/locales/ar.js",
@@ -19301,6 +19682,13 @@
     "Review translation report": {
       "sources": [
         "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Review unmeasured ingredients and unavailable recipes.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -19917,6 +20305,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Save selected as template": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Save service choices": {
       "sources": [
         "apps/web/src/services-ui.js"
@@ -19930,6 +20325,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Save template in this kitchen": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Save these reviewed AI settings?": {
       "sources": [
@@ -20067,6 +20469,20 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Saved template": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Saved template {v0}": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Saved to cloud. Automatic saving continues.": {
       "sources": [
@@ -20483,6 +20899,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Select": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Select a recipe record": {
       "sources": [
         "apps/web/src/recipe-review.js"
@@ -20511,6 +20934,27 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Select date range": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Select recipe": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Select the current meals again.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Select the exact reviewed USDA result on this device. It stays in this tab’s memory. No upload, persistence or live fallback.": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
@@ -20518,6 +20962,13 @@
       ],
       "arabic": true,
       "classification": "explicit-ui"
+    },
+    "Select up to 100 meals.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Selected ": {
       "sources": [
@@ -20696,6 +21147,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Selected meals and reusable menus": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Selected observation availability and ordered role reasons": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -20716,6 +21174,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Selected recipe": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Selected search": {
       "sources": [
@@ -20762,6 +21227,13 @@
     "Selected source reference invalid": {
       "sources": [
         "apps/web/src/scanner-identity-v2.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Selection": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -21040,6 +21512,13 @@
       "classification": "heuristic-candidate"
     },
     "Share / copy list ↗": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Share selected": {
       "sources": [
         "apps/web/assets/index.html"
       ],
@@ -21496,7 +21975,7 @@
     "Snack": {
       "sources": [
         "apps/web/assets/index.html",
-        "apps/web/server/state.mjs",
+        "apps/web/src/dated-planner.js",
         "apps/web/src/insights-model.js",
         "apps/web/src/locales/ar.js",
         "apps/web/src/plan-template-model.js"
@@ -23420,6 +23899,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Target date": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Target topic ID": {
       "sources": [
         "apps/web/src/care-ui.js"
@@ -23444,6 +23930,14 @@
     "Taste preferences require an existing member in your signed-in private account.": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Template name": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/dated-planner-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -23518,6 +24012,20 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "The plan changed. Preview again.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "The planned entry changed. Open it again.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "The retained scanner could not open in this tab. Nothing was added to inventory.": {
       "sources": [
         "apps/web/src/app.js"
@@ -23528,6 +24036,20 @@
     "The scanner item is saved. Browser cleanup failed; this handoff will not be added again.": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "The selected recipe changed. Select it again.": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "The selected recipe is no longer available in this edition.": {
+      "sources": [
+        "apps/web/src/saved-recipe-reference.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -23779,6 +24301,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Through": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Through date": {
       "sources": [
         "apps/web/assets/index.html"
@@ -23809,7 +24338,8 @@
     },
     "Title": {
       "sources": [
-        "apps/web/src/care-ui.js"
+        "apps/web/src/care-ui.js",
+        "apps/web/src/dated-planner-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -24269,6 +24799,13 @@
       ],
       "arabic": false,
       "classification": "explicit-ui"
+    },
+    "Undo cooking before editing this plan": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
     },
     "Undo last": {
       "sources": [
@@ -25282,6 +25819,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Week": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Week architect": {
       "sources": [
         "apps/web/src/insights-model.js"
@@ -25767,13 +26311,6 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Your daily & weekly menu.": {
-      "sources": [
-        "apps/web/assets/index.html"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
-    },
     "Your entered use-by date": {
       "sources": [
         "apps/web/assets/index.html"
@@ -25855,6 +26392,13 @@
     "Your kitchen, connected.": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Your meal calendar.": {
+      "sources": [
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -27629,6 +28173,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "offmenu-menu.json": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "offmenu-pantry.json": {
       "sources": [
         "apps/web/src/app.js"
@@ -27842,6 +28393,14 @@
     "precision ": {
       "sources": [
         "apps/web/src/scanner-three.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "prepared food": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js",
+        "apps/web/src/dated-planner.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -28239,6 +28798,20 @@
     "selected source product": {
       "sources": [
         "apps/web/src/product-visual-selector.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "selected-meals.txt": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "selected-shopping-list.txt": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -28884,6 +29457,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "{v0} meals selected": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "{v0} measured household meals ≈ {v1} complete days at {v2} meals/day. Repeated-menu lower bound from the current catalogue; it does not establish a nutritionally complete diet.{v3}": {
       "sources": [
         "apps/web/src/app.js"
@@ -28894,6 +29474,13 @@
     "{v0} normalized records. {v1}": {
       "sources": [
         "apps/web/src/data-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "{v0} portions": {
+      "sources": [
+        "apps/web/src/dated-planner-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
