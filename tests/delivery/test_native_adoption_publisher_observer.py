@@ -16,6 +16,25 @@ import native_adoption_publisher_observer as o
 from test_native_adoption_assets import fixture
 
 class ObserverTests(unittest.TestCase):
+    def test_canonical_actor_records_prequalify_both_refs_and_never_translate(self):
+        operation={'version':1,'kind':'native-adoption-operation-v1'}
+        phase={'version':1,'kind':'native-adoption-phase-v1'}
+        opref={'path':'/sealed/operation.json','sha256':'a'*64}
+        phref={'path':'/sealed/phase.json','sha256':'b'*64}
+        for slot in (0,1):
+            for path in ('/etc/offmenu-publisher/config.json','/etc/../etc/offmenu-publisher/config.json'):
+                refs=copy.deepcopy([opref,phref]);refs[slot]['path']=path
+                with self.subTest(slot=slot,path=path),patch.object(o,'load_root') as load:
+                    with self.assertRaises(o.Refused):o.load_actor_records(*refs)
+                    load.assert_not_called()
+        with patch.object(o,'load_root',side_effect=[operation,phase]):
+            self.assertEqual(o.load_actor_records(opref,phref),(operation,phase))
+        for which in ('operation','phase'):
+            oldop=copy.deepcopy(operation);oldphase=copy.deepcopy(phase)
+            (oldop if which=='operation' else oldphase)['kind']='historical-unaccepted-kind'
+            with self.subTest(which=which),patch.object(o,'load_root',side_effect=[oldop,oldphase]):
+                with self.assertRaises(o.Refused):o.load_actor_records(opref,phref)
+
     @staticmethod
     def public(base):
         p=base['native_policy']

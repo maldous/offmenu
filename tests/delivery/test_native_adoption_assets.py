@@ -14,6 +14,50 @@ from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[2]/'tools/delivery'))
 import native_adoption_assets as a
 
+def canonical_current_fixture():
+    """Construct synthetic canonical V1 directly; never translate fixture()."""
+    observed={}
+    def ref(name,value=None):
+        raw=a.wire({} if value is None else value);path='/sealed/v1-'+name+'.json'
+        observed[path]=raw;return {'path':path,'sha256':a.sha(raw)}
+    scope={'repository':'synthetic/direct','projects':[{'project_id':'11111111-1111-4111-8111-111111111111',
+        'team_id':'22222222-2222-4222-8222-222222222222','roles':['delivery']}],
+        'allowed_paths':['src/direct.py'],'allowed_outcomes':['observe','prepare']}
+    epoch={'head':'a'*40,'tree':'b'*40};authority=ref('authority')
+    common={'owner':'synthetic-owner','project_scope':scope}
+    def record(name,**extra):return dict(version=1,kind='native-adoption-'+name+'-v1',**extra)
+    grants=[record('grant',id='grant-'+str(n),project_id=scope['projects'][0]['project_id'],role='delivery',
+        profile='test',authority=authority,permissions=['source-review'],source_constraints=ref('constraints'),
+        retained_fields={'ordinal':n,'unknown':['retained']}) for n in range(3)]
+    unit={'identifier':'unit-fixture','project_id':scope['projects'][0]['project_id'],'role':'delivery','identity':'1'*64,
+        'source':ref('unit-source'),'generation':'2'*64,'original_qualification':ref('original-qualification'),
+        'original_attempt':ref('original-attempt')}
+    package=ref('package')
+    template=record('review-template',**common,source=epoch,source_package=package,required_checks=['synthetic-check'],
+        original_units=[unit],authority=authority,retained_fields={'inert':'keep'},policy_grants_fingerprint=a.sha(a.wire(grants)))
+    tr=ref('template',template)
+    policy=record('policy',**common,source=epoch,new_work=record('new-work',grants=grants,authority=authority),
+        roles_profiles=[],review_template=tr,authority=authority,retained_fields={'inert':'keep'},
+        delivery_tail=record('delivery-tail',source=epoch,review_template_sha256=tr['sha256'],retained_fields={'inert':'keep'}))
+    pr=ref('policy',policy)
+    cfg=record('configuration',**common,source=epoch,source_package=package,policy=pr,review_template=tr,
+        runtime=ref('runtime'),authority=authority,retained_fields={'inert':'keep'})
+    cr=ref('configuration',cfg)
+    state=record('state',**common,configuration=cr,selected_units=[unit],whole_state_fingerprint='3'*64,
+        original_observation=ref('original-observation'),authority=authority)
+    sr=ref('state',state)
+    selection=record('selection',**common,configuration=cr,state=sr,selected_identifiers=['unit-fixture'],
+        rows=[{'identifier':'unit-fixture','fingerprint':'4'*64,'identity':unit['identity'],
+               'source':'5'*64,'generation':unit['generation']}],authority=authority)
+    semantics=[{'id':ident,'role':role,**{side:{key:{'synthetic':'retained'} for key in
+        'schema source scope_permissions validation review_publication outputs recovery'.split()} for side in ('current','required')}}
+        for ident,role in a._SEMANTIC_SLOTS]
+    facts=record('current-facts',**common,observed_at='2026-01-01T00:00:00Z',source=epoch,configuration=cr,policy=pr,
+        review_template=tr,state=sr,selection=ref('selection',selection),original_units=[unit],semantic_consumers=semantics,
+        authority=authority,provenance={'requirements':[ref('requirements')],'current_observations':[ref('observation')],
+        'construction':'direct-authoritative-v1','retained_fact_fingerprint':'6'*64})
+    return facts,observed
+
 def fixture(old_head='a'*40,new_head='b'*40,old_pin='1'*64,new_pin='2'*64,grants=3):
     """Root custody/provider/actual Host are NOT represented by this fixture."""
     owner='synthetic-owner';runtime='/sealed/runtime'
@@ -91,6 +135,50 @@ def fixture(old_head='a'*40,new_head='b'*40,old_pin='1'*64,new_pin='2'*64,grants
     return op,data,base,{'source_head':old_head,'source_tree':old['tree']}
 
 class AssetTests(unittest.TestCase):
+    def test_direct_canonical_current_facts_preserve_and_crossbind_template(self):
+        facts,observed=canonical_current_fixture()
+        out=a.qualify_current_facts(facts,observed=observed)
+        self.assertEqual([g['retained_fields']['ordinal'] for g in out['policy']['new_work']['grants']],[0,1,2])
+        altered=copy.deepcopy(out['review_template']);altered['retained_fields']['inert']='unrelated'
+        raw=a.wire(altered);observed[facts['review_template']['path']]=raw
+        with self.assertRaisesRegex(a.Refused,'observed_reference'):a.qualify_current_facts(facts,observed=observed)
+        facts['review_template']['sha256']=a.sha(raw)
+        with self.assertRaisesRegex(a.Refused,'current_template_policy_binding'):a.qualify_current_facts(facts,observed=observed)
+        facts,observed=canonical_current_fixture();cfg=json.loads(observed[facts['configuration']['path']])
+        cfg['version']=2;raw=a.wire(cfg);observed[facts['configuration']['path']]=raw;facts['configuration']['sha256']=a.sha(raw)
+        with self.assertRaisesRegex(a.Refused,'canonical_v1_configuration'):a.qualify_current_facts(facts,observed=observed)
+        facts,observed=canonical_current_fixture();facts['semantic_consumers'][0]['required'].pop('recovery')
+        with self.assertRaisesRegex(a.Refused,'semantic_axes'):a.qualify_current_facts(facts,observed=observed)
+
+    def test_canonical_v1_common_envelope_is_exact_and_does_not_convert(self):
+        # Envelope-only synthetic schema test; no instance is sealed/emitted.
+        value={key:{'path':'/sealed/'+key+'.json','sha256':'1'*64} for key in
+            ('current_facts','target_proposal','source_package','source_acceptance','impact','alignment')}
+        value['project_scope']={'repository':'synthetic/owner','projects':[{'project_id':'11111111-1111-4111-8111-111111111111',
+            'team_id':'22222222-2222-4222-8222-222222222222','roles':['source-review']}],
+            'allowed_paths':['src/test.py'],'allowed_outcomes':['observe','prepare']}
+        value['mechanism_pins']={k:'2'*64 for k in 'assets publisher_observer consumer_validator validation_settings sealer operator upgrade contract_impact'.split()}
+        value['artifact_namespace']={'root':'/sealed/artifacts','operation_directory':'synthetic'}
+        value.update(version=1,kind='native-adoption-operation-v1',operation_id='1'*64,
+            owner='synthetic-owner',baseline={'head':'a'*40,'tree':'b'*40},target={'head':'c'*40,'tree':'d'*40})
+        self.assertEqual(a.validate_operation_envelope(value),value)
+        for change in ('oldkind','extra','missing','futureproof','boolversion','nulltarget','dummyepoch'):
+            bad=copy.deepcopy(value)
+            if change=='oldkind':bad['kind']='publisher-source-transition/1'
+            if change=='extra':bad['asset_plan']={}
+            if change=='missing':bad.pop('impact')
+            if change=='futureproof':bad['stage_capture']={}
+            if change=='boolversion':bad['version']=True
+            if change=='nulltarget':bad['target']=None
+            if change=='dummyepoch':bad['target']['head']='0'*40
+            with self.subTest(change=change),self.assertRaises(a.Refused):a.validate_operation_envelope(bad)
+        opref={'path':'/sealed/op.json','sha256':'3'*64}
+        phase={'version':1,'kind':'native-adoption-phase-v1','operation':opref,'phase':'prepare','proofs':{}}
+        self.assertEqual(a.validate_phase(phase,opref),phase) # no future capture bootstrap cycle
+        with self.assertRaisesRegex(a.Refused,'apply_proofs'):a.validate_phase(dict(phase,phase='apply'),opref)
+        with self.assertRaisesRegex(a.Refused,'same_operation'):
+            a.validate_phase(phase,dict(opref,sha256='4'*64))
+
     def test_two_consecutive_epochs_same_mechanism_and_three_ordered_grants(self):
         checksum=hashlib.sha256(Path(a.__file__).read_bytes()).hexdigest()
         first,one,_,_=fixture();derived=a.derive(first,one)

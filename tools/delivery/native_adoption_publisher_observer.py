@@ -75,6 +75,23 @@ def record(raw):
     except (UnicodeError,RecursionError,json.JSONDecodeError):raise Refused('invalid_json') from None
 def load_root(ref):
     exact_ref(ref);return record(_root_bytes(ref['path'],ref['sha256']))
+
+def load_actor_records(operation_ref,phase_ref):
+    """Read the two canonical V1 actor records, never a legacy plan.
+
+    Boundary/custody and record identity only; callers must still qualify the
+    full common/nested schemas and actual phase proofs before using the data.
+    Both input paths are checked before either metadata read occurs.
+    """
+    exact_ref(operation_ref);exact_ref(phase_ref)
+    operation=load_root(operation_ref);phase=load_root(phase_ref)
+    need(type(operation)is dict and type(operation.get('version'))is int
+         and operation['version']==1 and operation.get('kind')=='native-adoption-operation-v1',
+         'canonical_v1_operation_required')
+    need(type(phase)is dict and type(phase.get('version'))is int
+         and phase['version']==1 and phase.get('kind')=='native-adoption-phase-v1',
+         'canonical_v1_phase_required')
+    return operation,phase
 def load_operation(ref):
     operation=load_root(ref)
     need(type(operation)is dict and operation.get('kind')=='publisher-source-transition/1'

@@ -28,6 +28,180 @@ def fields(value,keys):return type(value)is dict and set(value)==set(keys.split(
 def source(value):
     need(fields(value,'head tree') and all(type(x)is str and re.fullmatch('[0-9a-f]{40}',x) for x in value.values()),'source_pair')
     return value
+
+def validate_operation_envelope(operation):
+    """Validate only Root-selected canonical V1 common envelope, not readiness.
+
+    Nested schema qualification and phase-specific actual proofs are separate.
+    This function never converts earlier plans or supplies missing records.
+    """
+    need(fields(operation,'version kind operation_id owner project_scope baseline target current_facts target_proposal '
+                'source_package source_acceptance impact alignment mechanism_pins artifact_namespace'),
+         'canonical_v1_operation_fields')
+    need(type(operation['version'])is int and operation['version']==1
+         and operation['kind']=='native-adoption-operation-v1','canonical_v1_operation_required')
+    for key in ('operation_id','owner'):
+        need(type(operation[key])is str and bool(operation[key].strip()),'canonical_v1_identity')
+    need(re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}',operation['owner']),'canonical_v1_owner')
+    need(re.fullmatch('[0-9a-f]{64}',operation['operation_id']),'canonical_v1_operation_id')
+    for key in ('baseline','target'):
+        epoch=source(operation[key])
+        need(all(value!='0'*40 for value in epoch.values()),'measured_epoch_required')
+    validate_project_scope(operation['project_scope'])
+    for key in ('current_facts','target_proposal','source_package','source_acceptance','impact','alignment'):
+        reference(operation[key])
+    pins=operation['mechanism_pins']
+    need(fields(pins,'assets publisher_observer consumer_validator validation_settings sealer operator upgrade contract_impact')
+         and all(type(v)is str and re.fullmatch('[0-9a-f]{64}',v) for v in pins.values()),'canonical_v1_mechanism_pins')
+    namespace=operation['artifact_namespace']
+    need(fields(namespace,'root operation_directory'),'canonical_v1_artifact_namespace')
+    destination(namespace['root'])
+    need(type(namespace['operation_directory'])is str
+         and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}',namespace['operation_directory'])
+         and namespace['operation_directory'] not in ('.','..'),'canonical_v1_operation_directory')
+    return copy.deepcopy(operation)
+
+def validate_project_scope(scope):
+    need(fields(scope,'repository projects allowed_paths allowed_outcomes'),'canonical_v1_project_scope')
+    need(type(scope['repository'])is str and re.fullmatch('[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+',scope['repository']),
+         'canonical_v1_repository')
+    rows=scope['projects'];need(type(rows)is list and rows,'canonical_v1_projects')
+    ids=[]
+    for row in rows:
+        need(fields(row,'project_id team_id roles'),'canonical_v1_project')
+        for key in ('project_id','team_id'):projects([row[key]])
+        roles=row['roles'];need(type(roles)is list and roles and all(type(r)is str and re.fullmatch('[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}',r) for r in roles)
+                              and len(roles)==len(set(roles)),'canonical_v1_roles')
+        ids.append(row['project_id'])
+    need(len(ids)==len(set(ids)),'canonical_v1_duplicate_project')
+    paths=scope['allowed_paths'];need(type(paths)is list and len(paths)==len(set(paths)),'canonical_v1_paths')
+    if paths:pinmap({path:'0'*64 for path in paths})
+    outcomes=scope['allowed_outcomes']
+    need(type(outcomes)is list and outcomes and set(outcomes)<={'observe','prepare','adopt'}
+         and len(outcomes)==len(set(outcomes)),'canonical_v1_outcomes')
+    return scope
+
+def validate_phase(phase,operation_ref):
+    need(fields(phase,'version kind operation phase proofs') and type(phase['version'])is int
+         and phase['version']==1 and phase['kind']=='native-adoption-phase-v1','canonical_v1_phase')
+    reference(operation_ref);reference(phase['operation'])
+    need(same(phase['operation'],operation_ref),'canonical_v1_same_operation')
+    need(phase['phase'] in ('describe','prepare','baseline','prepared','installed','validate','intake','seal','apply','reconcile'),
+         'canonical_v1_phase_name')
+    proofs=phase['proofs']
+    allowed=set('baseline_stage prepared_stage installed_stage stage_capture candidate_qualification consumer_settings python '
+                'runtime kernel_before kernel_after installed_seven original_intake attempt activation impact_detection pre_effect_alignment'.split())
+    need(type(proofs)is dict and set(proofs)<=allowed,'canonical_v1_proofs')
+    for value in proofs.values():reference(value)
+    if phase['phase']=='apply':
+        need(set('prepared_stage consumer_settings python runtime impact_detection pre_effect_alignment'.split())<=set(proofs),
+             'canonical_v1_apply_proofs_required')
+    return copy.deepcopy(phase)
+
+_CURRENT_FIELDS={
+    'current-facts':'owner observed_at project_scope source configuration policy review_template state selection original_units semantic_consumers authority provenance',
+    'configuration':'owner project_scope source source_package policy review_template runtime authority retained_fields',
+    'policy':'owner project_scope source new_work roles_profiles review_template authority retained_fields delivery_tail',
+    'review-template':'owner project_scope source source_package required_checks original_units authority retained_fields policy_grants_fingerprint',
+    'new-work':'grants authority',
+    'grant':'id project_id role profile authority permissions source_constraints retained_fields',
+    'role-profile':'role project_id profile validation authority retained_fields',
+    'delivery-tail':'source review_template_sha256 retained_fields',
+    'state':'owner project_scope configuration selected_units whole_state_fingerprint original_observation authority',
+    'selection':'owner project_scope configuration state selected_identifiers rows authority',
+}
+
+_SEMANTIC_SLOTS=(
+    ('current-owner-code-config','owner-code-config'),
+    ('owner-policy-new-role-profile-associations','policy-role-profile'),
+    ('generic-current-review-template','review-template'),
+    ('boundary-current-context-UIF-102','boundary-primary'),
+    ('boundary-current-context-UIF-117','boundary-secondary'),
+    ('current-state-header','selected-state-header'),
+    ('publisher-role-capability','publisher-capability'),
+)
+
+def validate_semantic_consumers(rows):
+    # These are schema slot labels, never actual selected issue identifiers.
+    need(type(rows)is list and len(rows)==len(_SEMANTIC_SLOTS),'canonical_v1_semantic_slots')
+    for row,(ident,role) in zip(rows,_SEMANTIC_SLOTS):
+        need(fields(row,'id role current required') and (row['id'],row['role'])==(ident,role),
+             'canonical_v1_semantic_slot_identity')
+        for key in ('current','required'):
+            need(fields(row[key],'schema source scope_permissions validation review_publication outputs recovery')
+                 and all(type(v)is dict for v in row[key].values()),'canonical_v1_semantic_axes')
+    return rows
+
+def canonical_record(value,name):
+    """Specific current-record shape checks; no historic record conversion."""
+    need(fields(value,'version kind '+_CURRENT_FIELDS[name]) and type(value['version'])is int
+         and value['version']==1 and value['kind']=='native-adoption-'+name+'-v1','canonical_v1_'+name)
+    return value
+
+def observed_record(ref,name,observed):
+    """Pure exact raw-byte lookup; caller supplies independently read bytes."""
+    reference(ref);raw=observed.get(ref['path'])
+    need(type(raw)is bytes and 0<len(raw)<=16*1024*1024 and sha(raw)==ref['sha256'],'canonical_v1_observed_reference')
+    def pairs(rows):
+        result={}
+        for key,value in rows:
+            need(key not in result,'canonical_v1_duplicate_json_key');result[key]=value
+        return result
+    try:value=json.loads(raw,object_pairs_hook=pairs,parse_constant=lambda _:need(False,'canonical_v1_nonfinite_json'))
+    except (UnicodeError,RecursionError,json.JSONDecodeError):raise Refused('canonical_v1_json') from None
+    return canonical_record(value,name)
+
+def qualify_current_facts(facts,*,observed):
+    """Qualify direct canonical current facts, never parse installed old bodies.
+
+    Raw requirement/authority/original-observation evidence stays opaque. These
+    pure checks do not establish Root custody, fresh actual state or permission.
+    """
+    canonical_record(facts,'current-facts');validate_project_scope(facts['project_scope']);source(facts['source'])
+    validate_semantic_consumers(facts['semantic_consumers'])
+    provenance=facts['provenance']
+    need(fields(provenance,'requirements current_observations construction retained_fact_fingerprint')
+         and provenance['construction']=='direct-authoritative-v1','canonical_v1_direct_facts_required')
+    for key in ('requirements','current_observations'):
+        need(type(provenance[key])is list and provenance[key],'canonical_v1_facts_provenance')
+        for ref in provenance[key]:reference(ref)
+    reference(facts['authority'])
+    records={key:observed_record(facts[key],kind,observed) for key,kind in
+             [('configuration','configuration'),('policy','policy'),('review_template','review-template'),
+              ('state','state'),('selection','selection')]}
+    for value in records.values():
+        need(value['owner']==facts['owner'] and same(value['project_scope'],facts['project_scope']),
+             'canonical_v1_current_owner_project')
+        reference(value['authority'])
+    cfg,policy,template,state,selection=(records[k] for k in ('configuration','policy','review_template','state','selection'))
+    for value in (cfg,policy,template):need(same(value['source'],facts['source']),'canonical_v1_current_source')
+    need(same(cfg['policy'],facts['policy']) and same(cfg['review_template'],facts['review_template'])
+         and same(policy['review_template'],facts['review_template']),'canonical_v1_current_template_policy_binding')
+    need(same(cfg['source_package'],template['source_package']),'canonical_v1_current_template_package')
+    reference(cfg['source_package']);reference(cfg['runtime'])
+    need(same(state['configuration'],facts['configuration']) and same(selection['configuration'],facts['configuration'])
+         and same(selection['state'],facts['state']),'canonical_v1_current_selection_configuration')
+    reference(state['original_observation'])
+    work=canonical_record(policy['new_work'],'new-work');reference(work['authority'])
+    need(type(work['grants'])is list,'canonical_v1_current_grants')
+    ids={row['project_id'] for row in facts['project_scope']['projects']};seen=set()
+    for grant in work['grants']:
+        canonical_record(grant,'grant')
+        need(grant['project_id'] in ids and grant['id'] not in seen,'canonical_v1_current_grant_scope')
+        seen.add(grant['id']);reference(grant['authority']);reference(grant['source_constraints'])
+        need(type(grant['retained_fields'])is dict and type(grant['permissions'])is list and grant['permissions'],
+             'canonical_v1_current_grant_fields')
+    need(type(policy['roles_profiles'])is list,'canonical_v1_current_roles')
+    for role in policy['roles_profiles']:
+        canonical_record(role,'role-profile');need(role['project_id'] in ids,'canonical_v1_current_role_scope')
+        reference(role['authority']);reference(role['validation'])
+    need(template['policy_grants_fingerprint']==sha(wire(work['grants'])),'canonical_v1_current_template_grants')
+    tail=canonical_record(policy['delivery_tail'],'delivery-tail')
+    need(same(tail['source'],facts['source']) and tail['review_template_sha256']==facts['review_template']['sha256'],
+         'canonical_v1_current_tail_template')
+    need(same(state['selected_units'],facts['original_units']) and same(template['original_units'],facts['original_units']),
+         'canonical_v1_original_units_preserved')
+    return copy.deepcopy(records)
 def projects(value):
     need(type(value)is list and value and value==sorted(set(value)),'project_scope')
     for item in value:
