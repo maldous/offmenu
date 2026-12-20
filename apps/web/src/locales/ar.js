@@ -284,6 +284,8 @@ export const ARABIC = Object.freeze({
   'Edit preferences':'عدّل التفضيلات',
   'Remove member':'أزل الشخص',
   'Add people, their preferences and dietary advisors to personalise your menus.':'أضف الأشخاص وتفضيلاتهم وخياراتهم الغذائية لتخصيص الوجبات.',
+  'Shopping list changed. Review the current meal before checking this item.':'تغيّرت قائمة التسوّق. راجع الوجبة الحالية قبل تحديد هذا العنصر.',
+  'Review source quantity':'راجع الكمية في المصدر',
   'Recipe no longer available':'الوصفة لم تعد متاحة',
   'Meal nutrients & notes':'مغذّيات الوجبة والملاحظات',
   'Delete log':'احذف السجل',

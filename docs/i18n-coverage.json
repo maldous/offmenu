@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
-  "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "messages": 4040,
+  "arabicTranslated": 577,
+  "arabicMissing": 3463,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -18331,6 +18331,7 @@
     "Recipe no longer available": {
       "sources": [
         "apps/web/src/app.js",
+        "apps/web/src/integrations.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -19227,10 +19228,11 @@
     },
     "Review source quantity": {
       "sources": [
-        "apps/web/src/integrations.js"
+        "apps/web/src/integrations.js",
+        "apps/web/src/locales/ar.js"
       ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
+      "arabic": true,
+      "classification": "explicit-ui"
     },
     "Review the comment before submitting.": {
       "sources": [
@@ -21206,6 +21208,14 @@
         "apps/web/assets/index.html"
       ],
       "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Shopping list changed. Review the current meal before checking this item.": {
+      "sources": [
+        "apps/web/src/insights-ui.js",
+        "apps/web/src/locales/ar.js"
+      ],
+      "arabic": true,
       "classification": "explicit-ui"
     },
     "Shopping list copied. Paste it into your preferred app.": {
@@ -26638,6 +26648,20 @@
       "sources": [
         "apps/web/server/integrations.mjs",
         "apps/web/src/access-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "dated-long:": {
+      "sources": [
+        "apps/web/src/integrations.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "dated:": {
+      "sources": [
+        "apps/web/src/integrations.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"

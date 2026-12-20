@@ -10,7 +10,11 @@ export function nutrientBasisCompatible(product,unit){
  return product.nutrition_data_per===(unit==='g'?'100g':'100ml');
 }
 export function weekDates(date){const base=new Date(date+'T12:00:00Z');const day=(base.getUTCDay()+6)%7;base.setUTCDate(base.getUTCDate()-day);return Array.from({length:7},(_,i)=>{const d=new Date(base);d.setUTCDate(d.getUTCDate()+i);return d.toISOString().slice(0,10);});}
-export function planSummary(plan,recipes,inventory,products,dates){
+function roundedShortfall(quantity){
+ const rounded=Math.round(quantity*1000)/1000;
+ return Number.isFinite(rounded)&&rounded>0?rounded:quantity;
+}
+export function planSummary(plan,recipes,inventory,products,dates,onOccurrence){
  const selected=plan.filter(p=>dates.includes(p.date)).sort((a,b)=>a.date.localeCompare(b.date));
  // Match cooking's expiry/id order and carry deductions across planned meals.
  const remaining=inventory.map(l=>({...l})).sort((a,b)=>(a.expires||'9999').localeCompare(b.expires||'9999')||String(a.id||'').localeCompare(String(b.id||'')));
@@ -20,19 +24,19 @@ export function planSummary(plan,recipes,inventory,products,dates){
  let portions=0,unresolved=0;
  for(const meal of selected){
   const recipe=recipes.find(r=>r.id===meal.recipeId);
-  if(!recipe){unresolved++;continue;}
+  if(!recipe){onOccurrence?.({meal});unresolved++;continue;}
   portions+=meal.servings;
-  for(const ingredient of recipe.ingredients){
+  for(const [line,ingredient] of recipe.ingredients.entries()){
    if(ingredient.optional)continue;
    const demandKnown=!recipe.needsReview&&!recipe.servingsUnknown&&Number.isFinite(recipe.servings)&&recipe.servings>0&&Number.isFinite(meal.servings)&&meal.servings>0;
    const scale=demandKnown?meal.servings/recipe.servings:null;
    const valid=demandKnown&&measuredIngredient(ingredient);
-   if(!valid){unknown();unresolved++;continue;}
+   if(!valid){onOccurrence?.({meal,recipe,line,ingredient});unknown();unresolved++;continue;}
    const amount=ingredient.quantity*scale,key=normalize(ingredient.ingredient)+'|'+ingredient.unit;
    const need=requirements.get(key)||{ingredient:ingredient.ingredient,unit:ingredient.unit,quantity:0};
    need.quantity+=amount;requirements.set(key,need);
    // Already-cooked plans do not draw raw stock or infer its nutrient profile.
-   if(meal.cookBatchId){unknown();continue;}
+   if(meal.cookBatchId){onOccurrence?.({meal,recipe,line,ingredient,required:amount,missing:0});unknown();continue;}
    let unallocated=amount;
    for(const stock of remaining){
     if(!eligibleStock(stock,meal.date)||normalize(stock.ingredient)!==normalize(ingredient.ingredient)||stock.unit!==ingredient.unit)continue;
@@ -49,6 +53,7 @@ export function planSummary(plan,recipes,inventory,products,dates){
     }
     if(unallocated<1e-7)break;
    }
+   onOccurrence?.({meal,recipe,line,ingredient,required:amount,missing:unallocated>1e-7?roundedShortfall(unallocated):0});
    if(unallocated>1e-7){
     const gap=gaps.get(key)||{...need,quantity:0};
     gap.quantity+=unallocated;gaps.set(key,gap);
@@ -57,10 +62,6 @@ export function planSummary(plan,recipes,inventory,products,dates){
    }
   }
  }
- const missing=[...gaps.values()].map(x=>{
-  const rounded=Math.round(x.quantity*1000)/1000;
-  // Preserve the measured shortfall if rounding would erase it or overflow.
-  return {...x,quantity:Number.isFinite(rounded)&&rounded>0?rounded:x.quantity};
- });
+ const missing=[...gaps.values()].map(x=>({...x,quantity:roundedShortfall(x.quantity)}));
  return {meals:selected.length,portions,unresolved,totals,requirements:[...requirements.values()],missing};
 }

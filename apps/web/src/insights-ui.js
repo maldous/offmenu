@@ -27,8 +27,41 @@ $('history-member').value='all';
 for(const id of ['history-end','history-range','history-member','trend-nutrient'])$(id).onchange=render;
 for(const [key,name,unit]of NUTRIENTS){const option=text('option',name+' ('+unit+')');option.value=key;$('goal-nutrient').append(option);}
 $('goal-form').onsubmit=e=>{e.preventDefault();const {profile}=data(),goal={memberId:$('goal-member').value,key:$('goal-nutrient').value,value:Number($('goal-value').value),mode:$('goal-mode').value};if(!Number.isFinite(goal.value)||goal.value<=0)return;const member=(profile.members||[]).find(m=>m.id===goal.memberId);if(member&&(member.age==null||member.age<18)&&goal.key==='energy-kcal_100g'&&goal.mode==='ceiling'){setLocalizedText(document.getElementById('goal-progress'),'Energy ceilings are available only for recorded adult profiles.');return;}profile.goals=(profile.goals||[]).filter(g=>g.memberId!==goal.memberId||g.key!==goal.key);profile.goals.push(goal);persist();$('history-member').value=goal.memberId;$('trend-nutrient').value=goal.key;render();};
-function items(){const {profile,recipes,inventory,products,date,usePantry}=data();return shoppingItems(profile,recipes,inventory,products,date,usePantry);}
-function renderShopping(){const {profile}=data();$('shopping-checklist').replaceChildren();for(const item of items()){const row=document.createElement('label');row.className='shopping-check';const check=document.createElement('input');check.type='checkbox';check.checked=item.checked;check.onchange=()=>{const custom=(profile.shopping||[]).find(i=>i.id===item.id);if(custom)custom.checked=check.checked;else profile.shoppingChecked=[...(profile.shoppingChecked||[]).filter(x=>x!==item.id),...(check.checked?[item.id]:[])];persist();};row.append(check,text('span',item.name),text('strong',item.amount));$('shopping-checklist').append(row);if((profile.shopping||[]).some(i=>i.id===item.id)){const remove=text('button',t("Remove {v0}", {v0:(item.name)}),'text-button');remove.onclick=()=>{profile.shopping=profile.shopping.filter(i=>i.id!==item.id);persist();renderShopping();};$('shopping-checklist').append(remove);}}if(!items().length)$('shopping-checklist').append(text('p',t('Plan a meal in My week, or add a shopping item below.')));}
+function items(){const {profile,recipes,inventory,products,date,usePantry}=data();return shoppingItems(profile,recipes,inventory,products,date,usePantry,{datedReview:true});}
+function renderShopping(){
+ const {profile}=data(),list=$('shopping-checklist'),rows=items();
+ list.replaceChildren();
+ for(const item of rows){
+  const custom=(profile.shopping||[]).includes(item);
+  const row=document.createElement('label'),check=document.createElement('input');
+  row.className='shopping-check';
+  check.type='checkbox';
+  check.checked=item.checked;
+  check.disabled=!custom&&(!item.mealId||item.kind==='unavailable');
+  check.onchange=()=>{
+   const current=items().filter(candidate=>candidate.id===item.id);
+   if(check.disabled||data().profile!==profile||current.length!==1||
+      (custom?current[0]!==item:current[0].review!==item.review)){
+    renderShopping();
+    setLocalizedText($('integration-notice'),'Shopping list changed. Review the current meal before checking this item.');
+    return;
+   }
+   if(custom)item.checked=check.checked;
+   else profile.shoppingChecked=[...(profile.shoppingChecked||[]).filter(id=>id!==item.id),...(check.checked?[item.id]:[])];
+   persist();
+  };
+  const label=custom?item.name:[item.date,item.slot&&t(item.slot),item.title,item.name].filter(Boolean).join(' · ');
+  const amount=custom||item.kind==='planned'?item.amount:t(item.amount);
+  row.append(check,text('span',label),text('strong',amount));
+  list.append(row);
+  if(custom){
+   const remove=text('button',t("Remove {v0}", {v0:(item.name)}),'text-button');
+   remove.onclick=()=>{profile.shopping=profile.shopping.filter(i=>i.id!==item.id);persist();renderShopping();};
+   list.append(remove);
+  }
+ }
+ if(!rows.length)list.append(text('p',t('Plan a meal in My week, or add a shopping item below.')));
+}
 $('shopping-add-form').onsubmit=e=>{e.preventDefault();const {profile}=data();profile.shopping||=[];profile.shopping.push({id:crypto.randomUUID(),name:$('shopping-name').value.trim(),amount:$('shopping-amount').value.trim(),checked:false});persist();$('shopping-name').value='';$('shopping-amount').value='';renderShopping();};
 $('shopping-csv').onclick=()=>download('offmenu-shopping.csv',csv([['Ingredient','Amount','Collected'],...items().map(i=>[i.name,i.amount,i.checked?'Yes':'No'])]),'text/csv;charset=utf-8');$('shopping-jsonld').onclick=()=>download('offmenu-shopping.jsonld',JSON.stringify(shoppingJSONLD(items()),null,2),'application/ld+json');$('recipe-jsonld').onclick=()=>download('offmenu-recipes.jsonld',JSON.stringify(recipeJSONLD(data().recipes),null,2),'application/ld+json');
 $('history-csv').onclick=()=>{const {profile}=data();download('offmenu-food-history.csv',csv([['Date','Meal','Person','Dish','Portions','Source',...NUTRIENTS.flatMap(([,name,unit])=>[name+' '+unit,'Coverage'])],...(profile.history||[]).map(m=>[m.date,m.slot,scopeName(m.memberId),m.title,m.servings,m.source,...NUTRIENTS.flatMap(([key])=>[m.totals[key]?.known?m.totals[key].value:'',m.totals[key]?m.totals[key].known+'/'+m.totals[key].total:'0/1'])])]),'text/csv;charset=utf-8');};
