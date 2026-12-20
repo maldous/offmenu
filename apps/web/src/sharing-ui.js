@@ -9,6 +9,7 @@ const current=ctx=>!!ctx&&ctx.generation===generation&&ctx.user===getUser()?.id&
 const stale=new DOMException('Stale sharing scope','AbortError');
 function guard(ctx){if(!current(ctx))throw stale;}
 const active=()=>!!selected&&current(selectionContext);
+const editable=()=>active()&&['owner','editor'].includes(selected.role);
 async function action(ctx,run){if(!current(ctx))return;try{return await run();}catch(e){if(!current(ctx)||e===stale)return;notice=e.message;await render();}}
 const memoryKey=()=>getKey()+'-shared-session';
 async function request(path,method='GET',body,ctx=context()){
@@ -16,19 +17,19 @@ guard(ctx);await refreshSession();guard(ctx);
 const r=await fetch('/api/kitchens'+path,{method,headers:{'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(15000)});
 guard(ctx);const v=await r.json();guard(ctx);if(!r.ok)throw apiError(v,'Kitchen request failed');return v;}
 
-const sync=setupSync({getUser:()=>active()&&selected.role!=='viewer'?getUser():null,isDemo,getKey:()=>getKey()+'-kitchen-'+(selected?.id||'none'),snapshot:()=>kitchenProjection(snapshot()),apply:state=>apply(applyKitchen(snapshot(),state)),request:(method,body)=>{guard(selectionContext);return request('/'+selected.id+'/state',method,body,selectionContext);},onStatus:status});
+const sync=setupSync({getScope:()=>generation,getUser:()=>editable()?getUser():null,isDemo,getKey:()=>getKey()+'-kitchen-'+(selected?.id||'none'),snapshot:()=>kitchenProjection(snapshot()),apply:state=>apply(applyKitchen(snapshot(),state)),request:(method,body)=>{guard(selectionContext);if(!editable())throw stale;return request('/'+selected.id+'/state',method,body,selectionContext);},onStatus:status});
 function stored(){try{return JSON.parse(localStorage.getItem(memoryKey())||'null');}catch{return null;}}
 async function select(k){
 const ctx=context();guard(ctx);ctx.generation=++generation;
 return action(ctx,async()=>{
 if(selected){selectionContext=ctx;if(!await close(false,ctx))return;}guard(ctx);
 void render();const original=structuredClone(snapshot()),remote=await request('/'+k.id+'/state','GET',undefined,ctx);guard(ctx);
-selected=k;selectionContext=ctx;localStorage.setItem(memoryKey(),JSON.stringify({selected,original}));
+selected={...k,role:remote.role??k.role};selectionContext=ctx;localStorage.setItem(memoryKey(),JSON.stringify({selected,original}));
 apply(applyKitchen(original,remote.state));sync.reset(remote.state,remote.revision);onScopeChange();
-if(k.role==='viewer')status('Shared kitchen · view only','synced');await render();});}
+if(selected.role==='viewer')status('Shared kitchen · view only','synced');await render();});}
 async function close(force=false,ctx){
 if(!ctx){ctx=context();guard(ctx);ctx.generation=++generation;selectionContext=ctx;}
-if(!force&&selected?.role!=='viewer'&&sync.pending()){await sync.run();guard(ctx);if(sync.pending()){notice='This kitchen has unsynced changes. Stay here until sync completes, or export a backup before resolving a conflict.';status(notice,'pending');await render();guard(ctx);return false;}}
+if(!force&&editable()&&sync.pending()){await sync.run();guard(ctx);if(sync.pending()){notice='This kitchen has unsynced changes. Stay here until sync completes, or export a backup before resolving a conflict.';status(notice,'pending');await render();guard(ctx);return false;}}
 guard(ctx);const m=stored();selected=null;selectionContext=null;
 if(m?.original){const current=snapshot(),restored={...m.original,profile:{...current.profile,locations:m.original.profile.locations,plan:m.original.profile.plan,shopping:m.original.profile.shopping,shoppingChecked:m.original.profile.shoppingChecked,batches:m.original.profile.batches}};apply(restored);}
 localStorage.removeItem(memoryKey());onScopeChange();await render();guard(ctx);return true;}
@@ -37,15 +38,45 @@ async function render(){if(selected&&!active()){generation++;selected=null;selec
 const name=document.createElement('input');name.placeholder=t('Shared kitchen name');name.setAttribute('aria-label',t('Shared kitchen name'));name.maxLength=100;const create=el('button',t('Create a shared kitchen from this inventory'));create.onclick=()=>action(ctx,async()=>{const k=await request('','POST',{name:name.value,state:kitchenProjection(snapshot())},ctx);guard(ctx);await select(k);});box.append(name,create);const token=document.createElement('input');token.placeholder=t('Paste invitation code');token.setAttribute('aria-label',t('Kitchen invitation code'));const join=el('button',t('Join an invited kitchen'));join.onclick=()=>action(ctx,async()=>{await request('/join','POST',{token:token.value},ctx);guard(ctx);token.value='';notice='Joined. Open the kitchen above to use it.';await render();});box.append(token,join);}catch(e){if(valid()&&e!==stale)box.append(el('p',e.message));}}
 async function resume(){const saved=stored();if(!saved||!getUser()||isDemo())return;
 const ctx=context();ctx.generation=++generation;
-return action(ctx,async()=>{selected=saved.selected;selectionContext=ctx;onScopeChange();const list=await request('','GET',undefined,ctx);guard(ctx);const k=list.kitchens.find(x=>x.id===selected.id);
-if(!k){await close(true);status('Shared access removed. Returned to your private kitchen.','local');return;}
-selected=k;if(k.role==='viewer'){const remote=await request('/'+k.id+'/state','GET',undefined,ctx);guard(ctx);apply(applyKitchen(snapshot(),remote.state));}else await sync.run();});}
+return action(ctx,async()=>{
+selected={...saved.selected,role:null};
+selectionContext=ctx;
+onScopeChange();
+await refreshMembership(ctx);
+});}
 
-setInterval(async()=>{if(!active()||document.hidden||!navigator.onLine||Date.now()<nextPoll)return;
-const ctx=context(),kitchen=selected;
-try{const list=await request('','GET',undefined,ctx);guard(ctx);const k=list.kitchens.find(k=>k.id===kitchen.id);
-if(!k){await close(true);status('Kitchen membership revoked','local');}
-else if(k.role==='viewer'){const remote=await request('/'+k.id+'/state','GET',undefined,ctx);guard(ctx);apply(applyKitchen(snapshot(),remote.state));}
-if(current(ctx)){pollFailures=0;nextPoll=0;}
-}catch(e){if(!current(ctx)||e===stale)return;pollFailures++;nextPoll=Date.now()+Math.min(300000,60000*2**Math.min(pollFailures-1,3));}},60000);
-return {render,resume,schedule:()=>{if(!active())return;if(selected.role==='viewer'){notice='This kitchen is read-only. Local edits are not shared.';status(notice,'conflict');}else sync.schedule();},active,canWrite:()=>!active()||selected.role!=='viewer',reset:()=>{generation++;renderGeneration++;selected=null;selectionContext=null;notice='';pollFailures=0;nextPoll=0;}};}
+async function refreshMembership(ctx){
+ const list=await request('','GET',undefined,ctx);
+ guard(ctx);
+ const membership=list.kitchens.find(k=>k.id===selected.id);
+ if(!membership){
+  await close(true);
+  status('Kitchen membership revoked','local');
+  return;
+ }
+ const changed=selected.role!==membership.role;
+ if(changed){
+  // Invalidate detached controls and pending reads before announcing the new role.
+  selectionContext={...ctx,generation:++generation};
+  ctx=selectionContext;
+  selected=membership;
+  onScopeChange();
+  void render();
+ }
+ if(membership.role==='viewer'){
+  const remote=await request('/'+membership.id+'/state','GET',undefined,ctx);
+  guard(ctx);
+  apply(applyKitchen(snapshot(),remote.state));
+ }else if(changed)await sync.run();
+}
+
+let pendingPoll=null;
+setInterval(async()=>{
+ if(!active()||pendingPoll===selectionContext||document.hidden||!navigator.onLine||Date.now()<nextPoll)return;
+ const ctx=selectionContext;
+ pendingPoll=ctx;
+ try{await refreshMembership(ctx);if(current(ctx)){pollFailures=0;nextPoll=0;}}
+ catch(e){if(current(ctx)&&e!==stale){pollFailures++;nextPoll=Date.now()+Math.min(300000,60000*2**Math.min(pollFailures-1,3));}}
+ finally{if(pendingPoll===ctx)pendingPoll=null;}
+},60000);
+return {render,resume,schedule:()=>{if(!active())return;if(!editable()){notice='This kitchen is read-only. Local edits are not shared.';status(notice,'conflict');}else sync.schedule();},active,canWrite:()=>!active()||editable(),reset:()=>{generation++;renderGeneration++;selected=null;selectionContext=null;notice='';pollFailures=0;nextPoll=0;}};}

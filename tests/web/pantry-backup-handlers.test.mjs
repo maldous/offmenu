@@ -28,7 +28,7 @@ function fixture({failKey,absent=false}={}){
  vm.runInContext(source.slice(ast.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='save').start,ast.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='save').end),context);
  const start=source.indexOf("$('export').onclick");
  const constStart=source.lastIndexOf('const PANTRY_BACKUP_MAX_BYTES=',start);
- vm.runInContext(source.slice(constStart>=0?constStart:start,source.indexOf("$('recipe-import').onchange",start)),context);
+ vm.runInContext(source.slice(constStart>=0?constStart:start,ast.body.find(n=>n.type==='FunctionDeclaration'&&n.id.name==='connectivity').start),context);
  const input=(value)=>{const text=JSON.stringify(value,null,2);$('restore').files=[{size:new Blob([text]).size,text:async()=>text}];};
  return {context,$,raw,before,messages,downloads,sync,input};
 }

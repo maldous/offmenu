@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4037,
+  "messages": 4061,
   "arabicTranslated": 575,
-  "arabicMissing": 3462,
+  "arabicMissing": 3486,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -134,6 +134,13 @@
     " ORDER BY rank DESC,score DESC,created_at DESC,id DESC LIMIT ?": {
       "sources": [
         "apps/web/server/recipe-community.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    " ORDER BY rowid DESC": {
+      "sources": [
+        "apps/web/server/recipe-messages.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -1229,6 +1236,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "../src/recipe-copy.js": {
+      "sources": [
+        "apps/web/server/recipe-messages.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "../src/record-policy.js": {
       "sources": [
         "apps/web/server/provider-data.mjs"
@@ -1568,6 +1582,8 @@
         "apps/web/src/owned-backup-account-ui.js",
         "apps/web/src/personal-ai-ui.js",
         "apps/web/src/recipe-community-ui.js",
+        "apps/web/src/recipe-copy-ui.js",
+        "apps/web/src/recipe-copy.js",
         "apps/web/src/recipe-ingredient-coverage-ui.js",
         "apps/web/src/recipe-library-model.js",
         "apps/web/src/recipe-library-ui.js",
@@ -1696,6 +1712,8 @@
         "apps/web/src/pantry-backup.js",
         "apps/web/src/pantry-duration-optimizer.js",
         "apps/web/src/product-visual-association.js",
+        "apps/web/src/recipe-copy-ui.js",
+        "apps/web/src/recipe-copy.js",
         "apps/web/src/recipe-ingredient-coverage.js",
         "apps/web/src/recipe-review.js",
         "apps/web/src/scanner-product-visuals.js",
@@ -1830,6 +1848,20 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "./recipe-copy-ui.js": {
+      "sources": [
+        "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./recipe-copy.js": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "./recipe-discovery-client.js": {
       "sources": [
         "apps/web/src/recipe-library-ui.js"
@@ -1865,6 +1897,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "./recipe-messages.mjs": {
+      "sources": [
+        "apps/web/server/kitchens.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "./recipe-review.js": {
       "sources": [
         "apps/web/src/app.js",
@@ -1876,6 +1915,7 @@
     "./record-policy.js": {
       "sources": [
         "apps/web/src/data-ui.js",
+        "apps/web/src/recipe-copy.js",
         "apps/web/src/recipe-review.js",
         "apps/web/src/saved-price-observations.js",
         "apps/web/src/shopping-handoff-model.js"
@@ -3580,6 +3620,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Already imported": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Already joined or invitation no longer available": {
       "sources": [
         "apps/web/server/kitchens.mjs"
@@ -4230,7 +4277,6 @@
     },
     "Backups & recipe imports": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -4887,7 +4933,8 @@
     "Cancel": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-copy-ui.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -5354,6 +5401,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Choose a recipient": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Choose a setup, then open the camera.": {
       "sources": [
@@ -7881,6 +7935,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Download recipe copy": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Download source recipe as JSON-LD": {
       "sources": [
         "apps/web/assets/index.html",
@@ -9649,7 +9710,8 @@
     },
     "File must be under 2 MB.": {
       "sources": [
-        "apps/web/src/app.js"
+        "apps/web/src/app.js",
+        "apps/web/src/recipe-copy-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -10864,6 +10926,13 @@
     "Import at most 1,000 measurements": {
       "sources": [
         "apps/web/src/health-model.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Import independent copy": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -12191,7 +12260,8 @@
     },
     "Invalid request": {
       "sources": [
-        "apps/web/server/integrations.mjs"
+        "apps/web/server/integrations.mjs",
+        "apps/web/server/recipe-messages.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -12712,10 +12782,19 @@
     },
     "Kitchen access unavailable": {
       "sources": [
-        "apps/web/server/kitchens.mjs"
+        "apps/web/server/kitchens.mjs",
+        "apps/web/server/recipe-messages.mjs",
+        "apps/web/src/recipe-copy-ui.js"
       ],
       "arabic": false,
-      "classification": "heuristic-candidate"
+      "classification": "explicit-ui"
+    },
+    "Kitchen backups": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Kitchen capture ready · confirm original ": {
       "sources": [
@@ -13813,6 +13892,7 @@
         "apps/web/server/provider-data.mjs",
         "apps/web/server/queue-state-bridge-owner16.mjs",
         "apps/web/server/recipe-community.mjs",
+        "apps/web/server/recipe-messages.mjs",
         "apps/web/server/service-config.mjs",
         "apps/web/server/service-observability.mjs",
         "apps/web/server/service-support.mjs"
@@ -14731,7 +14811,8 @@
         "apps/web/server/personal-ai.mjs",
         "apps/web/server/provider-data.mjs",
         "apps/web/server/queue-state-bridge-owner16.mjs",
-        "apps/web/server/recipe-community.mjs"
+        "apps/web/server/recipe-community.mjs",
+        "apps/web/server/recipe-messages.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -16720,6 +16801,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Preview recipe copy": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Preview your message before sending.": {
       "sources": [
         "apps/web/src/services-ui.js"
@@ -18290,6 +18378,20 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Recipe copies": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Recipe copies are available for review.": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Recipe ingredient": {
       "sources": [
         "apps/web/src/documents.js",
@@ -18404,8 +18506,8 @@
     },
     "Recipes imported.": {
       "sources": [
-        "apps/web/src/app.js",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-copy-ui.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -18424,9 +18526,30 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Recipes to copy": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Recipes; scroll for more results": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Recipient": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Recipients import their own copies. Invite someone to a shared kitchen for collaborative editing.": {
+      "sources": [
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -19102,6 +19225,7 @@
     },
     "Return to my private kitchen": {
       "sources": [
+        "apps/web/src/recipe-copy-ui.js",
         "apps/web/src/sharing-ui.js"
       ],
       "arabic": false,
@@ -19435,6 +19559,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Revoke pending copy": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Rice": {
       "sources": [
@@ -20511,6 +20642,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Select recipes to copy.": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Select the exact reviewed USDA result on this device. It stays in this tab’s memory. No upload, persistence or live fallback.": {
       "sources": [
         "apps/web/assets/shelf-scanner.html",
@@ -20795,6 +20933,20 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Send an independent recipe copy to {recipient}?": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Send independent copy": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Send reply": {
       "sources": [
         "apps/web/src/care-ui.js"
@@ -21046,19 +21198,19 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Share recipe copy": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Shared (recipient intake not inferred)": {
       "sources": [
         "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
-    },
-    "Shared access removed. Returned to your private kitchen.": {
-      "sources": [
-        "apps/web/src/sharing-ui.js"
-      ],
-      "arabic": false,
-      "classification": "heuristic-candidate"
     },
     "Shared kitchen name": {
       "sources": [
@@ -21250,6 +21402,13 @@
         "apps/web/src/recipe-library-ui.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Show share and import notifications": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Show the whole world": {
@@ -21991,6 +22150,7 @@
     },
     "Source rights do not permit recipe reuse": {
       "sources": [
+        "apps/web/src/recipe-copy.js",
         "apps/web/src/recipe-review.js"
       ],
       "arabic": false,
@@ -24088,6 +24248,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "UPDATE recipe_messages SET revoked=1,revision=revision+1,payload=NULL WHERE id=? AND sender=? AND revision=? AND revoked=0 RETURNING id": {
+      "sources": [
+        "apps/web/server/recipe-messages.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "US fl oz": {
       "sources": [
         "apps/web/assets/index.html"
@@ -25419,6 +25586,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Whole cookbook": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Whole kitchen": {
@@ -27646,6 +27820,13 @@
     "offmenu-recipe.jsonld": {
       "sources": [
         "apps/web/src/recipe-library-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "offmenu-recipes.json": {
+      "sources": [
+        "apps/web/src/recipe-copy-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
