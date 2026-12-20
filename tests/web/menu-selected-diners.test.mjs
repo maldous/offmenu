@@ -8,6 +8,7 @@ import {pathToFileURL} from 'node:url';
 
 // Execute the real rendered-menu and diner-checkbox handlers with synthetic
 // state. This is source/handler evidence, not a browser or real-user test.
+import {dayNumber, resolveRecipe, savedReference} from '../../apps/web/src/dated-planner.js';
 const source=readFileSync(process.env.OFFMENU_APP_SOURCE||new URL('../../apps/web/src/app.js',import.meta.url),'utf8');
 const moduleURL=(variable,name)=>process.env[variable]?pathToFileURL(process.env[variable]).href:new URL('../../apps/web/src/'+name,import.meta.url).href;
 const {planSummary,NUTRIENTS}=await import(moduleURL('OFFMENU_MENU_MODULE','menu-model.js'));
@@ -40,7 +41,7 @@ function harness({people=members,mapped=true,recipeCount=1}={}){
  const products={'synthetic-product':{name:'Rice',product_quantity:500,product_quantity_unit:'g',nutrition_data_per:'100g',nutriments:{proteins_100g:7}}};
  const store=new Map();let dirty=0;
  const ctx={$,recipeLibrary:null,profile:{members:plain(people),units:'metric',plan:[]},recipes:Array.from({length:recipeCount},(_,i)=>({...plain(recipe),id:recipeCount===1?recipe.id:recipe.id+':'+i})),products,absentDiners:new Set(),selections:[],PROFILE:'synthetic-profile',crypto:webcrypto,NUTRIENTS,planSummary,rankedMenus,householdPortions,quantified,
-  document,appendRecipeIngredientCoverage,
+  document,appendRecipeIngredientCoverage,dayNumber,resolveRecipe,savedReference,plannerScope:()=>'synthetic',sharing:{canWrite:()=>true},
   today:()=>date,menuInventory:()=>inventory,normalizeSearchText:s=>String(s).toLowerCase(),multilingualSearchText:r=>r.title.toLowerCase(),normalize:s=>String(s).toLowerCase(),locationKey:()=>'',
   setLocalizedText:(el,text,values={})=>{el.textContent=String(text).replace(/\{(v\d+)\}/g,(_,k)=>String(values[k]));},t:(s,values={})=>String(s).replace(/\{(v\d+)\}/g,(_,k)=>String(values[k])),getLanguage:()=> 'en',
   localizedField:(r,k)=>({value:r[k]}),showLocalized:(el,v)=>{el.textContent=v.value;},displayAmount:(n,u)=>n+' '+u,displayName:s=>s,
@@ -97,3 +98,16 @@ test('anonymous measured menu keeps no invented household identity',()=>{
  h.$('show-all-meals').checked=true;h.ctx.findMeals();
  assert.equal(h.$('meals').children.length,130);
  });
+
+test('stale recipe, invalid meal date and invalid portions each leave the persisted plan untouched',()=>{
+ for(const change of ['withdrawn','edition','removed','date','portions']){
+  const h=harness();
+  if(change==='withdrawn')h.ctx.recipes[0].provenance={status:'withdrawn'};
+  if(change==='edition')h.ctx.recipes[0].edition='next';
+  if(change==='removed')h.ctx.recipes=[];
+  if(change==='date')h.$('plan-date').value='2026-02-30';
+  if(change==='portions')h.$('servings').value='0';
+  const button=h.$('meals').children[0].children.find(x=>x.className==='coral');
+  button.onclick();assert.equal(h.dirty(),0,change);assert.equal(h.ctx.profile.plan.length,0,change);
+ }
+});
