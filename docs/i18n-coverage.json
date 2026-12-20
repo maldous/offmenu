@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4038,
+  "messages": 4039,
   "arabicTranslated": 575,
-  "arabicMissing": 3463,
+  "arabicMissing": 3464,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 214,
@@ -11842,6 +11842,13 @@
       "classification": "heuristic-candidate"
     },
     "Invalid inventory.": {
+      "sources": [
+        "apps/web/server/state.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Invalid kitchen ID.": {
       "sources": [
         "apps/web/server/state.mjs"
       ],

@@ -72,3 +72,55 @@ test('opening two kitchens and returning home keeps the original private serving
     assert.deepEqual(restored.profile.history[0].servingOccurrence,serving.log.servingOccurrence);
   }
 });
+
+for(const legacy of [false,true])test('serving from a shared copy survives return to the untouched private batch, legacy='+legacy,async t=>{
+  const f=fixture(t),shared=kitchen('copy','owner');
+  const batch={id:'batch-a',recipeId:'recipe-a',title:'Dinner',servings:1,remaining:1,
+    undone:false,allocations:[],events:[],totals:{}};
+  const lot={id:'lot-a',barcode:'local:dinner',name:'Dinner',ingredient:'dinner',
+    unit:'count',cookBatchId:batch.id,quantity:1};
+  const home={inventory:[lot],recipes:[],products:{},profile:{servings:1,batches:[batch],history:[]}};
+  let remote;
+  f.setState(home);
+  f.setHandler((url,options)=>{
+    if(url==='/api/kitchens'&&options.method==='POST'){
+      remote=validateKitchen(JSON.parse(options.body).state);
+      return {ok:true,json:async()=>shared};
+    }
+    if(url.endsWith('/state'))return {ok:true,json:async()=>({state:remote,revision:1})};
+  });
+  await f.sharing.render();
+  await f.click('Create a shared kitchen from this inventory');
+  const current=f.getState();
+  const served=serveBatch({batch:current.profile.batches[0],inventory:current.inventory,
+    kitchenId:current.profile.kitchenId,portions:1,completion:50,date:'2026-11-22',eventId:'shared-serving'});
+  if(legacy){delete served.log.kitchenId;delete served.log.servingOccurrence.kitchenId;}
+  f.setState({...current,inventory:served.inventory,profile:{...current.profile,batches:[served.batch],history:[served.log]}});
+  // Resume from the acknowledged shared projection, as after a successful sync.
+  remote=validateKitchen(f.getState());
+  const selected=f.getState();
+  const savedSession=f.storage.get('synthetic-alice-inventory-shared-session');
+  f.sharing.reset();
+  f.storage.set('synthetic-alice-inventory-shared-session',savedSession);
+  f.setHandler(url=>({ok:true,json:async()=>url.endsWith('/state')?{state:remote,revision:2}:
+    url.endsWith('/members')?{members:[]}:{kitchens:[{...shared,role:'viewer'}]}}));
+  await f.sharing.resume();
+  await f.sharing.render();
+  await f.click('Return to my private kitchen');
+  assert.equal(f.sharing.active(),false);
+  const exported=createPantryBackup(f.getState());
+  const restored=restorePantryBackup(JSON.parse(JSON.stringify(exported))).state;
+  assert.equal(restored.inventory[0].quantity,1);
+  assert.equal(restored.profile.batches[0].remaining,1);
+  assert.deepEqual(restored.profile.batches[0].events,[]);
+  assert.equal(restored.profile.history[0].servedPortions,1);
+  assert.equal(restored.profile.history[0].servings,.5);
+  for(const change of [{completion:25,servings:.25},{slot:'Lunch'},{id:'other'},{kitchenId:'other'}]){
+    const altered=structuredClone(exported);
+    Object.assign(altered.profile.history[0],change);
+    assert.throws(()=>restorePantryBackup(altered),/Invalid serving event/);
+  }
+  const damaged=structuredClone(selected);
+  damaged.profile.batches[0].events=[];
+  assert.throws(()=>createPantryBackup(damaged),/Invalid serving event/);
+});

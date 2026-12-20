@@ -23,7 +23,7 @@ function portableState(value,accountId){
 }
 export function createPantryBackup(value,{accountId}={}){
   const clean=withoutCredentials(value),state=portableState(clean,accountId);
-  validateServingLinks(clean.profile?.history,state.profile.batches);
+  validateServingLinks(clean.profile?.history,state.profile.batches,state.profile.kitchenId);
   return {version:1,...state};
 }
 export function restorePantryBackup(value,{accountId}={}){
@@ -33,6 +33,6 @@ export function restorePantryBackup(value,{accountId}={}){
   if(new Set(inventory.map(item=>item.id)).size!==inventory.length)throw Error('Backup has duplicate item IDs.');
   // Preserve the existing inventory-only v1 restore behavior and current profile.
   const state=clean.profile?portableState({...clean,inventory},accountId):null;
-  if(state)validateServingLinks(clean.profile.history,state.profile.batches);
+  if(state)validateServingLinks(clean.profile.history,state.profile.batches,state.profile.kitchenId);
   return {inventory,state};
 }
