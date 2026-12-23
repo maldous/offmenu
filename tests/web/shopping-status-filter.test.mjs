@@ -106,6 +106,20 @@ for(const change of ['amount','checked','week','pantry'])test('retained derived 
  assert.deepEqual(f.profile.shoppingChecked,before);
  assert.equal(f.writes(),0);
 });
+test('shopping isolation persists across a delayed kitchen switch (week & pantry)',()=>{
+  const f=fixture();
+  f.profile.shopping=paired();
+  f.renderShopping();
+  const old=firstManual(f);
+  f.changeWeek();
+  f.changePantry();
+  old.check.checked=true;
+  old.check.onchange();
+  old.remove.onclick();
+  assert.deepEqual(f.profile.shopping,paired());
+  assert.deepEqual(f.profile.shoppingChecked,[]);
+  assert.equal(f.writes(),0);
+});
 test('fresh regenerated derived row supports deliberate repeated check and uncheck',()=>{
  const f=fixture();f.renderShopping();f.rows[0].amount='3';f.renderShopping();
  const current=f.check();current.checked=true;current.onchange();
