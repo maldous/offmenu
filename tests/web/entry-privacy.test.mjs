@@ -40,3 +40,21 @@ test('English fallback is explicit and the local preferences link waits for exis
   assert.match(css, /\.entry-privacy-preferences\{display:none\}/);
   assert.match(css, /\.account-dialog:has\(#third-party-services form\) \.entry-privacy-preferences\{display:block\}/);
 });
+
+test('a Guest session presents the privacy entry without any optional network request', () => {
+  const notice = html.match(/<section class="entry-privacy"([\s\S]*?)<\/section>/)[1];
+  assert.match(notice, /You can use Guest without signing in\. Continuing as Guest or signing in is not a choice to allow optional tracking\./);
+  assert.match(notice, /<div lang="en" dir="ltr" data-offmenu-english-privacy-notice>/);
+  assert.doesNotMatch(notice, /<(?:script|link|iframe|img|form|input)\b|\b(?:src|href)=/i);
+  assert.doesNotMatch(notice, /data-offmenu-service=/);
+  const dialog = html.match(/<dialog id="account-dialog"([\s\S]*?)<\/dialog>/)[1];
+  assert.match(dialog, /<div id="auth-controls" hidden>/);
+  assert.match(dialog, /<p class="entry-privacy-preferences" lang="en" dir="ltr"><a href="#third-party-services">Privacy preferences<\/a><\/p><div id="auth-controls" hidden>/);
+});
+
+test('blocked preference controls stay closed for a Guest and reopen after local service controls exist', () => {
+  assert.match(html, /<section id="third-party-services" tabindex="-1" aria-live="polite"><\/section>/);
+  assert.doesNotMatch(html, /<section id="third-party-services"[^>]*>(?:(?!<\/section>)[\s\S])*<form\b/i);
+  assert.match(css, /\.entry-privacy-preferences\{display:none\}/);
+  assert.match(css, /\.account-dialog:has\(#third-party-services form\) \.entry-privacy-preferences\{display:block\}/);
+});
