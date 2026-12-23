@@ -138,3 +138,18 @@ test('contradictory parents cannot select an arbitrary path; cycles terminate', 
   const chain = model([row({value: 'company:other'}), row({id: 'next', subject: 'company:other', value: 'company:parent', predicate: 'accounting-parent'})]);
   assert.deepEqual(path(chain).path, ['e:one', 'next']);
 });
+
+test('parseIdentifier rejects contradictory GS1 lot values across path and query', () => {
+  // Path supplies lot 'LOT1', query supplies different lot 'OTHER' -> conflict -> lot must be null.
+  const conflict = parseIdentifier('https://example.com/10/LOT1/01/4006381333931?10=OTHER');
+  assert.equal(conflict.lot, null);
+  // Identical lots from path and query are accepted.
+  const same = parseIdentifier('https://example.com/10/LOT1/01/4006381333931?10=LOT1');
+  assert.equal(same.lot, 'LOT1');
+  // Path-only supply.
+  const pathOnly = parseIdentifier('https://example.com/10/LOT1/01/4006381333931');
+  assert.equal(pathOnly.lot, 'LOT1');
+  // Query-only supply.
+  const queryOnly = parseIdentifier('https://example.com/01/4006381333931?10=QUERY');
+  assert.equal(queryOnly.lot, 'QUERY');
+});
