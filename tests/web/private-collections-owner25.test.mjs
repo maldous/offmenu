@@ -86,6 +86,32 @@ test('W20-C1 rebuilt projection and mutation remove old copy/provenance/extra co
   assert.deepEqual(Object.keys(read.collections[0].bookmarks[0]).sort(),['id','reference','status']);
   await f.mutate('rename',{name:'New'});assert.deepEqual(Object.keys(f.state().collections[0].bookmarks[0]).sort(),['id','reference','status']);
 });
+test('UIF-1594 read and rename exclude invented envelope/collection/bookmark fields while valid controls still work',async()=>{
+  const f=fixture();await f.mutate('add',{name:'Family'});await f.mutate('bookmark',{bookmarkId:'b1',reference});f.copy(false);
+  const state=f.state();
+  state.invented='IGNORED';
+  state.collections[0].invented='IGNORED';
+  state.collections[0].bookmarks[0].invented='IGNORED';
+  state.collections[0].bookmarks[0].provenance={instructions:['OLD_BODY']};
+  f.restore(state);
+  const read=await f.api.read({session:'verified',accountId:'a'});
+  assert.equal(read.accountId,'a');assert.equal(read.version,1);assert.equal(Object.hasOwn(read,'invented'),false);
+  assert.deepEqual(Object.keys(read.collections[0]).sort(),['bookmarks','id','name']);
+  assert.deepEqual(Object.keys(read.collections[0].bookmarks[0]).sort(),['id','reference','status']);
+  assert.equal(read.collections[0].bookmarks[0].reference.recipeId,'recipe-one');
+  await f.mutate('rename',{name:'Renamed'});
+  const out=f.state();
+  assert.equal(out.collections[0].name,'Renamed');assert.equal(Object.hasOwn(out,'invented'),false);
+  assert.deepEqual(Object.keys(out.collections[0]).sort(),['bookmarks','id','name']);
+  assert.deepEqual(Object.keys(out.collections[0].bookmarks[0]).sort(),['id','reference','status']);
+  // valid control: plain restored state without invented fields round-trips exactly
+  const g=fixture();await g.mutate('add',{name:'Family'});await g.mutate('bookmark',{bookmarkId:'b1',reference});g.copy(false);
+  const r=await g.api.read({session:'verified',accountId:'a'});
+  assert.deepEqual(Object.keys(r.collections[0]).sort(),['bookmarks','id','name']);
+  assert.deepEqual(Object.keys(r.collections[0].bookmarks[0]).sort(),['id','reference','status']);
+  // reference with an invented key is still rejected
+  await assert.rejects(f.mutate('bookmark',{bookmarkId:'b9',reference:{...reference,invented:'x'}}),/identifiers only/);
+});
 test('W20-C2 load revocation suppresses conflict metadata; live conflict still works',async()=>{
   const f=fixture();await f.mutate('add',{name:'Family'});
   assert.equal((await f.mutate('rename',{name:'ignored',expectedVersion:0})).revision,1);
