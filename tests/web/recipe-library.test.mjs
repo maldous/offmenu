@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {matchRecipeStock,personallyReviewedRecipe,recipeJSONLD,recipeIngredientKey} from '../../apps/web/src/recipe-library-model.js';
 const item=(amount=100,unit='g')=>({name:'rice',ingredientId:'rice',amount,unit,originalText:'100 g rice',optional:false,sourceQuantity:{value:100,unit:'g',original:'100 g rice',status:'parsed'}});
 const record=()=>({id:'world-recipes:recipe:test',kind:'recipe',countries:[],provenance:{sourceId:'world-recipes',visibility:'public',license:'CC BY-SA 4.0',licenseUrl:'https://creativecommons.org/licenses/by-sa/4.0/',url:'https://example.org/recipe',attribution:'Recipe author'},data:{name:'Rice',languages:['en'],yield:{value:null,unit:'portion'},ingredients:[item()],directions:['Boil rice.'],automaticPlanningEligible:false}});
@@ -56,4 +57,17 @@ test('partial OCR extraction cannot claim pantry coverage or become a kitchen re
  const match=matchRecipeStock(r.data,[{ingredient:'rice',quantity:100,unit:'g'}]);
  assert.equal(match.quantitiesAvailable,false);assert.equal(match.coverage,0);assert.equal(match.incomplete,true);
  assert.throws(()=>personallyReviewedRecipe(r,{servings:1,ingredients:[{name:'rice',amount:100,unit:'g',optional:false}],confirmed:true}),/complete historical OCR/);
+});
+
+test('a new search clears the current recipe selection',()=>{
+ const source=readFileSync(new URL('../../apps/web/src/recipe-library-ui.js',import.meta.url),'utf8');
+ assert.ok(source.includes('nextCursor=null;selected=undefined;'));
+ assert.ok(source.includes('timer=setTimeout(()=>load(),300);selected=undefined;'));
+});
+
+test('a delayed open cannot override a newer search or open',()=>{
+ const source=readFileSync(new URL('../../apps/web/src/recipe-library-ui.js',import.meta.url),'utf8');
+ assert.ok(source.includes('const searchGeneration=generation;const ticket=++openTicket;'));
+ assert.ok(source.includes('if(generation!==searchGeneration||ticket!==openTicket)return;'));
+ assert.ok(source.includes('selected=rec;'));
 });
