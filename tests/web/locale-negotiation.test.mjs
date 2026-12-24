@@ -13,6 +13,15 @@ test('request languages respect quality, exclusions, subtags and invalid prefere
   assert.deepEqual(acceptLanguages('ar;q=2,en;q=nope,*;q=0.2'),[]);
   assert.deepEqual(negotiateLocale({accepted:['fr'],excluded:excludedLocales('fr,ar;q=0'),country:'EG'}),{locale:'en',source:'default'});
 });
+test('equal quality ties preserve accepted order and unsupported ranges cannot win',()=>{
+  assert.deepEqual(acceptLanguages('en-GB;q=0.3,ar-EG;q=0.3'),['en-GB','ar-EG']);
+  assert.deepEqual(acceptLanguages('ar-EG;q=0.3,en-GB;q=0.3'),['ar-EG','en-GB']);
+  assert.deepEqual(negotiateLocale({accepted:['en-GB','ar-EG'],country:'US'}),{locale:'en',source:'accept-language'});
+  assert.deepEqual(negotiateLocale({accepted:['ar-EG','en-GB'],country:'US'}),{locale:'ar',source:'accept-language'});
+  assert.deepEqual(negotiateLocale({accepted:['zz','en-GB','ar-EG'],country:'US'}),{locale:'en',source:'accept-language'});
+  assert.deepEqual(negotiateLocale({accepted:['zz','ar-EG','en-GB'],country:'US'}),{locale:'ar',source:'accept-language'});
+  assert.deepEqual(negotiateLocale({accepted:['zz'],country:'EG'}),{locale:'ar',source:'geoip'});
+});
 test('explicit, device and profile selections outrank browser and weak country hints',()=>{
   const hints={explicit:'en',device:'ar',profile:'ar',provider:'ar',accepted:['ar'],country:'EG'};
   assert.deepEqual(negotiateLocale(hints),{locale:'en',source:'url'});
