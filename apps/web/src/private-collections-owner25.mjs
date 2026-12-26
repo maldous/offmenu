@@ -34,21 +34,33 @@ function ref(value) {
   return r;
 }
 const identity=r=>JSON.stringify([r.sourceId,r.recipeId,r.version,r.rightsVersion]);
+// Restored envelopes may carry invented fields; only known fields survive.
+// Bookmarks already reject unknown reference keys; collections and the
+// envelope itself strip unexpected keys the same way instead of replaying them.
+function known(source,fields) {
+  const out={};
+  for(const k of fields)if(Object.hasOwn(source,k))out[k]=source[k];
+  return out;
+}
 function envelope(value,accountId) {
-  const state=capture(value);
-  if(state.accountId!==accountId||state.version!==1||!Array.isArray(state.collections)||state.collections.length>100)throw Error('Invalid private collection envelope');
+  const raw=capture(value);
+  if(raw.accountId!==accountId||raw.version!==1||!Array.isArray(raw.collections)||raw.collections.length>100)throw Error('Invalid private collection envelope');
+  const state=known(raw,['accountId','version','revision','collections','updatedAt']);
   revision(state.revision);const ids=new Set();
-  for(const c of state.collections) {
-    id(c.id);id(c.name);if(ids.has(c.id))throw Error('Duplicate collection ID');ids.add(c.id);
+  state.collections=state.collections.map(c=> {
+    const name=id(c.name),collectionId=id(c.id);
+    if(ids.has(collectionId))throw Error('Duplicate collection ID');ids.add(collectionId);
     if(!Array.isArray(c.bookmarks)||c.bookmarks.length>100)throw Error('Invalid bookmarks');
     const bids=new Set(),refs=new Set();
-    for(const b of c.bookmarks) {
-      id(b.id);ref(b.reference);
-      if(bids.has(b.id)||refs.has(identity(b.reference)))throw Error('Duplicate bookmark');
-      bids.add(b.id);refs.add(identity(b.reference));
+    const bookmarks=c.bookmarks.map(b=> {
+      const bookmarkId=id(b.id),reference=ref(b.reference);
+      if(bids.has(bookmarkId)||refs.has(identity(reference)))throw Error('Duplicate bookmark');
+      bids.add(bookmarkId);refs.add(identity(reference));
       if(!['available','unavailable','withdrawn'].includes(b.status))throw Error('Invalid source status');
-    }
-  }
+      return {id:bookmarkId,reference,status:b.status};
+    });
+    return {id:collectionId,name,bookmarks};
+  });
   return state;
 }
 export function createPrivateCollections({authorize,authorizeRelease,load,resolveRecipe,commit,clock}) {
