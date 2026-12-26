@@ -18,24 +18,19 @@ export function canonicalGTIN(input){const s=String(input);if(!/^(\d{8}|\d{12}|\
 export function parseIdentifier(input){
   const original=String(input).trim();
   let gtin=canonicalGTIN(original),lot=null,expiry=null;
-  let queryLot=null,pathLot=null;
-  try{
-    const u=new URL(original);
-    const parts=u.pathname.split('/').filter(Boolean),i=parts.indexOf('01');if(i>=0)gtin=canonicalGTIN(parts[i+1]);
-    queryLot=u.searchParams.get('10');
-    expiry=u.searchParams.get('17');
-    const l=parts.indexOf('10');if(l>=0)pathLot=parts[l+1];
-  }catch{}
-  if(queryLot && pathLot){
-    if(queryLot !== pathLot) {
-      lot = null;
-    } else {
-      lot = queryLot;
+  try {
+    const u = new URL(original);
+    const parts = u.pathname.split('/').filter(Boolean);
+    const i = parts.indexOf('01');
+    if (i >= 0) gtin = canonicalGTIN(parts[i + 1]);
+    expiry = u.searchParams.get('17');
+    const lots = u.searchParams.getAll('10');
+    for (let index = parts.indexOf('10'); index >= 0; index = parts.indexOf('10', index + 2)) {
+      if (parts[index + 1]) lots.push(decodeURIComponent(parts[index + 1]));
     }
-  } else if (queryLot) {
-    lot = queryLot;
-  } else if (pathLot) {
-    lot = pathLot;
+    if (lots[0] && lots.every(value => value === lots[0])) lot = lots[0];
+  } catch {
+    // Non-URLs and malformed path escapes supply no reliable URL lot.
   }
   const m=original.match(/^\(01\)(\d{14})(?:\(17\)(\d{6}))?(?:\(10\)([^\x1d]+))?$/);
   if(m){

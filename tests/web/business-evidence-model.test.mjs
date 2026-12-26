@@ -153,3 +153,12 @@ test('parseIdentifier rejects contradictory GS1 lot values across path and query
   const queryOnly = parseIdentifier('https://example.com/01/4006381333931?10=QUERY');
   assert.equal(queryOnly.lot, 'QUERY');
 });
+
+test('all supplied lot values agree after URL decoding', () => {
+  const base = 'https://example.test/01/4006381333931/10/LOT%31';
+  assert.equal(parseIdentifier('https://example.test/01/4006381333931/10?10=QUERY').lot, 'QUERY');
+  assert.equal(parseIdentifier(base + '?10=LOT1&10=LOT1').lot, 'LOT1');
+  assert.equal(parseIdentifier(base + '?10=LOT1&10=OTHER').lot, null);
+  assert.equal(parseIdentifier(base + '/10/OTHER?10=LOT1').lot, null);
+  assert.equal(parseIdentifier(base + '?10=').lot, null);
+});
