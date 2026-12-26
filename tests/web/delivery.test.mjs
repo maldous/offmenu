@@ -19,7 +19,7 @@ test('source country filtering keeps documented global routes and excludes other
 });
 
 test('Vitamin C normalization preserves mg and enforces mass versus volume basis',()=>{
- const rows=normalizeOFF({product:{code:'00012345',nutriments:{'vitamin-c_100g':.03}}},sourceById('off'));
+ const rows=normalizeOFF({product:{code:'00012345',nutrition_data_per:'100g',nutriments:{'vitamin-c_100g':.03}}},sourceById('off'));
  assert.equal(rows[1].data.nutrients.vitaminC.value,30);
  assert.equal(asOffNutriments(rows[1],'g')['vitamin-c_100g'],.03);
  assert.throws(()=>asOffNutriments(rows[1],'ml'));

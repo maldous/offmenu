@@ -1,3 +1,4 @@
+import {recipeEdition} from './recipe-edition.js';
 import {restrictionEvidence,canonicalIngredient,quantified} from './ingredients.js';
 import {normalize,matchMeals} from './model.js';
 import {planSummary} from './menu-model.js';
@@ -22,7 +23,7 @@ export function rankedMenus(recipes,inventory,products,members,servings,date){
   const group=groupSuitability(recipe,members);
   let score=recipe.coverage*100+(group.automaticSelection?200:group.compatible?100:0);
   if(nutritionAdvisors.length){
-   const {totals}=planSummary([{recipeId:recipe.id,date,servings:1}],recipes,inventory,products,[date]);
+   const {totals}=planSummary([{recipeId:recipe.id,recipeEdition:recipeEdition(recipe),date,servings:1}],recipes,inventory,products,[date]);
    const complete=key=>{
     const nutrient=totals[key];
     return nutrient.known===nutrient.total&&nutrient.total>0?nutrient.value:null;
@@ -37,7 +38,7 @@ export function rankedMenus(recipes,inventory,products,members,servings,date){
   return {...recipe,group,score};
  }).sort((a,b)=>b.score-a.score);
 }
-export function generateHouseholdDay(recipes,inventory,products,members,date,slots=['Dinner']){const portions=householdPortions(members);const plan=[];for(const slot of slots){const ranked=rankedMenus(recipes.filter(quantified),inventory,products,members,portions,date);const shared=ranked.find(r=>r.group.automaticSelection);if(shared){plan.push({id:crypto.randomUUID(),recipeId:shared.id,date,slot,servings:portions,memberIds:members.map(m=>m.id),adjustments:shared.group.changes});continue;}const byRecipe=new Map();for(const member of members){const recipe=rankedMenus(recipes.filter(quantified),inventory,products,[member],member.portion||1,date).find(r=>r.group.automaticSelection);if(!recipe)continue;const existing=byRecipe.get(recipe.id);if(existing){existing.servings+=member.portion||1;existing.memberIds.push(member.id);}else byRecipe.set(recipe.id,{id:crypto.randomUUID(),recipeId:recipe.id,date,slot,servings:member.portion||1,memberIds:[member.id],adjustments:recipe.group.changes});}plan.push(...byRecipe.values());}return plan;}
+export function generateHouseholdDay(recipes,inventory,products,members,date,slots=['Dinner']){const portions=householdPortions(members);const plan=[];for(const slot of slots){const ranked=rankedMenus(recipes.filter(quantified),inventory,products,members,portions,date);const shared=ranked.find(r=>r.group.automaticSelection);if(shared){plan.push({id:crypto.randomUUID(),recipeId:shared.id,recipeEdition:recipeEdition(shared),date,slot,servings:portions,memberIds:members.map(m=>m.id),adjustments:shared.group.changes});continue;}const byRecipe=new Map();for(const member of members){const recipe=rankedMenus(recipes.filter(quantified),inventory,products,[member],member.portion||1,date).find(r=>r.group.automaticSelection);if(!recipe)continue;const existing=byRecipe.get(recipe.id);if(existing){existing.servings+=member.portion||1;existing.memberIds.push(member.id);}else byRecipe.set(recipe.id,{id:crypto.randomUUID(),recipeId:recipe.id,recipeEdition:recipeEdition(recipe),date,slot,servings:member.portion||1,memberIds:[member.id],adjustments:recipe.group.changes});}plan.push(...byRecipe.values());}return plan;}
 // Suggest a quantity that can actually be added in the manual grocery form
 // (0.001 minimum, any precision); the raw shortfall remains in meal matching.
 const minimumManualRestock=0.001;

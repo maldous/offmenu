@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4109,
+  "messages": 4194,
   "arabicTranslated": 772,
-  "arabicMissing": 3337,
+  "arabicMissing": 3422,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 213,
@@ -1421,6 +1421,7 @@
       "sources": [
         "apps/web/src/access-ui.js",
         "apps/web/src/app.js",
+        "apps/web/src/cooking-guide.js",
         "apps/web/src/data-ui.js",
         "apps/web/src/documents.js",
         "apps/web/src/freshness-ui.js",
@@ -1430,11 +1431,25 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "./cooking-guide.js": {
+      "sources": [
+        "apps/web/src/journey-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "./cooking-model.js": {
       "sources": [
         "apps/web/src/app.js",
         "apps/web/src/journey-ui.js",
         "apps/web/src/recipe-ingredient-coverage.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./cooking-timers.js": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -1521,6 +1536,7 @@
         "apps/web/src/checkout-model.js",
         "apps/web/src/common-corpus-locale.js",
         "apps/web/src/community-ai-ui.js",
+        "apps/web/src/cooking-guide.js",
         "apps/web/src/cooking-model.js",
         "apps/web/src/data-ui.js",
         "apps/web/src/data-workspace.js",
@@ -1540,6 +1556,7 @@
         "apps/web/src/recipe-library-model.js",
         "apps/web/src/recipe-library-ui.js",
         "apps/web/src/recipe-review.js",
+        "apps/web/src/recipe-tools.js",
         "apps/web/src/saved-price-observations.js",
         "apps/web/src/scanner-ui.js",
         "apps/web/src/services-ui.js",
@@ -1662,6 +1679,7 @@
         "apps/web/src/insights-ui.js",
         "apps/web/src/integrations.js",
         "apps/web/src/recipe-ingredient-coverage.js",
+        "apps/web/src/recipe-label.js",
         "apps/web/src/unified-data.js"
       ],
       "arabic": false,
@@ -1834,6 +1852,20 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "./recipe-edition.js": {
+      "sources": [
+        "apps/web/src/app.js",
+        "apps/web/src/cooking-guide.js",
+        "apps/web/src/documents.js",
+        "apps/web/src/household-model.js",
+        "apps/web/src/integrations.js",
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/menu-model.js",
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "./recipe-ingredient-coverage-ui.js": {
       "sources": [
         "apps/web/src/app.js"
@@ -1848,9 +1880,25 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "./recipe-label.js": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "./recipe-library-model.js": {
       "sources": [
         "apps/web/src/recipe-library-ui.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./recipe-portions.js": {
+      "sources": [
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/model.js",
+        "apps/web/src/recipe-tools.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -1859,6 +1907,13 @@
       "sources": [
         "apps/web/src/app.js",
         "apps/web/src/recipe-library-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "./recipe-tools.js": {
+      "sources": [
+        "apps/web/src/journey-ui.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -2078,6 +2133,7 @@
     "./unified-data.js": {
       "sources": [
         "apps/web/src/data-ui.js",
+        "apps/web/src/recipe-tools.js",
         "apps/web/src/saved-price-observations.js"
       ],
       "arabic": false,
@@ -2590,6 +2646,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "A country, nutrient form, unit, positive daily value and source are required.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "A familiar food name fills this in. Leave it blank if you’re unsure.": {
       "sources": [
         "apps/web/assets/index.html",
@@ -3057,6 +3120,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Active timers": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Activity not found": {
       "sources": [
@@ -4187,6 +4257,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Back": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Back to community": {
       "sources": [
         "apps/web/src/care-ui.js"
@@ -4466,6 +4543,27 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Both are leafy greens.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Both are root vegetables.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Both supply acidity.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Bounded explicit insight dates required.": {
       "sources": [
         "apps/web/src/integration-owner03.mjs"
@@ -4591,6 +4689,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Browsers may delay alerts while asleep or closed. Timers use saved deadlines when you return.": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "BufferGeometry.toJSON": {
@@ -4773,6 +4878,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Calculated subtotal": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Camera": {
@@ -5366,6 +5478,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Choose a positive reference quantity and unit.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Choose a published source record for every kept item, or Undo it before finishing.": {
       "sources": [
@@ -6270,6 +6389,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Confirm cooked · deduct ingredients": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Confirm identifier": {
       "sources": [
         "apps/web/src/locales/ar.js"
@@ -6295,6 +6421,13 @@
     "Confirm quantity below": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Confirm substitution note": {
+      "sources": [
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -6384,6 +6517,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Conflicting facts": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Conflicting source text identity.": {
       "sources": [
@@ -6803,10 +6943,11 @@
     },
     "Country unavailable": {
       "sources": [
-        "apps/web/server/catalogue.mjs"
+        "apps/web/server/catalogue.mjs",
+        "apps/web/src/recipe-tools.js"
       ],
       "arabic": false,
-      "classification": "heuristic-candidate"
+      "classification": "explicit-ui"
     },
     "Country unknown": {
       "sources": [
@@ -7191,6 +7332,13 @@
     "Daily totals · {v0}": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Daily value source and population": {
+      "sources": [
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -7718,9 +7866,17 @@
     "Directions": {
       "sources": [
         "apps/web/src/documents.js",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-tools.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Directions unavailable": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Disable value": {
@@ -8193,7 +8349,8 @@
     "Edit": {
       "sources": [
         "apps/web/src/care-ui.js",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-tools.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -8201,6 +8358,13 @@
     "Edit cooked storage / date": {
       "sources": [
         "apps/web/src/journey-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Edit ingredient facts": {
+      "sources": [
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -8239,6 +8403,13 @@
     "Editor · change inventory, plans and shopping": {
       "sources": [
         "apps/web/src/sharing-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Effect on this recipe": {
+      "sources": [
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -8569,19 +8740,19 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Enter a replacement, reason and effect.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Enter a short food search.": {
       "sources": [
         "apps/web/server/provider-data.mjs"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Enter a valid number of portions.": {
-      "sources": [
-        "apps/web/src/journey-ui.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Enter a value": {
       "sources": [
@@ -8623,6 +8794,13 @@
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/journey-ui.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Enter the nutrient form, unit and source.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -8799,6 +8977,13 @@
     "Estimated nutrition is incomplete when ingredient evidence is missing. Always check package allergens and handling instructions. Entered date labels and review reminders are separate.": {
       "sources": [
         "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Estimates assume linear scaling of the listed ingredients. Optional ingredients are excluded.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -9581,6 +9766,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Fact saved": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Fat": {
       "sources": [
@@ -11091,6 +11283,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Include nutrition on printed card": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Inclusive YYYY-MM-DD": {
       "sources": [
         "apps/web/server/integrations.mjs"
@@ -11157,6 +11356,7 @@
     },
     "Ingredient": {
       "sources": [
+        "apps/web/assets/index.html",
         "apps/web/src/documents.js",
         "apps/web/src/insights-ui.js",
         "apps/web/src/locales/ar.js",
@@ -11248,9 +11448,11 @@
     },
     "Ingredients": {
       "sources": [
+        "apps/web/assets/index.html",
         "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js",
-        "apps/web/src/recipe-community-ui.js"
+        "apps/web/src/recipe-community-ui.js",
+        "apps/web/src/recipe-tools.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -12307,6 +12509,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Invalid recipe edition.": {
+      "sources": [
+        "apps/web/server/state.mjs"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Invalid recipe identity": {
       "sources": [
         "apps/web/src/recipe-availability.js"
@@ -12872,7 +13081,7 @@
     },
     "Keep-awake is unavailable in this browser.": {
       "sources": [
-        "apps/web/src/journey-ui.js"
+        "apps/web/src/cooking-guide.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -13166,6 +13375,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Lime changes the citrus flavour. Adjust to taste.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Line: your daily ": {
       "sources": [
         "apps/web/src/insights-ui.js"
@@ -13221,6 +13437,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Listen for next, back or repeat (English)": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Literal source origin claim · separate from market": {
       "sources": [
@@ -14545,6 +14768,7 @@
     },
     "Next": {
       "sources": [
+        "apps/web/assets/index.html",
         "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js"
       ],
@@ -14900,6 +15124,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "No suggestion for this ingredient. Enter your own if desired.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "No supported structured product data found. Use a retailer file / receipt or enter it manually.": {
       "sources": [
         "apps/retailer-extension/popup-source.js"
@@ -15151,6 +15382,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Nutrient form": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Nutrient metric": {
       "sources": [
         "apps/web/src/locales/ar.js"
@@ -15164,6 +15402,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Nutrient unit": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Nutrition": {
       "sources": [
@@ -15223,12 +15468,33 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Nutrition label": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Nutrition per serving": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Nutrition readout": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Nutrition unavailable": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "OAuth adapter pending": {
       "sources": [
@@ -16109,6 +16375,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Original ingredient": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Original ingredient wording": {
       "sources": [
         "apps/web/src/app.js"
@@ -16376,6 +16649,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Parsnip tastes sweeter. Check tenderness while cooking.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Partial recorded observations only; not all waste or person-level attribution.": {
       "sources": [
         "apps/web/src/integration-owner03.mjs"
@@ -16407,6 +16687,7 @@
     },
     "Pause": {
       "sources": [
+        "apps/web/assets/index.html",
         "apps/web/assets/shelf-scanner.html",
         "apps/web/src/locales/ar.js",
         "apps/web/src/shelf-scanner.js"
@@ -16422,6 +16703,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Pause cooking": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Pause neon animation": {
       "sources": [
         "apps/web/assets/index.html",
@@ -16429,6 +16717,13 @@
         "apps/web/src/offmenu-neon.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Paused": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Payload exceeds existing cryptor plaintext limit; no chunking supported.": {
@@ -16773,6 +17068,20 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Pin recipe": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Pinned recipes": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Plain JSON required": {
       "sources": [
         "apps/web/src/shopping-handoff-model.js"
@@ -16874,7 +17183,8 @@
       "sources": [
         "apps/web/src/documents.js",
         "apps/web/src/insights-ui.js",
-        "apps/web/src/locales/ar.js"
+        "apps/web/src/locales/ar.js",
+        "apps/web/src/recipe-tools.js"
       ],
       "arabic": true,
       "classification": "explicit-ui"
@@ -16898,6 +17208,13 @@
     "Portions served now": {
       "sources": [
         "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Portions: {count} · Locale: {locale}": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -17107,6 +17424,13 @@
       "classification": "heuristic-candidate"
     },
     "Print / Save PDF ↓": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Print recipe card": {
       "sources": [
         "apps/web/assets/index.html"
       ],
@@ -18056,6 +18380,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Read current step": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Read dietary history, meal completion, nutrition and cleanup records": {
       "sources": [
         "apps/web/src/access-ui.js"
@@ -18470,6 +18801,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Reason": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Rebuild a shelf": {
       "sources": [
         "apps/web/assets/index.html",
@@ -18579,6 +18917,8 @@
     },
     "Recipe language": {
       "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/cooking-guide.js",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -18718,7 +19058,6 @@
     },
     "Record cooking and deduct ingredients": {
       "sources": [
-        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
@@ -18837,6 +19176,34 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Reference nutrient unit": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Reference quantity (if reported)": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Reference quantity unavailable": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Reference unit": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Refresh": {
       "sources": [
         "apps/web/assets/index.html",
@@ -18857,6 +19224,20 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Regional daily reference amount": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Regional daily references": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Registered branded-product and GTIN data. User-owned approved credentials; adapter pending.": {
@@ -19024,6 +19405,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Remove tough stems and allow extra cooking time.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
     "Remove {v0}": {
       "sources": [
         "apps/web/src/insights-ui.js"
@@ -19086,6 +19474,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Replace this timer?": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Replace value": {
@@ -19153,12 +19548,40 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Reported amount": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Reported amount or qualifier (e.g. trace, <0.1)": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Reported nutrient form": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Reported protein per serving": {
       "sources": [
         "apps/web/src/locales/ar.js",
         "apps/web/src/recipe-community-ui.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Reported text": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Representation plan mismatch": {
@@ -19311,6 +19734,7 @@
     },
     "Resume": {
       "sources": [
+        "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js",
         "apps/web/src/shelf-scanner.js"
       ],
@@ -19611,19 +20035,19 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Review the replacement, reason and effect before confirming.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Review the request before sending.": {
       "sources": [
         "apps/web/src/care-model.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
-    },
-    "Review the selected household restrictions and actual packages before cooking": {
-      "sources": [
-        "apps/web/src/journey-ui.js"
-      ],
-      "arabic": false,
-      "classification": "explicit-ui"
     },
     "Review translation report": {
       "sources": [
@@ -20148,6 +20572,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Save fact": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Save kitchen to cloud ↑": {
       "sources": [
         "apps/web/assets/index.html",
@@ -20234,6 +20665,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Save regional reference": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Save reviewed AI settings": {
       "sources": [
         "apps/web/src/community-ai-ui.js"
@@ -20291,12 +20729,26 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Save this substitution as a separate cooking note? Verify package and dietary restrictions.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Save to my kitchen": {
       "sources": [
         "apps/web/assets/index.html",
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Saved as a note. Stock and nutrition use the original recipe.": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Saved as cooked stock": {
@@ -20871,6 +21323,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Screen lock released. Cooking progress is saved.": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Screen-up bench · front camera": {
       "sources": [
         "apps/web/assets/index.html",
@@ -21010,6 +21469,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Select a timer": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Select a titled plain-text document.": {
       "sources": [
@@ -21785,6 +22251,20 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Show per serving": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Show regional percent Daily Value": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Show the whole world": {
       "sources": [
         "apps/web/assets/index.html"
@@ -22149,6 +22629,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Sound is unavailable.": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Sound off": {
       "sources": [
         "apps/web/assets/index.html",
@@ -22166,6 +22653,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Sound when a timer finishes": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Source": {
@@ -22757,9 +23251,23 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Speech and language": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Speech is unavailable in this browser.": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Speech readout unavailable on this device.": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -22841,6 +23349,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Start another batch": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Start as a Guest on this device, or sign in for cloud backup. Create or switch between shared kitchens, invite people, manage access and export or restore a kitchen backup.": {
       "sources": [
@@ -22931,6 +23446,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "Step {step} of {count}": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "Steps": {
@@ -23072,6 +23594,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Structured fact": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Subject": {
       "sources": [
         "apps/web/src/services-ui.js"
@@ -23108,6 +23637,14 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Substitutions": {
+      "sources": [
+        "apps/web/assets/index.html",
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Sugar": {
       "sources": [
         "apps/web/src/locales/ar.js"
@@ -23131,6 +23668,13 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Suggest a replacement": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Suggest a shared household menu": {
       "sources": [
         "apps/web/assets/index.html"
@@ -23148,6 +23692,13 @@
     "Suggested recipes": {
       "sources": [
         "apps/web/src/app.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Suggested replacement": {
+      "sources": [
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -23291,6 +23842,13 @@
       "arabic": true,
       "classification": "explicit-ui"
     },
+    "Switch recipe": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Symbology / namespace: ": {
       "sources": [
         "apps/web/src/shelf-scanner.js"
@@ -23346,6 +23904,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "System voice": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "TCF enabled": {
       "sources": [
@@ -24453,14 +25018,14 @@
     },
     "Timer finished. Check your food.": {
       "sources": [
-        "apps/web/src/journey-ui.js"
+        "apps/web/src/cooking-guide.js"
       ],
       "arabic": false,
       "classification": "explicit-ui"
     },
-    "Timer stopped": {
+    "Timer name": {
       "sources": [
-        "apps/web/src/journey-ui.js"
+        "apps/web/assets/index.html"
       ],
       "arabic": false,
       "classification": "explicit-ui"
@@ -24885,6 +25450,7 @@
     "Unavailable": {
       "sources": [
         "apps/web/src/documents.js",
+        "apps/web/src/recipe-tools.js",
         "apps/web/src/shelf-scanner.js"
       ],
       "arabic": false,
@@ -25607,6 +26173,13 @@
       "arabic": false,
       "classification": "explicit-ui"
     },
+    "Use step duration": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Use suggested check interval": {
       "sources": [
         "apps/web/assets/index.html",
@@ -25663,6 +26236,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Use {minutes} min for timer": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Use-by": {
       "sources": [
@@ -25938,6 +26518,20 @@
       "arabic": false,
       "classification": "heuristic-candidate"
     },
+    "Voice": {
+      "sources": [
+        "apps/web/assets/index.html"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
+    "Voice commands unavailable. Use Back and Next.": {
+      "sources": [
+        "apps/web/src/cooking-guide.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
+    },
     "Void": {
       "sources": [
         "apps/web/src/app.js"
@@ -26207,6 +26801,13 @@
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
+    },
+    "Whole recipe nutrition": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "explicit-ui"
     },
     "Whole week": {
       "sources": [
@@ -27660,6 +28261,7 @@
     "http:": {
       "sources": [
         "apps/web/server/integrations.mjs",
+        "apps/web/src/cooking-guide.js",
         "apps/web/src/data-ui.js",
         "apps/web/src/lifecycle-fixture.js"
       ],
@@ -27675,6 +28277,7 @@
         "apps/web/server/queue-state-bridge-owner16.mjs",
         "apps/web/server/service-config.mjs",
         "apps/web/server/session-state-d1-owner04.mjs",
+        "apps/web/src/cooking-guide.js",
         "apps/web/src/data-ui.js",
         "apps/web/src/off-photo-metadata.js",
         "apps/web/src/product-visual-selector.js",
@@ -27895,7 +28498,15 @@
     },
     "lemon juice": {
       "sources": [
-        "apps/web/src/ingredients.js"
+        "apps/web/src/ingredients.js",
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "lime juice": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -28781,7 +29392,16 @@
       "sources": [
         "apps/web/src/ingredients.js",
         "apps/web/src/integrations.js",
-        "apps/web/src/model.js"
+        "apps/web/src/journey-ui.js",
+        "apps/web/src/model.js",
+        "apps/web/src/recipe-label.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "review:unresolved": {
+      "sources": [
+        "apps/web/src/recipe-review.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
@@ -29447,6 +30067,13 @@
         "apps/web/src/locales/ar.js"
       ],
       "arabic": true,
+      "classification": "explicit-ui"
+    },
+    "{known}/{total} ingredient contributions": {
+      "sources": [
+        "apps/web/src/recipe-tools.js"
+      ],
+      "arabic": false,
       "classification": "explicit-ui"
     },
     "{quantity} {unit} · partial measured observations": {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import vm from 'node:vm';
+import {cookingTimers} from '../../apps/web/src/cooking-timers.js';
 
 function timerFixture(){
   const html=readFileSync(new URL('../../apps/web/assets/index.html',import.meta.url),'utf8');
@@ -10,51 +10,50 @@ function timerFixture(){
   assert.match(input,/\brequired\b/);
   assert.match(input,/\bmin="1"/);
   assert.match(input,/\bmax="240"/);
-  const js=readFileSync(new URL('../../apps/web/src/journey-ui.js',import.meta.url),'utf8');
-  const handlers=js.split('\n').find(line=>line.startsWith("$('timer-start').onclick="));
-  const intervals=new Map(), controls={'timer-minutes':{},'timer-start':{},'timer-stop':{},'timer-status':{}};
-  let now=0, id=0, reported=0;
-  const duration=controls['timer-minutes'];
-  duration.valueAsNumber=2;
-  duration.reportValidity=()=>{reported++;return Number.isFinite(duration.valueAsNumber)&&Number.isInteger(duration.valueAsNumber)&&duration.valueAsNumber>=1&&duration.valueAsNumber<=240};
-  vm.runInNewContext('let timer=null;'+handlers,{
-    $:key=>controls[key], Date:{now:()=>now},
-    setInterval:cb=>{intervals.set(++id,cb);return id},
-    clearInterval:token=>intervals.delete(token),
-    setLocalizedText:(target,text)=>{target.textContent=text},
+  const handles=new Map();
+  const notices=[];
+  let active=[],now=0,serial=0,rendered;
+  const timers=cookingTimers({
+    read:()=>structuredClone(active),
+    save:rows=>{active=rows;},
+    changed:()=>{rendered=structuredClone(active);},
+    finished:row=>notices.push(row.name),
+    now:()=>now,
+    newId:()=>String(++serial),
+    schedule:callback=>{handles.set(serial,callback);return serial;},
+    unschedule:handle=>handles.delete(handle),
   });
-  const start=controls['timer-start'].onclick, status=controls['timer-status'];
-  return {start,status,duration,intervals,stop:controls['timer-stop'].onclick,clock:ms=>{now=ms;},reported:()=>reported};
+  return {timers,handles,notices,now:ms=>{now=ms;},visible:()=>rendered};
 }
 
-test('valid Cook start and restart display the new countdown before the first tick',()=>{
-  const {start,status,duration,intervals,stop,clock}=timerFixture();
-  start();
-  assert.equal(status.textContent,'2:00');
-  clock(1000); intervals.get(1)(); assert.equal(status.textContent,'1:59');
-  duration.valueAsNumber=3; start();
-  assert.equal(status.textContent,'3:00');
-  assert.deepEqual([...intervals.keys()],[2]);
-  stop(); assert.equal(status.textContent,'Timer stopped'); assert.equal(intervals.size,0);
-  duration.valueAsNumber=1; start();
-  assert.equal(status.textContent,'1:00');
-  assert.deepEqual([...intervals.keys()],[3]);
+test('starting and replacing a named timer render the new deadline before the first scheduled tick',()=>{
+  const {timers,handles,visible,now}=timerFixture();
+  assert.equal(timers.start('Sauce',2),true);
+  assert.equal(visible()[0].deadline,120000);
+  const original=visible()[0].id, stale=handles.get(Number(original));
+  now(1000);
+  assert.equal(timers.start('Sauce',3,original),true);
+  const replacement=visible()[0];
+  assert.equal(replacement.deadline,181000);
+  stale();
+  assert.deepEqual(visible(),[replacement]);
+  timers.change(replacement.id,'stop');
+  assert.deepEqual(visible(),[]);
+  assert.equal(handles.size,0);
 });
 
-test('invalid restart reports native validity without replacing or interrupting completion', () => {
-  const {start,status,duration,intervals,stop,clock,reported}=timerFixture();
-  start();
-  clock(1000); intervals.get(1)(); assert.equal(status.textContent,'1:59');
-  for(const invalid of [NaN,0,-1,1.5,241]){
-    duration.valueAsNumber=invalid; start();
-    assert.deepEqual([...intervals.keys()],[1]);
-    assert.equal(status.textContent,'1:59');
+test('invalid replacement preserves the active timer and completion runs once',()=>{
+  const {timers,handles,visible,notices,now}=timerFixture();
+  timers.start('Sauce',2);
+  const first=visible()[0], tick=handles.get(Number(first.id));
+  for(const duration of [NaN,0,-1,241,Infinity]){
+    assert.equal(timers.start('Sauce',duration,first.id),false);
+    assert.deepEqual(visible(),[first]);
   }
-  assert.equal(reported(),6);
-  clock(120000); intervals.get(1)(); assert.equal(status.textContent,'Timer finished. Check your food.');
-  assert.equal(intervals.size,0);
-  duration.valueAsNumber=1; start(); duration.valueAsNumber=3; start();
-  assert.deepEqual([...intervals.keys()],[3]);
-  stop(); assert.equal(status.textContent,'Timer stopped');
-  assert.equal(intervals.size,0);
+  now(120000);
+  tick();
+  tick();
+  assert.equal(visible()[0].state,'finished');
+  assert.deepEqual(notices,['Sauce']);
+  assert.equal(handles.size,0);
 });

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
+import {plannedRecipe} from '../../apps/web/src/recipe-edition.js';
 import {NUTRIENTS,planSummary,weekDates} from '../../apps/web/src/menu-model.js';
 
 const source=readFileSync(new URL('../../apps/web/src/app.js',import.meta.url),'utf8');
@@ -55,7 +56,7 @@ test('Plan exposes the active nutrition range while the existing totals and focu
  const lots=[{id:'fixture',barcode:'fixture',ingredient:'rice',quantity:300,unit:'g'}];
  const products={fixture:{nutrition_data_per:'100g',nutriments:{'energy-kcal_100g':120}}};
  const t=(message,values={})=>String(message).replace(/\{(v\d+)\}/g,(old,key)=>values[key]??old);
- const context=vm.createContext({$,document,profile,recipes,lots,products,weekDates,planSummary,NUTRIENTS,t,
+ const context=vm.createContext({$,document,plannedRecipe,profile,recipes,lots,products,weekDates,planSummary,NUTRIENTS,t,
   today:()=> '2026-11-25',getLanguage:()=> 'en-AU',requestIdentity:{owner:null},PROFILE:'fixture',planScopeEpoch:1,
   setLocalizedText:(el,message,values)=>{el.textContent=t(message,values);},
   showLocalized:(el,result)=>{el.textContent=result.value;},localizedField:(item,key)=>({value:item[key]}),
