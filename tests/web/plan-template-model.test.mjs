@@ -65,7 +65,7 @@ test('missing and incompatible bounds block all entries', () => {
     assert.ok(result.blockers.some(blocker => blocker.code === code));
   }
 });
-test('rejects cross-account, unreviewed, invalid dates, IDs and oversized inputs', () => {
+test('rejects cross-account, unreviewed, invalid dates, IDs, sparse members, sparse target IDs and oversized inputs', () => {
   for (const change of [
     x => x.target.accountId = 'account-b', x => x.source.reviewed = false,
     x => x.target.weekStart = '2026-02-30', x => x.target.weekStart = '2026-11-03',
@@ -74,4 +74,40 @@ test('rejects cross-account, unreviewed, invalid dates, IDs and oversized inputs
     x => x.source.entries[0].servings = NaN,
     x => x.source.entries = Array(101).fill(x.source.entries[0])
   ]) { const input = fixture(); change(input); assert.throws(() => copyReviewedWeek(input)); }
+});
+test('rejects sparse template entries and missing generated IDs while dense controls pass', () => {
+  const input = fixture();
+  const entries = input.source.entries.slice();
+  entries.length = 2;
+  input.source.entries = entries;
+  input.newIds = ['new', 'new-second'];
+  assert.throws(() => copyReviewedWeek(input), /Sparse template entries/);
+  const input2 = fixture();
+  const entries2 = input2.source.entries.slice();
+  entries2.push({...structuredClone(entries2[0]), id: 'second', slot: 'Dinner'});
+  input2.source.entries = entries2;
+  const newIds = ['new', 'new-second'];
+  delete newIds[1];
+  input2.newIds = newIds;
+  assert.throws(() => copyReviewedWeek(input2), /Sparse target IDs/);
+  const input3 = fixture();
+  const memberIds = input3.source.entries[0].memberIds.slice();
+  memberIds.length = 2;
+  input3.source.entries[0].memberIds = memberIds;
+  assert.throws(() => copyReviewedWeek(input3), /Invalid template entry/);
+  const input4 = fixture();
+  const denseEntries = input4.source.entries.slice();
+  denseEntries.push({...structuredClone(denseEntries[0]), id: 'second', slot: 'Dinner'});
+  input4.source.entries = denseEntries;
+  input4.newIds = ['new', 'new-second'];
+  assert.equal(copyReviewedWeek(input4).status, 'blocked');
+});
+
+test('a single empty slot is never a generated ID or a member', () => {
+  const target = fixture();
+  target.newIds = new Array(1);
+  assert.throws(() => copyReviewedWeek(target), /Sparse target IDs/);
+  const member = fixture();
+  member.source.entries[0].memberIds = new Array(1);
+  assert.throws(() => copyReviewedWeek(member), /Invalid template entry/);
 });
