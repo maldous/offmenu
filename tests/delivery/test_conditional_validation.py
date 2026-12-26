@@ -16,7 +16,7 @@ class ConditionalValidationTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.policy = json.loads((ROOT/'tools/delivery/integration-policy-v2-candidate.json').read_text())
+        self.policy = json.loads((ROOT/'tools/delivery/integration-policy.json').read_text())
         self.binding = dict(version=4, repository='maldous/offmenu', pr_number=217,
             issue_id='8daac134-01ab-4a02-a4d2-c0c417d0bd32', owner='fixture-owner',
             head_branch='bugfix/fixture-cloud', head='a'*40, base='b'*40, tree='c'*40,
@@ -92,8 +92,10 @@ class ConditionalValidationTests(unittest.TestCase):
     def test_selected_policy_still_requires_separate_adoption(self):
         active = ROOT/'tools/delivery/integration-policy.json'
         reviewed = ROOT/'tools/delivery/integration-policy-v2-candidate.json'
-        self.assertEqual(active.read_bytes(), reviewed.read_bytes())
+        self.assertNotEqual(active.read_bytes(), reviewed.read_bytes())
         self.assertEqual(json.loads(active.read_text())['version'], 2)
+        self.assertEqual(json.loads(reviewed.read_text())['validation_routes'], {
+            'default': 'windmill', 'independently_reviewed_foo_independent': 'independent-cloud'})
         self.snapshot.pop('policy_adoption')
         self.assert_held()
 
@@ -165,9 +167,48 @@ class ConditionalValidationTests(unittest.TestCase):
             cloud_validation_receipt_sha256='8'*64)
         self.repin()
 
+    def scoped_local_owner_exception(self):
+        """Synthetic owner record for the one exact local-route policy only."""
+        self.adoption = dict(
+            kind='integration-policy-adoption-v1', decision='adopted', owner=self.binding['owner'],
+            policy_sha256=self.binding['policy_sha256'],
+            policy_source_head='c74c8751147fce4f7d196b1919486accd5fc0da4',
+            independent_review_evidence_id='synthetic-policy-review',
+            previous_policy_sha256='642a8ae29791f7b538f542d389270569f800dee3d5f9d4317638ebb8a3b8fb56',
+            owner_adoption_authentication_sha256='a'*64,
+            verification=dict(kind='scoped-owner-policy-exception-v1',
+                policy_sha256=self.binding['policy_sha256'],
+                previous_policy_sha256='642a8ae29791f7b538f542d389270569f800dee3d5f9d4317638ebb8a3b8fb56',
+                policy_source_head='c74c8751147fce4f7d196b1919486accd5fc0da4',
+                policy_source_tree='b5807ea098e7c384f78ab2ea815ae216fffa07ca',
+                independent_policy_review_sha256='b'*64,
+                independent_policy_source_validation_sha256='c'*64))
+        self.snapshot['policy_adoption'] = self.adoption
+
+    def test_scoped_local_owner_exception_is_exact_and_complete(self):
+        self.scoped_local_owner_exception()
+        self.assertTrue(Controller._adoption_verified(self.adoption, True))
+        for index, (section, key, value) in enumerate([
+                ('adoption', 'policy_sha256', '0'*64),
+                ('adoption', 'previous_policy_sha256', '0'*64),
+                ('adoption', 'owner_adoption_authentication_sha256', 'not-a-digest'),
+                ('verification', 'policy_sha256', '0'*64),
+                ('verification', 'previous_policy_sha256', '0'*64),
+                ('verification', 'policy_source_head', '0'*40),
+                ('verification', 'policy_source_tree', '0'*40),
+                ('verification', 'independent_policy_review_sha256', None),
+                ('verification', 'independent_policy_source_validation_sha256', None)]):
+            with self.subTest(key=key, value=value):
+                self.scoped_local_owner_exception()
+                target = self.adoption if section == 'adoption' else self.adoption['verification']
+                target[key] = value
+                self.assertFalse(Controller._adoption_verified(self.adoption, True))
+
     def test_one_time_bootstrap_is_distinct_from_prior_policy_validation(self):
         self.bootstrap_exception()
-        self.assertEqual(self.controller().decide(self.snapshot)['status'], 'merge-intent')
+        # The bootstrap admits only the original policy digest. A policy that
+        # newly enables the local route must use the normal prior-policy proof.
+        self.assert_held()
         self.assertNotIn('previous_policy_validation_sha256', self.adoption)
         self.assertNotIn('validation_receipt_sha256', self.adoption['verification'])
 
@@ -222,6 +263,94 @@ class ConditionalValidationTests(unittest.TestCase):
         self.binding['validation_contract']['receipt_sha256'] = pin
         self.snapshot['review']['validation_receipt_sha256'] = pin
         self.assertEqual(self.controller().decide(self.snapshot)['status'], 'merge-intent')
+
+    def test_foo_local_requires_separate_synthetic_web_scope_and_exact_checks(self):
+        self.binding['validation_contract']['route'] = 'foo-local'
+        self.scoped_local_owner_exception()
+        self.scope.update(kind='foo-local-synthetic-web-scope-review-v1',
+                          classification='foo-local-synthetic-web')
+        identity = dict(repository=self.binding['repository'], issue_id=self.binding['issue_id'],
+                        branch=self.binding['head_branch'], head=self.binding['head'],
+                        base=self.binding['base'], tree=self.binding['tree'],
+                        paths=self.binding['validation_contract']['source_paths'],
+                        public_branch='fixture-public', run_id='fixture-run')
+        request = dict(version='offmenu-local-request/v1', identity=identity,
+                       operation_key=self.binding['validation_operation_key'], route='foo-local',
+                       executor_actor='fixture-validator', policy_sha256=self.binding['policy_sha256'],
+                       capacity_policy_sha256=self.binding['capacity_policy_sha256'],
+                       implementation_actors=self.binding['validation_contract']['implementation_actors'],
+                       authority_sha256='7'*64)
+        self.receipt = dict(version='offmenu-local-validation/v1', identity=identity,
+                            operation_key=self.binding['validation_operation_key'], status='succeeded',
+                            outputs=self.binding['outputs'], policy_sha256=self.binding['policy_sha256'],
+                            capacity_policy_sha256=self.binding['capacity_policy_sha256'], route='foo-local',
+                            child_tree_gone=True, reconcile_required=False, independent=True,
+                            executor_actor='fixture-validator', environment_sha256='3'*64,
+                            dependencies_sha256='4'*64, source_clone_after_clean=True,
+                            request_sha256=fingerprint(request), versions={'node': 'v24.22.3', 'npm': '11.19.1'})
+        self.receipt['checks'] = [
+            dict(id='source-0', argv=['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], required=True,
+                 status='succeeded', exit_code=0, skipped=False, log_sha256='5'*64),
+            dict(id='source-1', argv=['npm', 'test'], required=True,
+                 status='succeeded', exit_code=0, skipped=False, log_sha256='6'*64),
+        ]
+        self.scope['request_sha256'] = self.receipt['request_sha256']
+        self.binding['validation_contract']['receipt_sha256'] = fingerprint(self.receipt)
+        self.binding['validation_contract']['scope_review_sha256'] = fingerprint(self.scope)
+        self.binding['validation_contract']['policy_adoption_sha256'] = fingerprint(self.adoption)
+        self.snapshot['validation'] = self.receipt
+        self.snapshot['validation_request'] = request
+        self.snapshot['validation_complete'] = dict(receipt_sha256=fingerprint(self.receipt),
+                                                    request_sha256=fingerprint(request))
+        self.snapshot['review'].update(scope_review_sha256=self.binding['validation_contract']['scope_review_sha256'],
+                                       validation_receipt_sha256=self.binding['validation_contract']['receipt_sha256'])
+        controller = self.controller()
+        self.assertTrue(controller.validation_qualified(self.snapshot))
+        for index, (section, key, value) in enumerate([
+                ('adoption', 'policy_sha256', '0'*64),
+                ('adoption', 'previous_policy_sha256', '0'*64),
+                ('adoption', 'policy_source_head', '0'*40),
+                ('adoption', 'owner_adoption_authentication_sha256', None),
+                ('verification', 'policy_source_tree', '0'*40),
+                ('verification', 'independent_policy_review_sha256', None),
+                ('verification', 'independent_policy_source_validation_sha256', None)]):
+            with self.subTest(owner_exception_key=key, value=value):
+                snapshot = copy.deepcopy(self.snapshot)
+                target = (snapshot['policy_adoption'] if section == 'adoption'
+                          else snapshot['policy_adoption']['verification'])
+                target[key] = value
+                binding = copy.deepcopy(self.binding)
+                binding['validation_contract']['policy_adoption_sha256'] = fingerprint(snapshot['policy_adoption'])
+                self.assertFalse(Controller(self.root/f'owner-exception-negative-{index}', binding).validation_qualified(snapshot))
+        for key in ('validation_request', 'validation_complete'):
+            missing = copy.deepcopy(self.snapshot)
+            missing.pop(key)
+            self.assertFalse(controller.validation_qualified(missing))
+        substituted = copy.deepcopy(self.snapshot)
+        substituted['validation_request']['operation_key'] = '0' * 64
+        self.assertFalse(controller.validation_qualified(substituted))
+        foreign = copy.deepcopy(self.snapshot)
+        foreign['validation']['identity']['issue_id'] = '0' * 8 + '-0000-4000-8000-' + '0' * 12
+        self.assertFalse(controller.validation_qualified(foreign))
+        relabelled = copy.deepcopy(self.snapshot)
+        relabelled['validation_request']['route'] = 'independent-cloud'
+        self.assertFalse(controller.validation_qualified(relabelled))
+        malformed_authority = copy.deepcopy(self.snapshot)
+        malformed_authority['validation_request']['authority_sha256'] = 'not-a-sha256'
+        malformed_authority['validation']['request_sha256'] = fingerprint(malformed_authority['validation_request'])
+        malformed_authority['validation_complete']['request_sha256'] = fingerprint(malformed_authority['validation_request'])
+        malformed_authority['validation_complete']['receipt_sha256'] = fingerprint(malformed_authority['validation'])
+        self.assertFalse(controller.validation_qualified(malformed_authority))
+        malformed_request = copy.deepcopy(self.snapshot)
+        malformed_request['validation_request']['unexpected'] = True
+        self.assertFalse(controller.validation_qualified(malformed_request))
+        unclean_clone = copy.deepcopy(self.snapshot)
+        unclean_clone['validation']['source_clone_after_clean'] = False
+        self.assertFalse(controller.validation_qualified(unclean_clone))
+        self.receipt['checks'][1]['argv'] = ['npm', 'test', '--', '--unsafe']
+        self.binding['validation_contract']['receipt_sha256'] = fingerprint(self.receipt)
+        self.snapshot['review']['validation_receipt_sha256'] = self.binding['validation_contract']['receipt_sha256']
+        self.assertFalse(controller.validation_qualified(self.snapshot))
 
     def test_cloud_cannot_be_relabelled_as_legacy_validation(self):
         for version in (1,2):

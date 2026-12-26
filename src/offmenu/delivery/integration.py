@@ -23,6 +23,9 @@ from .engine import atomic, DeliveryError
 # Initial policy digest only. Exact authorized source and evidence stay in the
 # owner's immutable adoption record, never in a self-referential source hash.
 INITIAL_CONDITIONAL_POLICY_SHA256 = '642a8ae29791f7b538f542d389270569f800dee3d5f9d4317638ebb8a3b8fb56'
+FOO_LOCAL_POLICY_SHA256 = 'd357ec912efcd93b0d00a3e0f123e7aa3575d02abca71dc110c45b5ddc0d60c0'
+FOO_LOCAL_POLICY_SOURCE_HEAD = 'c74c8751147fce4f7d196b1919486accd5fc0da4'
+FOO_LOCAL_POLICY_SOURCE_TREE = 'b5807ea098e7c384f78ab2ea815ae216fffa07ca'
 
 
 def fingerprint(value):
@@ -137,14 +140,14 @@ class Controller:
         keys = {'version', 'route', 'implementation_actors', 'source_paths',
                 'receipt_sha256', 'scope_review_sha256', 'policy_adoption_sha256'}
         if (not isinstance(c, dict) or set(c) != keys or type(c['version']) is not int
-            or c['version'] != 1 or c['route'] not in ('windmill', 'independent-cloud')
+            or c['version'] != 1 or c['route'] not in ('windmill', 'independent-cloud', 'foo-local')
             or not isinstance(c['implementation_actors'], list) or not c['implementation_actors']
             or not all(isinstance(a, str) and a for a in c['implementation_actors'])
             or c['implementation_actors'] != sorted(set(c['implementation_actors']))
             or not Controller._source_paths(c['source_paths'])
             or any(not re.fullmatch('[0-9a-f]{64}', str(c[k]))
                    for k in ('receipt_sha256', 'policy_adoption_sha256'))
-            or (c['route'] == 'independent-cloud' and
+            or (c['route'] in ('independent-cloud', 'foo-local') and
                 not re.fullmatch('[0-9a-f]{64}', str(c['scope_review_sha256'])))
             or (c['route'] == 'windmill' and c['scope_review_sha256'] is not None)
             or not isinstance(binding['outputs'], dict)
@@ -168,6 +171,43 @@ class Controller:
         No validator or receipt-supplied command is executed by this consumer.
         """
         b, v = self.binding, snapshot.get('validation', {})
+        raw_receipt = raw_request = complete = None
+        if b['version'] == 4 and b['validation_contract']['route'] == 'foo-local':
+            raw_receipt, raw_request, complete = v, snapshot.get('validation_request'), snapshot.get('validation_complete')
+            identity = raw_receipt.get('identity') if isinstance(raw_receipt, dict) else None
+            identity_keys = {'repository', 'issue_id', 'branch', 'head', 'base', 'tree',
+                             'paths', 'public_branch', 'run_id'}
+            request_keys = {'version', 'identity', 'operation_key', 'route', 'executor_actor',
+                            'policy_sha256', 'capacity_policy_sha256', 'implementation_actors',
+                            'authority_sha256'}
+            receipt_keys = {'version', 'identity', 'operation_key', 'status', 'outputs',
+                            'policy_sha256', 'capacity_policy_sha256', 'route', 'child_tree_gone',
+                            'reconcile_required', 'independent', 'executor_actor',
+                            'environment_sha256', 'dependencies_sha256', 'source_clone_after_clean',
+                            'request_sha256', 'checks', 'versions'}
+            if (not isinstance(raw_request, dict) or not isinstance(complete, dict)
+                    or not isinstance(raw_receipt, dict) or not isinstance(identity, dict)
+                    or set(identity) != identity_keys or set(raw_request) != request_keys
+                    or set(raw_receipt) != receipt_keys
+                    or set(complete) != {'receipt_sha256', 'request_sha256'}
+                    or fingerprint(raw_receipt) != complete.get('receipt_sha256')
+                    or fingerprint(raw_request) != complete.get('request_sha256')
+                    or raw_receipt.get('version') != 'offmenu-local-validation/v1'
+                    or raw_request.get('version') != 'offmenu-local-request/v1'
+                    or raw_request.get('identity') != identity
+                    or raw_receipt.get('request_sha256') != fingerprint(raw_request)
+                    or raw_request.get('route') != 'foo-local'
+                    or not re.fullmatch('[0-9a-f]{64}', str(raw_request.get('authority_sha256')))
+                    or identity.get('repository') != b['repository'] or identity.get('issue_id') != b['issue_id']
+                    or identity.get('branch') != b['head_branch'] or identity.get('head') != b['head']
+                    or identity.get('base') != b['base'] or identity.get('tree') != b['tree']
+                    or identity.get('paths') != b['validation_contract']['source_paths']
+                    or not all(isinstance(identity.get(key), str) and identity[key]
+                               for key in ('public_branch', 'run_id'))):
+                return False
+            v = {**raw_receipt, 'head': identity.get('head'), 'base': identity.get('base'),
+                 'tree': identity.get('tree'), 'branch': identity.get('branch'),
+                 'repository': identity.get('repository'), 'source_paths': identity.get('paths')}
         source = b.get('source_projection', {}).get('source', b)
         if (not isinstance(v, dict) or v.get('operation_key') != b['validation_operation_key']
             or v.get('status') != 'succeeded' or v.get('head') != source['head']
@@ -189,7 +229,8 @@ class Controller:
             or any(policy.get(k) is not False for k in ('actions_execution', 'main_promotion',
                                                         'production_deployment', 'legacy_workers_resume'))
             or policy.get('validation_routes') != {
-                'default': 'windmill', 'independently_reviewed_foo_independent': 'independent-cloud'}
+                'default': 'windmill', 'independently_reviewed_foo_independent': 'independent-cloud',
+                'independently_reviewed_foo_local_synthetic_web': 'foo-local'}
             or any(policy.get(k) is not True for k in (
                 'require_independent_exact_head_review', 'require_normal_github_protection',
                 'require_canonical_merge_readback', 'require_prior_policy_adoption'))
@@ -200,16 +241,21 @@ class Controller:
             or not re.fullmatch('[0-9a-f]{40}', str(adoption.get('policy_source_head')))
             or adoption['policy_source_head'] == b['head']
             or not adoption.get('independent_review_evidence_id')
-            or not self._adoption_verified(adoption)
+            or not self._adoption_verified(adoption, c['route'] == 'foo-local')
             or snapshot.get('accepted_policy_at_base_sha256') != b['policy_sha256']
             or snapshot.get('changed_paths') != c['source_paths']
             or snapshot.get('implementation_actors') != c['implementation_actors']
-            or fingerprint(v) != c['receipt_sha256']
+            or (fingerprint(raw_receipt) if raw_receipt is not None else fingerprint(v)) != c['receipt_sha256']
             or v.get('route') != c['route'] or v.get('repository') != b['repository']
             or v.get('branch') != b['head_branch'] or v.get('tree') != b['tree']
             or v.get('source_paths') != c['source_paths'] or v.get('policy_sha256') != b['policy_sha256']
-            or v.get('validator_revision') != b['base']
-            or v.get('independent') is not True or not v.get('evidence_id')
+            or (c['route'] != 'foo-local' and v.get('validator_revision') != b['base'])
+            or (c['route'] == 'foo-local' and v.get('source_clone_after_clean') is not True)
+            or v.get('independent') is not True
+            # The strict local wire receipt is bound by its separate request and
+            # completion records; unlike the legacy/cloud envelope it carries
+            # no free-form evidence identifier.
+            or (c['route'] != 'foo-local' and not v.get('evidence_id'))
             or not isinstance(v.get('executor_actor'), str) or not v['executor_actor']
             or v['executor_actor'] in c['implementation_actors']
             or any(not re.fullmatch('[0-9a-f]{64}', str(v.get(k)))
@@ -241,6 +287,31 @@ class Controller:
         if c['route'] == 'windmill':
             return isinstance(v.get('windmill_job_id'), str) and bool(v['windmill_job_id'])
         scope = snapshot.get('scope_review')
+        if c['route'] == 'foo-local':
+            expected_checks = [
+                ('source-0', ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund']),
+                ('source-1', ['npm', 'test']),
+            ]
+            return (isinstance(scope, dict) and fingerprint(scope) == c['scope_review_sha256']
+                    and scope.get('kind') == 'foo-local-synthetic-web-scope-review-v1'
+                    and scope.get('classification') == 'foo-local-synthetic-web'
+                    and scope.get('repository') == b['repository'] and scope.get('head') == b['head']
+                    and scope.get('base') == b['base'] and scope.get('tree') == b['tree']
+                    and scope.get('source_paths') == c['source_paths']
+                    and scope.get('independent') is True and scope.get('verdict') == 'accept'
+                    and scope.get('findings') == [] and bool(scope.get('evidence_id'))
+                    and bool(scope.get('rationale')) and self._independent_reviewer(scope, c['implementation_actors'])
+                    and review.get('scope_review_sha256') == c['scope_review_sha256']
+                    and review.get('validation_receipt_sha256') == c['receipt_sha256']
+                    and re.fullmatch('[0-9a-f]{64}', str(v.get('request_sha256')))
+                    and scope.get('request_sha256') == v.get('request_sha256')
+                    and raw_request.get('identity') == raw_receipt.get('identity')
+                    and raw_request.get('operation_key') == raw_receipt.get('operation_key')
+                    and raw_request.get('executor_actor') == raw_receipt.get('executor_actor')
+                    and raw_request.get('policy_sha256') == raw_receipt.get('policy_sha256')
+                    and raw_request.get('capacity_policy_sha256') == raw_receipt.get('capacity_policy_sha256')
+                    and raw_request.get('implementation_actors') == c['implementation_actors']
+                    and [(x.get('id'), x.get('argv')) for x in checks] == expected_checks)
         return (isinstance(scope, dict) and fingerprint(scope) == c['scope_review_sha256']
                 and scope.get('kind') == 'foo-independence-review-v1'
                 and scope.get('classification') == 'foo-independent'
@@ -255,12 +326,37 @@ class Controller:
                 and review.get('validation_receipt_sha256') == c['receipt_sha256'])
 
     @staticmethod
-    def _adoption_verified(adoption):
+    def _adoption_verified(adoption, require_scoped_owner_exception=False):
         previous = adoption.get('previous_policy_sha256')
         evidence = adoption.get('verification')
         if (not re.fullmatch('[0-9a-f]{64}', str(previous))
             or previous == adoption.get('policy_sha256') or not isinstance(evidence, dict)):
             return False
+        if require_scoped_owner_exception:
+            # The local route is a new policy byte, so it cannot borrow the
+            # historical bootstrap or a generic previous-policy receipt.  Its
+            # owner-issued record is exact-digest bound and independently
+            # source-validated/reviewed before this controller consumes it.
+            return (set(adoption) == {'kind', 'decision', 'owner', 'policy_sha256',
+                                      'policy_source_head', 'independent_review_evidence_id',
+                                      'previous_policy_sha256', 'owner_adoption_authentication_sha256',
+                                      'verification'}
+                    and adoption.get('policy_sha256') == FOO_LOCAL_POLICY_SHA256
+                    and previous == INITIAL_CONDITIONAL_POLICY_SHA256
+                    and adoption.get('policy_source_head') == FOO_LOCAL_POLICY_SOURCE_HEAD
+                    and re.fullmatch('[0-9a-f]{64}', str(adoption.get('owner_adoption_authentication_sha256')))
+                    and set(evidence) == {'kind', 'policy_sha256', 'previous_policy_sha256',
+                                          'policy_source_head', 'policy_source_tree',
+                                          'independent_policy_review_sha256',
+                                          'independent_policy_source_validation_sha256'}
+                    and evidence.get('kind') == 'scoped-owner-policy-exception-v1'
+                    and evidence.get('policy_sha256') == FOO_LOCAL_POLICY_SHA256
+                    and evidence.get('previous_policy_sha256') == INITIAL_CONDITIONAL_POLICY_SHA256
+                    and evidence.get('policy_source_head') == FOO_LOCAL_POLICY_SOURCE_HEAD
+                    and evidence.get('policy_source_tree') == FOO_LOCAL_POLICY_SOURCE_TREE
+                    and all(re.fullmatch('[0-9a-f]{64}', str(evidence.get(key))) for key in (
+                        'independent_policy_review_sha256',
+                        'independent_policy_source_validation_sha256')))
         if evidence.get('kind') == 'prior-policy':
             return (set(evidence) == {'kind', 'policy_sha256', 'validation_receipt_sha256'}
                     and evidence['policy_sha256'] == previous
