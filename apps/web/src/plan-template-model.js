@@ -34,8 +34,8 @@ export function copyReviewedWeek({source, target, requirements, newIds, existing
   const from = monday(source.weekStart), to = monday(target.weekStart);
   if (from === to) throw Error('Choose a new week');
   if (!Array.isArray(source.entries) || !source.entries.length || source.entries.length > MAX_MEALS) throw Error('Invalid template size');
-if (!isDense(source.entries)) throw Error('Sparse template entries');
-if (Array.isArray(newIds) && !isDense(newIds)) throw Error('Sparse target IDs');
+  if (!isDense(source.entries)) throw Error('Sparse template entries');
+  if (Array.isArray(newIds) && !isDense(newIds)) throw Error('Sparse target IDs');
   if (!ids(newIds) || newIds.length !== source.entries.length || !Array.isArray(existingIds) || existingIds.length > 10000 || !existingIds.every(id)) throw Error('Invalid target IDs');
   const used = new Set([...existingIds, ...source.entries.map(entry => entry?.id)]);
   if (newIds.some(value => used.has(value))) throw Error('Target ID collision');

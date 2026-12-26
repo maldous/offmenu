@@ -78,7 +78,7 @@ test('rejects cross-account, unreviewed, invalid dates, IDs, sparse members, spa
 test('rejects sparse template entries and missing generated IDs while dense controls pass', () => {
   const input = fixture();
   const entries = input.source.entries.slice();
-  entries[1] = undefined;
+  entries.length = 2;
   input.source.entries = entries;
   input.newIds = ['new', 'new-second'];
   assert.throws(() => copyReviewedWeek(input), /Sparse template entries/);
@@ -86,7 +86,9 @@ test('rejects sparse template entries and missing generated IDs while dense cont
   const entries2 = input2.source.entries.slice();
   entries2.push({...structuredClone(entries2[0]), id: 'second', slot: 'Dinner'});
   input2.source.entries = entries2;
-  input2.newIds = ['new', undefined];
+  const newIds = ['new', 'new-second'];
+  delete newIds[1];
+  input2.newIds = newIds;
   assert.throws(() => copyReviewedWeek(input2), /Sparse target IDs/);
   const input3 = fixture();
   const memberIds = input3.source.entries[0].memberIds.slice();
@@ -99,4 +101,13 @@ test('rejects sparse template entries and missing generated IDs while dense cont
   input4.source.entries = denseEntries;
   input4.newIds = ['new', 'new-second'];
   assert.equal(copyReviewedWeek(input4).status, 'blocked');
+});
+
+test('a single empty slot is never a generated ID or a member', () => {
+  const target = fixture();
+  target.newIds = new Array(1);
+  assert.throws(() => copyReviewedWeek(target), /Sparse target IDs/);
+  const member = fixture();
+  member.source.entries[0].memberIds = new Array(1);
+  assert.throws(() => copyReviewedWeek(member), /Invalid template entry/);
 });
