@@ -1,9 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
+import {runInNewContext} from 'node:vm';
+import {setupServices} from '../../apps/web/src/services-ui.js';
 
 const html = await readFile(new URL('../../apps/web/assets/index.html', import.meta.url), 'utf8');
 const css = await readFile(new URL('../../apps/web/assets/style.css', import.meta.url), 'utf8');
+const app = await readFile(new URL('../../apps/web/src/app.js', import.meta.url), 'utf8');
 
 test('the landing and footer link to a script-independent notice before sign-in', () => {
   const header = html.match(/<header class="site-header">([\s\S]*?)<\/header>/)[1];
@@ -57,4 +60,75 @@ test('blocked preference controls stay closed for a Guest and reopen after local
   assert.doesNotMatch(html, /<section id="third-party-services"[^>]*>(?:(?!<\/section>)[\s\S])*<form\b/i);
   assert.match(css, /\.entry-privacy-preferences\{display:none\}/);
   assert.match(css, /\.account-dialog:has\(#third-party-services form\) \.entry-privacy-preferences\{display:block\}/);
+});
+
+test('continuing as Guest waits for startup, then opens local workspace without a request', async () => {
+  const start = app.indexOf("$('continue-guest').onclick=async()=>");
+  const end = app.indexOf(";$('open-pantry').onclick=", start);
+  assert.ok(start >= 0 && end > start, 'Guest handler must remain separately testable');
+  const events = [], nodes = {
+    'continue-guest': {},
+    'account-dialog': {close: () => events.push('close')},
+  };
+  let finishStartup;
+  const startup = new Promise(resolve => { finishStartup = () => { events.push('startup'); resolve(); }; });
+  let requests = 0;
+  const handler = runInNewContext(`${app.slice(start, end)}; $('continue-guest').onclick`, {
+    $: id => nodes[id],
+    startup,
+    openWorkspace: () => events.push('workspace'),
+    request: () => { requests++; },
+  });
+  const continuing = handler();
+  assert.deepEqual(events, []);
+  assert.equal(requests, 0);
+  finishStartup();
+  await continuing;
+  assert.deepEqual(events, ['startup', 'close', 'workspace']);
+  assert.equal(requests, 0);
+});
+
+const storage = () => {
+  const values = new Map();
+  return {getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value), removeItem: key => values.delete(key)};
+};
+
+function serviceDocument() {
+  const node = tagName => ({
+    tagName: tagName.toUpperCase(), dataset: {}, style: {}, children: [],
+    append(...children) { this.children.push(...children); },
+    appendChild(child) { this.append(child); },
+    replaceChildren(...children) { this.children = children; },
+    addEventListener() {}, setAttribute() {},
+  });
+  const root = node('section');
+  return {
+    root, head: node('head'), defaultView: {addEventListener() {}, removeEventListener() {}},
+    createElement: node, createTextNode: text => ({textContent: text}),
+    querySelector: selector => selector === '#third-party-services' ? root : null,
+    querySelectorAll: () => [], addEventListener() {}, removeEventListener() {},
+  };
+}
+
+test('Guest-local service controls reappear on render without activating optional services', async () => {
+  const document = serviceDocument(), requests = [];
+  const services = setupServices({
+    getDocument: () => document,
+    storage: storage(),
+    authFetch: async (path, init) => {
+      requests.push({path, init});
+      return new Response(JSON.stringify({schemaVersion: 1, client: {}, services: [], links: {}}));
+    },
+  });
+  await services.refresh();
+  const firstForm = document.root.children.find(child => child.tagName === 'FORM');
+  assert.ok(firstForm, 'local controls render only after the local service configuration is available');
+  assert.equal(document.root.children.some(child => child.tagName === 'SCRIPT'), false);
+  assert.deepEqual(requests.map(request => request.path), ['/api/services']);
+  services.render();
+  const secondForm = document.root.children.find(child => child.tagName === 'FORM');
+  assert.ok(secondForm);
+  assert.notEqual(secondForm, firstForm, 'the local controls are restored after their container is re-rendered');
+  assert.equal(document.root.children.some(child => child.tagName === 'SCRIPT'), false);
+  assert.deepEqual(requests.map(request => request.path), ['/api/services']);
 });
