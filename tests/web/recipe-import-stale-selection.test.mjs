@@ -46,8 +46,10 @@ test('different actor prevents late old-scope mutation and status',async()=>{
 test('earlier selection fails after newer valid selection completes',async()=>{
  const f=fixture(), x=f.select('old'), y=f.select('new');y.resolve('[{"id":"newer"}]');await y.done;
  assert.deepEqual(f.storage,[[{id:'newer'}]]);assert.deepEqual(f.out,['Recipes imported.']);assert.equal(f.field.value,'');
+ assert.deepEqual(f.effects,["dirty","render"]);
  x.resolve('{');await x.done;
  assert.deepEqual(f.storage,[[{id:'newer'}]]);assert.deepEqual(f.out,['Recipes imported.']);assert.equal(f.field.value,'');
+ assert.deepEqual(f.effects,["dirty","render"]);
 });
 
 test('Recipe JSON accepts exactly 2 MB and refuses one extra byte before reading, then permits retry',async()=>{
