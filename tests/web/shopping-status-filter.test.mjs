@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
+import {applyKitchen,kitchenProjection} from '../../apps/web/src/sync-model.js';
 
 const app=readFileSync(new URL('../../apps/web/src/insights-ui.js',import.meta.url),'utf8');
 const html=readFileSync(new URL('../../apps/web/assets/index.html',import.meta.url),'utf8');
@@ -92,6 +93,28 @@ test('current Shopping check and remove affect only the selected stable ID when 
  first.remove.onclick();
  assert.deepEqual(Array.from(f.profile.shopping),[paired()[1]]);
  assert.equal(f.writes(),2);
+});
+
+test('shopping isolation persists across a delayed kitchen switch away and back',()=>{
+ const kitchen=(inventory,shopping,shoppingChecked=[])=>({inventory,products:{},recipes:[],selections:[],profile:{country:'AU',units:'metric',servings:2,locations:[],plan:[],shopping,shoppingChecked,batches:[]}});
+ const home=kitchen([{id:'home-received'}],paired(),['left']);
+ const away=kitchen([{id:'away-received'}],[{id:'away-list',name:'Away list',amount:'1',checked:false}]);
+ const f=fixture();f.replaceProfile(home.profile);f.renderShopping();
+ const old=firstManual(f);
+ const switched=applyKitchen(home,kitchenProjection(away));
+ assert.deepEqual(switched.inventory,away.inventory);
+ assert.deepEqual(switched.profile.shopping,away.profile.shopping);
+ assert.deepEqual(switched.profile.shoppingChecked,away.profile.shoppingChecked);
+ f.replaceProfile(switched.profile);
+ const restored=applyKitchen(switched,kitchenProjection(home));
+ assert.deepEqual(restored.inventory,home.inventory);
+ assert.deepEqual(restored.profile.shopping,home.profile.shopping);
+ assert.deepEqual(restored.profile.shoppingChecked,home.profile.shoppingChecked);
+ f.replaceProfile(restored.profile);
+ old.check.checked=true;old.check.onchange();old.remove.onclick();
+ assert.deepEqual(restored.profile.shopping,home.profile.shopping);
+ assert.deepEqual(restored.profile.shoppingChecked,home.profile.shoppingChecked);
+ assert.equal(f.writes(),0);
 });
 
 for(const change of ['amount','checked','week','pantry'])test('retained derived Shopping checkbox rejects the same ID after '+change+' changes',()=>{
