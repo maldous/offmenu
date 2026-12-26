@@ -94,6 +94,16 @@ test('missing selected record shard fails closed without upstream',async t=>{
  const response=await providerDataRoutes(request('off',f.selection),{CURATED_CORPUS_ORIGIN:origin},options);
  assert.equal(response.status,503);assert.deepEqual(calls.upstream,[]);
 });
+// UIF-1609: a present but modified record shard is a version-integrity failure
+// distinct from a missing shard. Same byte count, different bytes.
+test('modified selected record shard fails closed without upstream',async t=>{
+ const f=fixture(),calls=fetchFixture(t,f);
+ const url=origin+'/releases/'+f.selection.releaseId+'/records/off/a.jsonl.gz';
+ const bytes=f.blobs.get(url),corrupted=Buffer.from(bytes);
+ corrupted[0]^=1;f.blobs.set(url,corrupted);
+ const response=await providerDataRoutes(request('off',f.selection),{CURATED_CORPUS_ORIGIN:origin},options),body=await response.json();
+ assert.equal(response.status,503);assert.deepEqual(calls.upstream,[]);assert.equal(body.records,undefined);assert.match(body.error,/checksum/);
+});
 test('cached manifest bytes are checked before selected query-cache reads',async t=>{
  const f=fixture(),calls=fetchFixture(t,f),keys=[];
  const previous=Object.getOwnPropertyDescriptor(globalThis,'caches');
