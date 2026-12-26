@@ -15,7 +15,31 @@ export function admission(policy,assertion,{owner,action='display',audience='pri
  return {allowed:true,reason:'permitted',stale:!!assertion.freshUntil&&Date.parse(assertion.freshUntil)<=now};
 }
 export function canonicalGTIN(input){const s=String(input);if(!/^(\d{8}|\d{12}|\d{13}|\d{14})$/.test(s))return null;let sum=0;for(let i=s.length-2,j=0;i>=0;i--,j++)sum+=Number(s[i])*(j%2?1:3);return (10-sum%10)%10===Number(s.at(-1))?s.padStart(14,'0'):null;}
-export function parseIdentifier(input){const original=String(input).trim();let gtin=canonicalGTIN(original),lot=null,expiry=null;try{const u=new URL(original);const parts=u.pathname.split('/').filter(Boolean),i=parts.indexOf('01');if(i>=0)gtin=canonicalGTIN(parts[i+1]);lot=u.searchParams.get('10');expiry=u.searchParams.get('17');const l=parts.indexOf('10');if(l>=0)lot=parts[l+1];}catch{}const m=original.match(/^\(01\)(\d{14})(?:\(17\)(\d{6}))?(?:\(10\)([^\x1d]+))?$/);if(m){gtin=canonicalGTIN(m[1]);expiry=m[2]||null;lot=m[3]||null;}return {original,gtin,lot,expiry,kind:gtin?'GTIN':'local-or-unresolved',origin:null};}
+export function parseIdentifier(input){
+  const original=String(input).trim();
+  let gtin=canonicalGTIN(original),lot=null,expiry=null;
+  try {
+    const u = new URL(original);
+    const parts = u.pathname.split('/').filter(Boolean);
+    const i = parts.indexOf('01');
+    if (i >= 0) gtin = canonicalGTIN(parts[i + 1]);
+    expiry = u.searchParams.get('17');
+    const lots = u.searchParams.getAll('10');
+    for (let index = parts.indexOf('10'); index >= 0; index = parts.indexOf('10', index + 2)) {
+      if (parts[index + 1]) lots.push(decodeURIComponent(parts[index + 1]));
+    }
+    if (lots[0] && lots.every(value => value === lots[0])) lot = lots[0];
+  } catch {
+    // Non-URLs and malformed path escapes supply no reliable URL lot.
+  }
+  const m=original.match(/^\(01\)(\d{14})(?:\(17\)(\d{6}))?(?:\(10\)([^\x1d]+))?$/);
+  if(m){
+    gtin=canonicalGTIN(m[1]);
+    expiry=m[2]||null;
+    if(!lot)lot=m[3]||null;
+  }
+  return {original,gtin,lot,expiry,kind:gtin?'GTIN':'local-or-unresolved',origin:null};
+}
 export function qualify(rule,evidence,{now=Date.now(),market='',subject=''}={}){
  if(!rule||!rule.predicate)return {status:'not_applicable',reason:'No rule selected'};
  const rows=evidence.filter(e=>e.predicate===rule.predicate&&(!subject||e.subject===subject)&&(!market||!e.market||e.market===market)&&!['withdrawn','quarantined'].includes(e.status)&&e.matchStatus==='verified'&&(!e.validFrom||Date.parse(e.validFrom)<=now)&&(!e.validUntil||Date.parse(e.validUntil)>now)&&(!e.freshUntil||Date.parse(e.freshUntil)>now));
