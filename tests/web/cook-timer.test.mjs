@@ -58,3 +58,26 @@ test('invalid restart reports native validity without replacing or interrupting 
   stop(); assert.equal(status.textContent,'Timer stopped');
   assert.equal(intervals.size,0);
 });
+
+test('delayed Cook timer ticks use the absolute deadline across completion',()=>{
+  const {start,status,duration,intervals,stop,clock}=timerFixture();
+  start();
+  assert.equal(status.textContent,'2:00');
+  const tick=intervals.get(1);
+  assert.equal(typeof tick,'function');
+  clock(3000);
+  tick();
+  assert.equal(status.textContent,'1:57');
+  clock(130000);
+  tick();
+  assert.equal(status.textContent,'Timer finished. Check your food.');
+  assert.equal(intervals.size,0);
+  duration.valueAsNumber=1;
+  start();
+  assert.equal(status.textContent,'1:00');
+  assert.equal(intervals.size,1);
+  assert.deepEqual([...intervals.keys()],[2]);
+  stop();
+  assert.equal(status.textContent,'Timer stopped');
+  assert.equal(intervals.size,0);
+});
