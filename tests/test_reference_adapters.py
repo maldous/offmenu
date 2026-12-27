@@ -146,6 +146,13 @@ class ReferenceTests(unittest.TestCase):
         with self.assertRaises(a.ReferenceFormatError):
             normalize('qudt-measurement-definitions', conflicting_prefix)
 
+        for hidden in (
+            b'@prefix unit: <https://example.invalid/not-qudt/> . @prefix qudt: <http://qudt.org/schema/qudt/> .\n',
+            b'PREFIX unit: <https://example.invalid/not-qudt/>\n',
+        ):
+            with self.subTest(hidden=hidden), self.assertRaises(a.ReferenceFormatError):
+                normalize('qudt-measurement-definitions', valid + hidden)
+
     def test_overture_mixed_provider_licenses_preserved(self):
         original = place()
         row = normalize('overture-food-places', [original])[0]

@@ -224,7 +224,13 @@ completeness and expected counts. No output here is automatically qualified.
             raise ReferenceFormatError('invalid-qudt-encoding') from exc
         unit_prefixes = re.findall(
             r'(?m)^[ \t]*@prefix[ \t]+unit:[ \t]*<([^>\r\n]+)>[ \t]*\.[ \t]*(?:#[^\r\n]*)?$', text)
-        _require(unit_prefixes == ['http://qudt.org/vocab/unit/'], 'qudt-unit-prefix-required')
+        # This bounded reader supports one whole-line Turtle unit declaration.
+        # Reject hidden additional declarations and unsupported SPARQL spelling.
+        unit_declarations = re.findall(r'@prefix\s+unit\s*:', text, re.I)
+        sparql_unit = re.search(r'(?i)(?<![@\w:])prefix\s+unit\s*:', text)
+        _require(unit_prefixes == ['http://qudt.org/vocab/unit/']
+                 and len(unit_declarations) == 1 and sparql_unit is None,
+                 'qudt-unit-prefix-required')
         pattern = re.compile(r'(?ms)^unit:([A-Za-z0-9_-]+)\s+(.*?)(?=^unit:[A-Za-z0-9_-]+\s|\Z)')
         matches = list(pattern.finditer(text))
         _require(bool(matches), 'unsupported-qudt-turtle-layout')
