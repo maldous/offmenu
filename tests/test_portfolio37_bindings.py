@@ -132,6 +132,49 @@ class PortfolioBindingsTests(unittest.TestCase):
         self.assertEqual(plan['sources'][3]['outcome'], 'valid')
         self.assertFalse(plan['countryComplete'])
 
+    def test_swapped_country_observations_fail_only_the_swapped_bindings(self):
+        """Invented metadata cannot cross-admit a neighbouring country."""
+        observations = {country: observation(profile)
+                        for country, profile in self.profiles.items()}
+        baseline = {row['country']: row['outcome']
+                    for row in portfolio.assess_portfolio(observations, now=NOW)['sources']}
+        observations['NP'], observations['PK'] = observations['PK'], observations['NP']
+        plan = portfolio.assess_portfolio(observations, now=NOW)
+        by_country = {row['country']: row for row in plan['sources']}
+        self.assertEqual(by_country['NP']['outcome'], 'malformed')
+        self.assertEqual(by_country['PK']['outcome'], 'malformed')
+        self.assertEqual(by_country['PS']['outcome'], baseline['PS'])
+        self.assertEqual(by_country['SK']['outcome'], baseline['SK'])
+        self.assertEqual(plan['networkRequests'], 0)
+        self.assertFalse(plan['countryComplete'])
+        for row in plan['sources']:
+            self.assertFalse(row['bodyProcessingAuthorized'])
+            self.assertFalse(row['goldAdmitted'])
+            self.assertEqual(row['acceptedRecords'], 0)
+            self.assertEqual(row['networkRequests'], 0)
+
+    def test_body_read_permission_or_caller_override_is_not_metadata_authority(self):
+        """Synthetic caller claims fail closed without affecting peer plans."""
+        observations = {country: observation(profile)
+                        for country, profile in self.profiles.items()}
+        baseline = {row['country']: row['outcome']
+                    for row in portfolio.assess_portfolio(observations, now=NOW)['sources']}
+        observations['SK'].update(bodyReadPermission=True,
+                                  callerOverride='synthetic-test-only')
+        plan = portfolio.assess_portfolio(observations, now=NOW)
+        by_country = {row['country']: row for row in plan['sources']}
+        self.assertEqual(by_country['SK']['outcome'], 'malformed')
+        self.assertEqual(by_country['SK']['diagnostics'], ['metadata-binding-mismatch'])
+        for country in ('NP', 'PK', 'PS'):
+            self.assertEqual(by_country[country]['outcome'], baseline[country])
+        self.assertEqual(plan['networkRequests'], 0)
+        self.assertFalse(plan['countryComplete'])
+        for row in plan['sources']:
+            self.assertFalse(row['bodyProcessingAuthorized'])
+            self.assertFalse(row['goldAdmitted'])
+            self.assertEqual(row['acceptedRecords'], 0)
+            self.assertEqual(row['networkRequests'], 0)
+
     def test_metadata_observer_only_reads_allowlisted_authored_receipts(self):
         # Replace the two trusted document paths with tiny authored fixtures.
         with tempfile.TemporaryDirectory() as directory:
