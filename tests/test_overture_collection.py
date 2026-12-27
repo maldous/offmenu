@@ -37,3 +37,17 @@ class OvertureCollectionTests(unittest.TestCase):
         row['sources'][0]['license'] = 'proprietary'
         with self.assertRaisesRegex(ValueError, 'licence'):
             collector.normalize(row, 'release', 'hash', 'now')
+
+    def test_every_contributor_requires_an_allowed_licence_in_either_order(self):
+        allowed = {'dataset': 'second', 'license': 'Apache-2.0', 'record_id': 'second-id', 'update_time': '2026-09-02'}
+        for second in ({'dataset': 'second', 'record_id': 'second-id', 'update_time': '2026-09-02'},
+                       {**allowed, 'license': 'proprietary'}):
+            for sources in ([self.row(['food_and_drink', 'restaurant'])['sources'][0], second], [second, self.row(['food_and_drink', 'restaurant'])['sources'][0]]):
+                row = self.row(['food_and_drink', 'restaurant']); row['sources'] = sources
+                with self.subTest(sources=sources), self.assertRaisesRegex(ValueError, 'licence'):
+                    collector.normalize(row, 'release', 'hash', 'now')
+        row = self.row(['food_and_drink', 'restaurant']); row['sources'].append(allowed)
+        result = collector.normalize(row, 'release', 'hash', 'now')
+        self.assertEqual(result['data']['sourceProviders'], ['meta', 'second'])
+        self.assertEqual(result['data']['inventoryAvailability'], 'unknown')
+        self.assertEqual(result['provenance']['attribution'], 'Overture Maps Foundation; meta, second')
