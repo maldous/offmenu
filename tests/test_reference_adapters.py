@@ -53,6 +53,29 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(rows[0]['countries'], [])
         self.assertEqual(json.loads(a.candidate_bytes(rows)), rows)
 
+    def test_wikidata_uri_only_projection_uses_entity_and_type_without_changing_reader(self):
+        complete = binding(q='Q42', kind='Q18043413', label='Synthetic label')
+        complete['unrelated'] = {'type': 'literal', 'value': 'must not project'}
+        document = {'results': {'bindings': [complete]}}
+
+        # The general reader intentionally retains the complete binding.  A
+        # field-scoped consumer must opt in to the two URI values instead.
+        rows = normalize('wikidata-food-businesses', document)
+        projected = {key: a._binding(complete, key) for key in ('entity', 'type')}
+        uri_only = {key: complete[key] for key in ('entity', 'type')}
+
+        self.assertEqual(projected, {
+            'entity': 'http://www.wikidata.org/entity/Q42',
+            'type': 'http://www.wikidata.org/entity/Q18043413',
+        })
+        self.assertEqual(set(projected), {'entity', 'type'})
+        self.assertEqual(projected, {key: a._binding(uri_only, key) for key in uri_only})
+        self.assertNotIn('entityLabel', uri_only)
+        self.assertNotIn('unrelated', uri_only)
+        self.assertEqual(rows[0]['id'], 'wikidata-food-businesses:organization:Q42')
+        self.assertEqual(rows[0]['data']['roles'], ['supermarket-chain'])
+        self.assertEqual(rows[0]['data']['originalBindings'], [complete])
+
     def test_wikidata_unknown_type_and_spoofed_uri(self):
         for item in [binding(kind='Q2'), {**binding(), 'entity': {'value': 'https://evil.test/Q1'}}]:
             with self.assertRaises(a.ReferenceFormatError):
