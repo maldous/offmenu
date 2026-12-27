@@ -8,6 +8,7 @@ import argparse,datetime,gzip,hashlib,json,math,re
 from pathlib import Path
 import openpyxl
 MAP={'ENERC_KCAL':'energy','ENERC':'energyKJ','PROT-':'protein','FAT-':'fat','CHOAVL':'carbohydrate','FIB-':'fibre','NA':'sodium','K':'potassium','CA':'calcium','FE':'iron','VITC':'vitaminC','NACL_EQ':'salt'}
+PARENTHESIZED_DECIMAL=re.compile(r'\([0-9]+(?:\.[0-9]+)?\)')
 def unit(column):
  if column==5:return 'kJ'
  if column==6:return 'kcal'
@@ -18,7 +19,8 @@ def numeric(value):
  if value is None or str(value).strip() in ['', '-','—']:return {'value':None,'qualifier':'unknown'}
  s=str(value).strip()
  if s.lower()=='tr':return {'value':None,'qualifier':'trace'}
- if s.startswith('(') and s.endswith(')'):return {'value':None,'qualifier':'source-parenthesized','originalText':s}
+ if PARENTHESIZED_DECIMAL.fullmatch(s):return {'value':None,'qualifier':'source-parenthesized','originalText':s}
+ if not s.isascii():return {'value':None,'qualifier':'source-text','originalText':s}
  try:
   n=float(s)
   if not math.isfinite(n) or n<0:raise ValueError('Invalid nutrient number')

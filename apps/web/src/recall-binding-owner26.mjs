@@ -44,6 +44,7 @@ export function createRecallConsumer({ evaluateScope, helperPin, independentlyRe
         // Do not treat malformed/custom helper output as a notice exclusion.
         const decision = evaluated?.applicability === 'matched' && evaluated?.evidenceStatus === 'current'
           ? 'recall-match-review' : evaluated?.applicability === 'not-matched'
+            && evaluated.noticeId === bindings.noticeId && evaluated.scopeMatch === 'not-matched'
             ? 'outside-this-notice' : 'needs-review';
         return { noticeId: notice.id, decision, evidence: structuredClone(evaluated) };
       });

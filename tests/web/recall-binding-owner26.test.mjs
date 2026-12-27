@@ -50,3 +50,28 @@ test('dependency gate, mixed unknowns and source snapshot isolation', () => {
  const excluded=envelope();excluded.notice.scope.lots=['B'];const unresolved=envelope();delete unresolved.review;
  assert.equal(consume({lots:[lot],notices:[excluded,unresolved],asOf})[0].decision,'needs-review');
 });
+
+test('a helper exclusion requires the same notice and explicit scope mismatch', () => {
+  const evaluate = evidence => createRecallConsumer({
+    evaluateScope: () => ({ applicability: 'not-matched', ...evidence }),
+    helperPin: RECALL_HELPER_PIN,
+    independentlyReviewed: true,
+  })({ lots: [lot], notices: [envelope()], asOf })[0];
+  for (const evidence of [
+    { scopeMatch: 'not-matched' },
+    { noticeId: 'other', scopeMatch: 'not-matched' },
+    { noticeId: 'notice' },
+    { noticeId: 'notice', scopeMatch: 'unknown' },
+    { noticeId: 'notice', scopeMatch: 'matched' },
+  ]) {
+    const result = evaluate(evidence);
+    assert.equal(result.results[0].decision, 'needs-review');
+    assert.equal(result.decision, 'needs-review');
+    assert.equal(result.safety, 'unknown');
+    assert.equal(result.automaticSelection, false);
+  }
+  const outside = evaluate({ noticeId: 'notice', scopeMatch: 'not-matched' });
+  assert.equal(outside.results[0].decision, 'outside-this-notice');
+  assert.equal(outside.safety, 'unknown');
+  assert.equal(outside.automaticSelection, false);
+});

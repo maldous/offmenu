@@ -9,6 +9,25 @@ afcd = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(afcd)
 
 class AFCDImportTests(unittest.TestCase):
+    def test_conflicting_protein_columns_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            details = openpyxl.Workbook()
+            sheet = details.active
+            sheet.title = 'Food details'
+            sheet.append(['Public Food Key', 'Classification', 'Derivation', 'Food Name', 'Food Description', 'Sampling Details', 'Nitrogen Factor', 'Fat Factor', 'Specific Gravity', 'Analysed Portion', 'Unanalysed Portion'])
+            sheet.append(['F000001', 1, 'Analysed', 'Milk', 'Sample', 'Laboratory', 6.25, 1, 1.03, '100%', '0%'])
+            details.save(root / 'Food-Details.xlsx')
+            profiles = openpyxl.Workbook()
+            profiles.remove(profiles.active)
+            for name in ['All solids & liquids per 100 g', 'Liquids only per 100 mL']:
+                sheet = profiles.create_sheet(name)
+                sheet.append(['Public Food Key', 'Classification', 'Derivation', 'Food Name', 'Protein (g)', 'Protein (g)'])
+                sheet.append(['F000001', 1, 'Analysed', 'Milk', 3, 99])
+            profiles.save(root / 'Nutrient-profiles.xlsx')
+            with self.assertRaisesRegex(ValueError, r'Ambiguous nutrient column: Protein \(g\)'):
+                afcd.records(root)
+
     def test_mass_volume_and_non_food_bases_remain_distinct(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
