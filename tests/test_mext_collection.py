@@ -10,6 +10,9 @@ spec.loader.exec_module(mext)
 class MextCollectionTests(unittest.TestCase):
     def test_source_parentheses_and_trace_do_not_become_known_quantities(self):
         self.assertEqual(mext.numeric('(11.3)'), {'value': None, 'qualifier': 'source-parenthesized', 'originalText': '(11.3)'})
+        self.assertEqual(mext.numeric('(estimated)'), {'value': None, 'qualifier': 'source-text', 'originalText': '(estimated)'})
+        self.assertEqual(mext.numeric('(①)'), {'value': None, 'qualifier': 'source-text', 'originalText': '(①)'})
+        self.assertEqual(mext.numeric('１２'), {'value': None, 'qualifier': 'source-text', 'originalText': '１２'})
         self.assertIsNone(mext.numeric('Tr')['value'])
         self.assertEqual(mext.numeric('-')['qualifier'], 'unknown')
         self.assertEqual(mext.numeric('0')['value'], 0)
