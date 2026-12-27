@@ -136,6 +136,46 @@ class WfpRetainedContractTests(unittest.TestCase):
                 self.assertEqual(origin['sourceRecordId'], candidate['id'])
                 self.assertEqual(origin['releaseId'], context['releaseId'])
 
+    def test_missing_market_id_stays_unresolved_without_identity_inference(self):
+        candidate = deepcopy(self.fixture['records'][0])
+        candidate['values']['market_id'] = ''
+        raw = self.canonical(candidate)
+        row = self.adapter.normalize_record(candidate, context=self.context(raw), input_line=1)
+        self.assertEqual(row['data']['native']['market_id'], '')
+        self.assertIsNone(row['data']['unqualified']['canonicalMarket'])
+        self.assertFalse(row['accepted'])
+        self.assertFalse(row['automaticPlanningEligible'])
+        origin = row['provenance']['fieldOrigins']['/data/native/market_id']
+        self.assertEqual(origin['sourceField'], '/values/market_id')
+        self.assertEqual(origin['sourceRecordId'], candidate['id'])
+
+    def test_conflicting_units_remain_independent_unresolved_rows(self):
+        first, second = deepcopy(self.fixture['records'][0]), deepcopy(self.fixture['records'][0])
+        second['originalRecord']['csvLine'] = 329
+        second['id'] = 'wfp-lby:' + 'a' * 64 + ':line:329'
+        second['values']['unit'] = 'KG'
+        raw = self.canonical(first) + self.canonical(second)
+        context = self.context(raw)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, destination = root / 'retained.jsonl', root / 'result'
+            source.write_bytes(raw)
+            summary = self.adapter.normalize_retained(source, destination, context=context,
+                                                      expected_records=2)
+            with gzip.open(destination / 'normalized.jsonl.gz', 'rt', encoding='utf-8') as stream:
+                rows = [json.loads(line)[0] for line in stream]
+        self.assertFalse(summary['accepted'])
+        self.assertEqual([row['data']['native']['unit'] for row in rows], ['500 G', 'KG'])
+        self.assertNotEqual(rows[0]['id'], rows[1]['id'])
+        for row, candidate in zip(rows, (first, second)):
+            self.assertIsNone(row['data']['unqualified']['canonicalUnit'])
+            self.assertIsNone(row['data']['unqualified']['canonicalMarket'])
+            self.assertFalse(row['accepted'])
+            self.assertFalse(row['automaticPlanningEligible'])
+            origin = row['provenance']['fieldOrigins']['/data/native/unit']
+            self.assertEqual(origin['sourceField'], '/values/unit')
+            self.assertEqual(origin['sourceRecordId'], candidate['id'])
+
     def test_changed_input_count_duplicate_and_malformed_stream_leave_no_output(self):
         first, second = self.fixture['records']
         cases = {'wrong-count': self.canonical(first),
