@@ -49,6 +49,8 @@ def bls(root):
   for i in range(3,len(headers),3):
    if not headers[i]:continue
    component=str(headers[i]).split()[0];meta=components.get(component);m=re.search(r'\[([^/]+)',str(headers[i]));unit=meta[4] if meta else m[1] if m else 'unknown';key=canonical.get(component,'bls:'+component)
+   if key in nutrients:
+    raise ValueError(f'duplicate BLS canonical nutrient {key}: {nutrients[key]["sourceComponent"]} and {component}')
    nutrients[key]={**numeric(row[i]),'unit':unit,'names':{'de':meta[2] if meta else str(headers[i]),'en':meta[3] if meta else component},'sourceComponent':component,'method':row[i+1] if i+1<len(row) else None,'reference':row[i+2] if i+2<len(row) else None}
    if meta and meta[7]:nutrients[key]['formula']=meta[7]
   records.append(wrap('germany-bls',code,'DE',{'foodName':row[1],'names':{'de':row[1],'en':row[2]},'identifiers':[{'system':'DE-BLS','value':code}],'basis':{'amount':100,'unit':'g','state':'as-described','portion':'source edible portion'},'nutrients':nutrients},'https://blsdb.de/download','CC BY 4.0','Max Rubner-Institut — Bundeslebensmittelschlüssel BLS 4.0 (2025)','2025'))
