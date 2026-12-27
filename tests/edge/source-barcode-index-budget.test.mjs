@@ -94,3 +94,23 @@ test('a throwing observer cannot alter a synthetic transport refusal',async()=>{
  assert.equal(response.status,503);assert.equal(value.status,'index-unavailable');assert.equal(calls,1);
  assert.deepEqual(observed,{schema:'offmenu-source-barcode-internal-diagnostic/1',stage:'manifest-fetch',code:'http',errorType:'Error'});
 });
+test('missing selection never fetches and returns the same refusal with or without a diagnostic observer',async()=>{
+ const events=[],responses=[];let calls=0;
+ for(const observer of [undefined,event=>events.push(event),event=>{events.push(event);throw Error('synthetic observer failure');}]){
+  const options={fetchImpl:async()=>{calls++;throw Error('unexpected fetch');}};
+  if(observer)options.onDiagnostic=observer;
+  const response=await originalR5(options)(request({}));
+  const body=await response.text();
+  assert.equal(response.status,503);
+  assert.equal(JSON.parse(body).status,'index-unavailable');
+  responses.push({body,headers:[...response.headers]});
+ }
+ assert.equal(calls,0);
+ assert.deepEqual(responses[1],responses[0]);
+ assert.deepEqual(responses[2],responses[0]);
+ assert.equal(events.length,2);
+ for(const event of events){
+  assert.ok(Object.isFrozen(event));
+  assert.deepEqual(event,{schema:'offmenu-source-barcode-internal-diagnostic/1',stage:'selection',code:'selection',errorType:'Error'});
+ }
+});
