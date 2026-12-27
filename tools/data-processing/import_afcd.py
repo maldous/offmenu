@@ -51,6 +51,8 @@ def records(directory):
                 unit = unit_match[1].replace('ug', 'µg')
                 label = name[:unit_match.start()].strip()
                 key = CANONICAL.get(label, 'afcd:column:' + str(i + 1))
+                if key in nutrients:
+                    raise ValueError('Ambiguous nutrient column: ' + name)
                 nutrients[key] = {**national.numeric(row[i]), 'unit': unit, 'name': name,
                                   'sourceColumn': i + 1, 'definition': 'AFCD-3:' + label,
                                   'method': str(row[2]), 'detailsRef': '/afcd-nutrient-details.json'}
