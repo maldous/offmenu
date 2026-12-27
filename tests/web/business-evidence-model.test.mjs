@@ -176,3 +176,18 @@ test('all supplied lot values agree after URL decoding', () => {
   assert.equal(parseIdentifier(base + '/10/OTHER?10=LOT1').lot, null);
   assert.equal(parseIdentifier(base + '?10=').lot, null);
 });
+
+test('single-entity self-query without an evidenced relationship is not an ownership claim', () => {
+  const selfPath = data => businessOwnershipPath(data, 'company:child', 'company:child', {now});
+  // Identical entity with no edges: rejected, not treated as zero-edge ownership.
+  assert.deepEqual(selfPath(model([])), {status: 'unknown', path: [], reason: 'Self-query requires an evidenced relationship'});
+  // A cyclic graph does not turn a self-query into an ownership claim.
+  const cycle = model([row({value: 'company:other'}), row({id: 'cycle', subject: 'company:other', value: 'company:child'})]);
+  assert.equal(selfPath(cycle).status, 'unknown');
+  // No beneficial-ownership inference from a self-query even when an assertion exists.
+  assert.equal(selfPath(model([row()])).status, 'unknown');
+  // A distinct verified path remains matched, including a genuine multi-hop control path.
+  assert.deepEqual(path(model([row()])), {status: 'matched', path: ['e:one']});
+  const chain = model([row({value: 'company:other'}), row({id: 'next', subject: 'company:other', value: 'company:parent', predicate: 'accounting-parent'})]);
+  assert.deepEqual(path(chain), {status: 'matched', path: ['e:one', 'next']});
+});

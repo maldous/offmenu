@@ -49,6 +49,8 @@ def bls(root):
   for i in range(3,len(headers),3):
    if not headers[i]:continue
    component=str(headers[i]).split()[0];meta=components.get(component);m=re.search(r'\[([^/]+)',str(headers[i]));unit=meta[4] if meta else m[1] if m else 'unknown';key=canonical.get(component,'bls:'+component)
+   if key in nutrients:
+    raise ValueError(f'duplicate BLS canonical nutrient {key}: {nutrients[key]["sourceComponent"]} and {component}')
    nutrients[key]={**numeric(row[i]),'unit':unit,'names':{'de':meta[2] if meta else str(headers[i]),'en':meta[3] if meta else component},'sourceComponent':component,'method':row[i+1] if i+1<len(row) else None,'reference':row[i+2] if i+2<len(row) else None}
    if meta and meta[7]:nutrients[key]['formula']=meta[7]
   records.append(wrap('germany-bls',code,'DE',{'foodName':row[1],'names':{'de':row[1],'en':row[2]},'identifiers':[{'system':'DE-BLS','value':code}],'basis':{'amount':100,'unit':'g','state':'as-described','portion':'source edible portion'},'nutrients':nutrients},'https://blsdb.de/download','CC BY 4.0','Max Rubner-Institut — Bundeslebensmittelschlüssel BLS 4.0 (2025)','2025'))
@@ -60,7 +62,9 @@ def cofid(root):
   rows=list(w[name].iter_rows(values_only=True));headers,codes,descriptions=rows[:3]
   for r in rows[3:]:
    if not r[0] or not r[1]:continue
-   identity=(str(r[0]),r[1]);food=foods.setdefault(identity,{'foodName':r[1],'names':{'en':r[1]},'identifiers':[{'system':'UK-CoFID','value':str(r[0])}],'basis':{'amount':100,'unit':'ml' if str(r[3]).startswith('Q') else 'g','state':'as-described','note':'Alcoholic beverages per 100 ml; other foods per 100 g per CoFID notes.'},'description':r[2],'group':r[3],'references':r[5],'footnote':r[6],'nutrients':{}})
+   identity=(str(r[0]),r[1]);basis={'amount':100,'unit':'ml' if str(r[3]).startswith('Q') else 'g','state':'as-described','note':'Alcoholic beverages per 100 ml; other foods per 100 g per CoFID notes.'}
+   if identity in foods and foods[identity]['basis']!=basis:raise ValueError('Incompatible CoFID measurement basis: '+identity[0])
+   food=foods.setdefault(identity,{'foodName':r[1],'names':{'en':r[1]},'identifiers':[{'system':'UK-CoFID','value':str(r[0])}],'basis':basis,'description':r[2],'group':r[3],'references':r[5],'footnote':r[6],'nutrients':{}})
    for i in range(7,len(codes)):
     if not codes[i]:continue
     code=str(codes[i]);header=str(headers[i]);m=re.search(r'\(([^)]+)\)',header);unit=m[1] if m else 'unknown';nutrient={**numeric(r[i]),'unit':unit,'name':str(descriptions[i]),'sourceComponent':code,'method':'CoFID 2021; source definition'}

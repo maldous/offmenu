@@ -1,5 +1,6 @@
 import dataclasses
 import hashlib
+import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
@@ -7,6 +8,56 @@ from offmenu.refresh import execution
 from offmenu.refresh.core import RefreshError
 
 class ExecutionTests(unittest.TestCase):
+    def test_cofid_refuses_mixed_measurement_bases_for_same_food_identity(self):
+        repository = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location('national_tables', repository / 'tools/data-processing/import_national_tables.py')
+        national = importlib.util.module_from_spec(spec); spec.loader.exec_module(national)
+        def workbook(path, sheets):
+            book = __import__('openpyxl').Workbook(); book.remove(book.active)
+            for title, rows in sheets.items():
+                sheet = book.create_sheet(title)
+                for row in rows: sheet.append(row)
+            book.save(path)
+        def rows(group, value, code='PROT'):
+            return [[''] * 8, [None] * 7 + [code], [''] * 7 + ['Synthetic nutrient'],
+                    ['001', 'Synthetic food', 'description', group, None, None, None, value]]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            workbook(root / 'cofid2021.xlsx', {
+                '1.3 Proximates': rows('A', 'Tr'),
+                '1.4 Inorganics': rows('Q', 'N'),
+                '1.5 Vitamins': rows('A', 0),
+            })
+            with self.assertRaisesRegex(ValueError, 'Incompatible CoFID measurement basis'):
+                national.cofid(root)
+
+    def test_cofid_compatible_basis_preserves_trace_unknown_and_zero(self):
+        repository = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location('national_tables', repository / 'tools/data-processing/import_national_tables.py')
+        national = importlib.util.module_from_spec(spec); spec.loader.exec_module(national)
+        def workbook(path, sheets):
+            book = __import__('openpyxl').Workbook(); book.remove(book.active)
+            for title, rows in sheets.items():
+                sheet = book.create_sheet(title)
+                for row in rows: sheet.append(row)
+            book.save(path)
+        def rows(code, value):
+            return [[''] * 8, [None] * 7 + [code], [''] * 7 + ['Synthetic nutrient'],
+                    ['001', 'Synthetic food', 'description', 'A', None, None, None, value]]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            workbook(root / 'cofid2021.xlsx', {
+                '1.3 Proximates': rows('PROT', 'Tr'),
+                '1.4 Inorganics': rows('FAT', 'N'),
+                '1.5 Vitamins': rows('CHO', 0),
+            })
+            [record] = national.cofid(root)
+            nutrients = record['data']['nutrients']
+            self.assertEqual(nutrients['protein']['qualifier'], 'trace')
+            self.assertEqual(nutrients['fat']['qualifier'], 'present-no-reliable-amount')
+            self.assertEqual(nutrients['carbohydrate']['value'], 0)
+            self.assertEqual(record['data']['basis']['unit'], 'g')
+
     def test_no_production_admission(self):
         self.assertEqual({}, execution.ADMISSIONS)
         with self.assertRaisesRegex(RefreshError, 'execution-admission-missing'):

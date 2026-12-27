@@ -256,7 +256,10 @@ def test_duplicate_nutrient_projection_rejected(tmp_path):
     book.save(path)
     book.close()
     with close_legacy_workbooks():
-        rows = module.records(tmp_path)
+        with raises(ValueError, match=r'Ambiguous nutrient column: Protein \(g\)'):
+            module.records(tmp_path)
+    # Keep the pristine authored row to exercise the separate mapper collision
+    # guard even though the current collector now refuses this input earlier.
     for row in rows: row['provenance']['releaseId'] = 'test'
     with emitter('afcd', tmp_path, module, rows[0]) as mapping:
         with raises(ValueError, match='field-collision'): mapping.annotate(rows[0])

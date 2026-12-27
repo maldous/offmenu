@@ -87,5 +87,8 @@ export function businessOwnershipPath(model, start, target, {now = Date.now(), m
     && other.predicate === row.predicate && other.value !== row.value)).map(row => row.subject));
   // A contradictory node must not yield one arbitrarily selected control path.
   const result = ownershipPath(rows.filter(row => !conflicts.has(row.subject)), start, target, {now, includeMinority});
+  // The shared traversal reports matched on an immediate target hit even without an edge;
+  // a single-entity self-query with no evidenced relationship is not an ownership claim.
+  if (result.status === 'matched' && result.path.length === 0) return unknown('Self-query requires an evidenced relationship');
   return result;
 }

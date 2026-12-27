@@ -89,3 +89,25 @@ class BlsImporterFibreTests(unittest.TestCase):
                 self.assertEqual(observed["reference"], reference)
                 # A dictionary descriptor exists but does not establish per-row method.
                 self.assertEqual(observed["formula"], "Fixture dictionary descriptor")
+
+    def test_duplicate_canonical_sugar_triplets_refuse_in_each_source_order(self):
+        triplets = {
+            "SUGAR": (1.25, "fictional-sugar-origin-a", "fictional-sugar-reference-a"),
+            "SUGT": (2.5, "fictional-sugar-origin-b", "fictional-sugar-reference-b"),
+        }
+        for components in (("SUGAR", "SUGT"), ("SUGT", "SUGAR")):
+            with self.subTest(components=components):
+                headers, cells = [], []
+                for component in components:
+                    value, origin, reference = triplets[component]
+                    headers.extend((
+                        f"{component} [g/100 g]",
+                        f"{component} origin",
+                        f"{component} reference",
+                    ))
+                    cells.extend((value, origin, reference))
+                with self.assertRaisesRegex(
+                    ValueError,
+                    r"duplicate BLS canonical nutrient sugars: (SUGAR and SUGT|SUGT and SUGAR)",
+                ):
+                    self.read_fixture(tuple(headers), tuple(cells))
