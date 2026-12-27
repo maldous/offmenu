@@ -117,6 +117,22 @@ class NationalTabularTests(unittest.TestCase):
             path=root/'csv/NUTRIENT AMOUNT.csv'; path.write_text(path.read_text().replace('1.25','NaN'))
             with self.assertRaisesRegex(RefreshError,'nonfinite'): national.preflight('cnf',root,module)
 
+    def test_cnf_food_name_header_order_is_fixed_without_constraining_opaque_companions(self):
+        """A paired permutation must be rejected for order, not changed values."""
+        from types import SimpleNamespace
+        module = SimpleNamespace(MAP={'203': 'protein'})
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            fixture(root, 'cnf')
+            food_name = root / 'csv' / 'FOOD NAME.csv'
+            with food_name.open(newline='', encoding='utf-8') as handle:
+                rows = list(csv.reader(handle))
+            permuted = [(row[1], row[0], *row[2:]) for row in rows]
+            with food_name.open('w', newline='', encoding='utf-8') as handle:
+                csv.writer(handle).writerows(permuted)
+            with self.assertRaisesRegex(RefreshError, 'execution-tabular-header-order-mismatch'):
+                national.preflight('cnf', root, module)
+
     def test_semantics_preserve_unknowns_but_block_unreviewed_units(self):
         import copy
         for source in national.NATIONAL_FAMILIES:

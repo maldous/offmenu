@@ -604,6 +604,37 @@ class GoldRecipeActionTests(unittest.TestCase):
         self.assertEqual(result["status"], "held")
         self.assertIn({"code": "source_servings_unknown", "target": "recipe"}, result["holds"])
 
+    def test_scaling_binds_servings_to_own_yield_pointer_and_value(self):
+        for change, code in (
+            ("sibling-yield", "source_evidence_wrong_step"),
+            ("mismatched-value", "source_servings_value_mismatch"),
+        ):
+            with self.subTest(change=change):
+                if change == "sibling-yield":
+                    record = _record(single=True)
+                    record["other_yield"] = "3 servings"
+                    rules = _rules_for(self.native_source, record)
+                    review = _review(self.native_source, rules)
+                    connections = _connections(self.native_source, review)
+                    connections["source_servings"]["evidence"] = [_span("/other_yield", "3 servings", "3 servings")]
+                else:
+                    rules, review, connections = self._connected(single=True)
+                    connections["source_servings"]["value"] = "3"
+                connections["qualification"]["content_sha256"] = self.native_source.recipes.digest(
+                    {key: value for key, value in connections.items() if key != "qualification"}
+                )
+                result = self.actions.connect_recipe_actions(
+                    rules, review, native=self.native, connections=connections, requested_servings="4"
+                )
+                self.assertEqual(result["status"], "held")
+                self.assertIn({"code": code, "target": "recipe"}, result["holds"])
+
+        rules, review, connections = self._connected(single=True)
+        result = self.actions.connect_recipe_actions(
+            rules, review, native=self.native, connections=connections, requested_servings="4"
+        )
+        self.assertEqual((result["status"], result["scale_factor"]), ("ready-for-review", "2"))
+
     def test_overallocation_is_held_and_does_not_claim_ready(self):
         rules, review, connections = self._connected()
         connections["ingredient_links"][0]["quantity"] = {"value": "101", "unit": "g"}
