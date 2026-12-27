@@ -30,7 +30,12 @@ def collect(source,output):
     else:
      datatype=child.get(RDF+'datatype','')
      try:
-      if datatype.endswith(('boolean',)):value={'kind':'boolean','value':lexical.strip() in ['true','1']}
+      if datatype.endswith(('boolean',)):
+       normalized=lexical.strip()
+       if normalized in ('true','1'):value={'kind':'boolean','value':True}
+       elif normalized in ('false','0'):value={'kind':'boolean','value':False}
+       else:
+        value=text;malformed=True;counts['malformedSourceBooleanLiterals']+=1
       elif datatype.endswith(('integer','int','long')):value={'kind':'number','value':int(lexical)}
       elif datatype.endswith(('dateTime',)):value={'kind':'datetime','value':lexical}
       elif datatype.endswith(('date',)):value={'kind':'date','value':lexical}
