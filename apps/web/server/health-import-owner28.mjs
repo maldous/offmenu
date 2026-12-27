@@ -21,7 +21,7 @@ export function validateHealthImport(serialized, context = {}) {
   for (const [index,r] of e.records.entries()) {
     let reason;
     if (!keys(r,['id','sourceRecordId','type','unit','value','observedAt']) || !id(r.id) || !id(r.sourceRecordId)) reason='Invalid record identity or fields';
-    else if (!Object.hasOwn(units,r.type)) reason='Unsupported record type';
+    else if (typeof r.type !== 'string' || !Object.hasOwn(units,r.type)) reason='Unsupported record type';
     else if (!consent.types.includes(r.type)) reason='Record type not consented';
     else if (r.unit !== units[r.type] || typeof r.value !== 'number' || !Number.isFinite(r.value) || r.value < 0 || (r.type==='steps' && !Number.isSafeInteger(r.value))) reason='Unsupported unit or value';
     else if (!instant(r.observedAt) || Date.parse(r.observedAt) > now) reason='Unambiguous nonfuture UTC timestamp required';
