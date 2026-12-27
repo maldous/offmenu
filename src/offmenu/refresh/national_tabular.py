@@ -25,6 +25,11 @@ ADAPTERS = {
                   'dependencies': (NATIONAL,)},
 }
 
+CNF_FOOD_NAME_HEADERS = (
+    'FoodID', 'FoodDescription', 'FoodDescriptionF', 'FoodGroupID',
+    'FoodSourceID', 'ScientificName',
+)
+
 
 def valid_input_name(name):
     """Canonical relative POSIX file names only; no normalization aliases."""
@@ -78,7 +83,7 @@ def bundle_files(root, expected=None):
     return names
 
 
-def _table(path, delimiter=',', skip=0, encoding=None):
+def _table(path, delimiter=',', skip=0, encoding=None, expected_header=None):
     raw = path.read_bytes()
     if encoding is None:
         try:
@@ -93,6 +98,8 @@ def _table(path, delimiter=',', skip=0, encoding=None):
     header = next(reader)
     if not header or len(set(header)) != len(header) or any(not x for x in header):
         raise RefreshError('execution-tabular-header-invalid')
+    if expected_header is not None and tuple(header) != tuple(expected_header):
+        raise RefreshError('execution-tabular-header-order-mismatch')
     result = []
     for values in reader:
         if len(values) != len(header):
@@ -122,7 +129,13 @@ Fineli/Frida nor native-crash NO/FR handlers are invoked or enabled here.
         paths = sorted((root / 'csv').glob('*.csv'))
         if len(paths) != 12:
             raise RefreshError('execution-cnf-twelve-tables-required')
-        tables = {p.stem: _table(p) for p in paths}
+        tables = {
+            p.stem: _table(
+                p,
+                expected_header=CNF_FOOD_NAME_HEADERS if p.stem == 'FOOD NAME' else None,
+            )
+            for p in paths
+        }
         foods = _unique(tables['FOOD NAME'], 'FoodID')
         definitions = _unique(tables['NUTRIENT NAME'], 'NutrientID')
         sources = _unique(tables['NUTRIENT SOURCE'], 'NutrientSourceID')
