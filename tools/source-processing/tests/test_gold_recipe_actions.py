@@ -509,6 +509,28 @@ class GoldRecipeActionTests(unittest.TestCase):
         self.assertEqual(result["native_source_pin"], PIN)
         self.assertEqual(result["native_module_sha256"], self.actions.NATIVE_MODULES)
 
+    def test_whole_dish_action_rejects_missing_owner_or_component_basis(self):
+        for change in ("missing-owner", "component-basis"):
+            with self.subTest(change=change):
+                rules, review, connections = self._connected()
+                if change == "missing-owner":
+                    connections["entities"] = [
+                        entity for entity in connections["entities"]
+                        if entity["id"] != connections["recipe_entity_id"]
+                    ]
+                else:
+                    connections["recipe_entity_id"] = "ingredient:beans"
+                connections["qualification"]["content_sha256"] = self.native.digest(
+                    {key: value for key, value in connections.items() if key != "qualification"}
+                )
+                result = self.actions.connect_recipe_actions(
+                    rules, review, native=self.native, connections=connections
+                )
+                self.assertEqual(result["status"], "held")
+                self.assertIn(
+                    {"code": "recipe_entity_not_qualified", "target": "recipe"}, result["holds"]
+                )
+
     def test_reference_ids_must_be_nonempty_strings(self):
         for field in ("entities", "citations"):
             for invalid in (None, {}, [], 7, True, "", "  "):

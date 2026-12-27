@@ -93,3 +93,27 @@ test('Scanner tools opens real English scanner Help without requiring the camera
  assert.deepEqual(query('search by unknown invented topic'),[]);
  assert.equal(query('recipe import')[0],'#recipe-import');
 });
+
+function focusFixture({hash='#account-backup',navigation='navigate'}={}) {
+ const listeners=new Map(),frames=[],document={readyState:'complete',activeElement:null},body={id:'body'};document.activeElement=body;
+ const node=(fields={})=>({children:[],dataset:{},hidden:false,listeners:new Map(),textContent:'',focusCalls:[],
+  append(...children){this.children.push(...children);},replaceChildren(...children){this.children=[...children];},
+  addEventListener(name,listener){const handlers=this.listeners.get(name)||[];handlers.push(listener);this.listeners.set(name,handlers);},setAttribute(){},
+  focus(options){this.focusCalls.push(options);document.activeElement=this;},...fields});
+ const article=(id,title)=>{const heading=node({textContent:title}),summary=node({textContent:title+' summary'});return node({id,dataset:{alias:id},textContent:title+' '+summary.textContent,heading,
+  querySelector(selector){return selector==='h2'?heading:selector==='p'?summary:null;}});};
+ const backup=article('account-backup','Kitchen backup'),recipe=article('recipe-import','Recipe import'),articles=[backup,recipe];
+ const elements={matches:node({querySelectorAll(){return [];}}),feedback:node(),finder:node(),query:node({value:''}),back:node(),clear:node(),topics:node({querySelectorAll(selector){assert.equal(selector,'article');return articles;}}),skip:node()};
+ document.body=body;document.createElement=()=>node();document.querySelector=selector=>selector==='a.skip[href="#topics"]'?elements.skip:elements[selector.slice(1)]||null;
+ const w={location:{hash,pathname:'/help.html'},history:{replaceState(){w.location.hash='';}},performance:{getEntriesByType(){return [{type:navigation}]}},
+  addEventListener(name,listener){const handlers=listeners.get(name)||[];handlers.push(listener);listeners.set(name,handlers);},requestAnimationFrame(callback){frames.push(callback);return frames.length;}};
+ mountHelp(document,w);
+ return {backup,document,frames,w,emit:name=>{for(const listener of listeners.get(name)||[])listener();},advance(){assert.ok(frames.length,'expected an animation frame');frames.shift()();}};
+}
+
+test('help defers ordinary heading focus for two frames and preserves intervening focus',()=>{
+ const initial=focusFixture();assert.deepEqual(initial.backup.heading.focusCalls,[]);initial.advance();assert.deepEqual(initial.backup.heading.focusCalls,[]);initial.advance();assert.deepEqual(initial.backup.heading.focusCalls,[{preventScroll:true}]);assert.equal(initial.document.activeElement,initial.backup.heading);
+ for(const [name,prepare] of [['input',f=>f.emit('input')],['hash',f=>{f.w.location.hash='#recipe-import';f.emit('hashchange');}],['reload',()=>{}]]){
+  const f=focusFixture(name==='reload'?{navigation:'reload'}:undefined);prepare(f);while(f.frames.length)f.advance();assert.deepEqual(f.backup.heading.focusCalls,[],name);assert.notEqual(f.document.activeElement,f.backup.heading,name);
+ }
+});

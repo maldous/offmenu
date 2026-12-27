@@ -78,6 +78,7 @@ export function businessOwnershipPath(model, start, target, {now = Date.now(), m
     && ['control', 'accounting-parent', ...(includeMinority ? ['minority'] : [])].includes(row.predicate)
     && usableAssertionState(row)
     && (!market || row.market === market) && (!jurisdiction || row.jurisdiction === jurisdiction)
+    && date(row.retrievedAt) && Date.parse(row.retrievedAt) <= now
     && date(row.validFrom) && Date.parse(row.validFrom) <= now
     && date(row.freshUntil) && Date.parse(row.freshUntil) > now
     && (!row.validUntil || date(row.validUntil) && Date.parse(row.validUntil) > now)
