@@ -19,7 +19,8 @@
   "activation": "explicit-owner-adoption-after-prior-policy-verification",
   "validation_routes": {
     "default": "windmill",
-    "independently_reviewed_foo_independent": "independent-cloud"
+    "independently_reviewed_foo_independent": "independent-cloud",
+    "independently_reviewed_foo_local_synthetic_web": "foo-local"
   },
   "require_prior_policy_adoption": true,
   "conditional_binding_version": 4
