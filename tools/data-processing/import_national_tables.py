@@ -62,7 +62,9 @@ def cofid(root):
   rows=list(w[name].iter_rows(values_only=True));headers,codes,descriptions=rows[:3]
   for r in rows[3:]:
    if not r[0] or not r[1]:continue
-   identity=(str(r[0]),r[1]);food=foods.setdefault(identity,{'foodName':r[1],'names':{'en':r[1]},'identifiers':[{'system':'UK-CoFID','value':str(r[0])}],'basis':{'amount':100,'unit':'ml' if str(r[3]).startswith('Q') else 'g','state':'as-described','note':'Alcoholic beverages per 100 ml; other foods per 100 g per CoFID notes.'},'description':r[2],'group':r[3],'references':r[5],'footnote':r[6],'nutrients':{}})
+   identity=(str(r[0]),r[1]);basis={'amount':100,'unit':'ml' if str(r[3]).startswith('Q') else 'g','state':'as-described','note':'Alcoholic beverages per 100 ml; other foods per 100 g per CoFID notes.'}
+   if identity in foods and foods[identity]['basis']!=basis:raise ValueError('Incompatible CoFID measurement basis: '+identity[0])
+   food=foods.setdefault(identity,{'foodName':r[1],'names':{'en':r[1]},'identifiers':[{'system':'UK-CoFID','value':str(r[0])}],'basis':basis,'description':r[2],'group':r[3],'references':r[5],'footnote':r[6],'nutrients':{}})
    for i in range(7,len(codes)):
     if not codes[i]:continue
     code=str(codes[i]);header=str(headers[i]);m=re.search(r'\(([^)]+)\)',header);unit=m[1] if m else 'unknown';nutrient={**numeric(r[i]),'unit':unit,'name':str(descriptions[i]),'sourceComponent':code,'method':'CoFID 2021; source definition'}
