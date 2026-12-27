@@ -222,7 +222,9 @@ completeness and expected counts. No output here is automatically qualified.
             text = payload.decode('utf-8')
         except UnicodeError as exc:
             raise ReferenceFormatError('invalid-qudt-encoding') from exc
-        _require(bool(re.search(r'@prefix\s+unit:\s*<http://qudt.org/vocab/unit/>\s*\.', text)), 'qudt-unit-prefix-required')
+        unit_prefixes = re.findall(
+            r'(?m)^[ \t]*@prefix[ \t]+unit:[ \t]*<([^>\r\n]+)>[ \t]*\.[ \t]*(?:#[^\r\n]*)?$', text)
+        _require(unit_prefixes == ['http://qudt.org/vocab/unit/'], 'qudt-unit-prefix-required')
         pattern = re.compile(r'(?ms)^unit:([A-Za-z0-9_-]+)\s+(.*?)(?=^unit:[A-Za-z0-9_-]+\s|\Z)')
         matches = list(pattern.finditer(text))
         _require(bool(matches), 'unsupported-qudt-turtle-layout')
@@ -337,8 +339,15 @@ def reference_semantics(record):
         errors.append('reference-recipe-unresolved-quantities')
     if source == 'foodon' and data.get('foodIdentityEquivalenceInferred') is not False:
         errors.append('reference-ontology-equivalence-inferred')
-    if source == 'qudt-measurement-definitions' and data.get('densityOrYieldEquivalenceInferred') is not False:
-        errors.append('reference-unit-equivalence-inferred')
+    if source == 'qudt-measurement-definitions':
+        token = provenance.get('recordId')
+        block = data.get('originalTurtleBlock')
+        if (data.get('densityOrYieldEquivalenceInferred') is not False):
+            errors.append('reference-unit-equivalence-inferred')
+        if (not isinstance(token, str) or token not in QUDT_UNITS or
+                not isinstance(block, str) or
+                not re.match(r'^unit:' + re.escape(token) + r'\s', block)):
+            errors.append('reference-unit-provenance-mismatch')
     if source == 'overture-food-places':
         providers = data.get('sourceProviders')
         if not isinstance(providers, list) or not providers or any(not isinstance(p, dict) or p.get('license') not in {'CDLA-Permissive-2.0', 'Apache-2.0', 'CC0-1.0'} for p in providers):

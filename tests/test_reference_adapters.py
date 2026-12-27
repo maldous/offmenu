@@ -122,6 +122,30 @@ class ReferenceTests(unittest.TestCase):
         with self.assertRaises(a.ReferenceFormatError):
             normalize('qudt-measurement-definitions', ttl.replace(b'unit:', b'u:'))
 
+    def test_qudt_unit_blocks_stay_with_their_declared_subject_and_reject_conflicting_prefix(self):
+        valid = (b'@prefix unit: <http://qudt.org/vocab/unit/> .\n'
+                 b'@prefix qudt: <http://qudt.org/schema/qudt/> .\n'
+                 b'unit:KiloGM qudt:conversionMultiplier 1 .\n'
+                 b'unit:GM qudt:conversionMultiplier 0.001 .\n')
+        rows = normalize('qudt-measurement-definitions', valid)
+        by_id = {row['id']: row for row in rows}
+        self.assertEqual(set(by_id), {
+            'qudt-measurement-definitions:unit-reference:GM',
+            'qudt-measurement-definitions:unit-reference:KiloGM',
+        })
+        self.assertTrue(by_id['qudt-measurement-definitions:unit-reference:GM']['data']['originalTurtleBlock'].startswith('unit:GM '))
+        self.assertTrue(by_id['qudt-measurement-definitions:unit-reference:KiloGM']['data']['originalTurtleBlock'].startswith('unit:KiloGM '))
+
+        swapped = copy.deepcopy(by_id['qudt-measurement-definitions:unit-reference:GM'])
+        swapped['data']['originalTurtleBlock'] = by_id['qudt-measurement-definitions:unit-reference:KiloGM']['data']['originalTurtleBlock']
+        self.assertIn('reference-unit-provenance-mismatch', a.reference_semantics(swapped))
+
+        conflicting_prefix = valid.replace(
+            b'@prefix qudt:',
+            b'@prefix unit: <https://example.invalid/not-qudt/> .\n@prefix qudt:')
+        with self.assertRaises(a.ReferenceFormatError):
+            normalize('qudt-measurement-definitions', conflicting_prefix)
+
     def test_overture_mixed_provider_licenses_preserved(self):
         original = place()
         row = normalize('overture-food-places', [original])[0]
