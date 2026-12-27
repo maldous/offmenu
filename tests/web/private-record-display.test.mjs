@@ -15,6 +15,14 @@ function node(tag='div'){
   replaceChildren(...items){this.children=items;this.textContent='';},close(){},setAttribute(){}};
 }
 function nodes(n){return [n,...n.children.flatMap(nodes)];}
+function deferred(){
+ let resolve,reject;
+ return {promise:new Promise((nextResolve,nextReject)=>{resolve=nextResolve;reject=nextReject;}),resolve,reject};
+}
+async function waitForCalls(f,count){
+ for(let attempt=0;attempt<20&&f.calls.length<count;attempt++)await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.calls.length,count);
+}
 function fixture(t,{dataRecords=[],signed=false,demo=false,responses=[]}={}){
  const elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,node());return elements.get(id);};
  const mounted={getElementById:$,createElement:node,createTextNode:text=>({...node(),textContent:text})};
@@ -88,6 +96,43 @@ test('country controls immediately narrow the open local batch; broadening requi
  f.$('source-global').onclick();assert.deepEqual(f.shown(),['nz','global']);
  f.state.profile.country='AU';f.$('source-use-profile').onclick();assert.deepEqual(f.shown(),['global']);
  await f.open();assert.deepEqual(f.shown(),['au','global']);assert.equal(stored.length,3);assert.equal(f.state.persists,0);
+});
+
+test('country changes discard delayed page success while the final selection completes',async t=>{
+ const firstAuPage=deferred();
+ const f=fixture(t,{signed:true,responses:[
+  {records:[row('stale-au-first')],nextCursor:'old-au-page'},
+  firstAuPage.promise,
+  {records:[row('stale-nz')],nextCursor:''},
+  {records:[row('current-au')],nextCursor:''},
+ ]});
+ const originalAu=f.open();await waitForCalls(f,2);
+ f.$('source-country').value='NZ';f.$('source-country').onchange();
+ const staleNz=f.open();await waitForCalls(f,3);
+ f.$('source-country').value='AU';f.$('source-country').onchange();
+ const currentAu=f.open();await currentAu;
+ assert.deepEqual(f.shown(),['current-au']);assert.equal(f.$('data-notice').textContent,'1 private profile records.');
+ firstAuPage.resolve({records:[row('stale-au-last')],nextCursor:''});
+ await originalAu;await staleNz;
+ assert.deepEqual(f.shown(),['current-au']);assert.equal(f.$('data-notice').textContent,'1 private profile records.');
+ assert.match(f.calls[0],/country=AU/);assert.match(f.calls[1],/country=AU/);assert.match(f.calls[2],/country=NZ/);assert.match(f.calls[3],/country=AU/);
+});
+
+test('country changes discard delayed page errors while the final selection completes',async t=>{
+ const staleNzPage=deferred();
+ const f=fixture(t,{signed:true,responses:[
+  {records:[row('first-au')],nextCursor:''},
+  staleNzPage.promise,
+  {records:[row('current-au')],nextCursor:''},
+ ]});
+ await f.open();
+ f.$('source-country').value='NZ';f.$('source-country').onchange();
+ const staleNz=f.open();await waitForCalls(f,2);
+ f.$('source-country').value='AU';f.$('source-country').onchange();
+ await f.open();assert.deepEqual(f.shown(),['current-au']);
+ staleNzPage.reject(Error('stale NZ page failed'));await staleNz;
+ assert.deepEqual(f.shown(),['current-au']);assert.equal(f.$('data-notice').textContent,'1 private profile records.');
+ assert.match(f.calls[0],/country=AU/);assert.match(f.calls[1],/country=NZ/);assert.match(f.calls[2],/country=AU/);
 });
 
 test('a detached local recipe button cannot deliver a row to a replaced view or different owner',async t=>{
