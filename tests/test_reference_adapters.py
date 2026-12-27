@@ -149,6 +149,8 @@ class ReferenceTests(unittest.TestCase):
         for hidden in (
             b'@prefix unit: <https://example.invalid/not-qudt/> . @prefix qudt: <http://qudt.org/schema/qudt/> .\n',
             b'PREFIX unit: <https://example.invalid/not-qudt/>\n',
+            b'@prefix # split directive\nunit: <https://example.invalid/not-qudt/> .\n',
+            b'PREFIX # split directive\nunit: <https://example.invalid/not-qudt/>\n',
         ):
             with self.subTest(hidden=hidden), self.assertRaises(a.ReferenceFormatError):
                 normalize('qudt-measurement-definitions', valid + hidden)

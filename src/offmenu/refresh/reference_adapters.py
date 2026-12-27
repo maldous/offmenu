@@ -226,6 +226,11 @@ completeness and expected counts. No output here is automatically qualified.
             r'(?m)^[ \t]*@prefix[ \t]+unit:[ \t]*<([^>\r\n]+)>[ \t]*\.[ \t]*(?:#[^\r\n]*)?$', text)
         # This bounded reader supports one whole-line Turtle unit declaration.
         # Reject hidden additional declarations and unsupported SPARQL spelling.
+        directive_tokens = re.findall(r'(?i)(?<![\w:])@?prefix\b', text)
+        whole_line_directives = re.findall(
+            r'(?m)^[ \t]*@prefix[ \t]+(?:[A-Za-z_][A-Za-z0-9_.-]*)?:[ \t]*<[^>\r\n]+>[ \t]*\.[ \t]*(?:#[^\r\n]*)?$', text)
+        _require(len(directive_tokens) == len(whole_line_directives),
+                 'unsupported-qudt-prefix-layout')
         unit_declarations = re.findall(r'@prefix\s+unit\s*:', text, re.I)
         sparql_unit = re.search(r'(?i)(?<![@\w:])prefix\s+unit\s*:', text)
         _require(unit_prefixes == ['http://qudt.org/vocab/unit/']
