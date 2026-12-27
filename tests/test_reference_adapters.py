@@ -53,6 +53,29 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(rows[0]['countries'], [])
         self.assertEqual(json.loads(a.candidate_bytes(rows)), rows)
 
+    def test_wikidata_uri_only_projection_uses_entity_and_type_without_changing_reader(self):
+        complete = binding(q='Q42', kind='Q18043413', label='Synthetic label')
+        complete['unrelated'] = {'type': 'literal', 'value': 'must not project'}
+        document = {'results': {'bindings': [complete]}}
+
+        # The general reader intentionally retains the complete binding.  A
+        # field-scoped consumer must opt in to the two URI values instead.
+        rows = normalize('wikidata-food-businesses', document)
+        projected = {key: a._binding(complete, key) for key in ('entity', 'type')}
+        uri_only = {key: complete[key] for key in ('entity', 'type')}
+
+        self.assertEqual(projected, {
+            'entity': 'http://www.wikidata.org/entity/Q42',
+            'type': 'http://www.wikidata.org/entity/Q18043413',
+        })
+        self.assertEqual(set(projected), {'entity', 'type'})
+        self.assertEqual(projected, {key: a._binding(uri_only, key) for key in uri_only})
+        self.assertNotIn('entityLabel', uri_only)
+        self.assertNotIn('unrelated', uri_only)
+        self.assertEqual(rows[0]['id'], 'wikidata-food-businesses:organization:Q42')
+        self.assertEqual(rows[0]['data']['roles'], ['supermarket-chain'])
+        self.assertEqual(rows[0]['data']['originalBindings'], [complete])
+
     def test_wikidata_unknown_type_and_spoofed_uri(self):
         for item in [binding(kind='Q2'), {**binding(), 'entity': {'value': 'https://evil.test/Q1'}}]:
             with self.assertRaises(a.ReferenceFormatError):
@@ -98,6 +121,39 @@ class ReferenceTests(unittest.TestCase):
         self.assertFalse(rows[0]['data']['densityOrYieldEquivalenceInferred'])
         with self.assertRaises(a.ReferenceFormatError):
             normalize('qudt-measurement-definitions', ttl.replace(b'unit:', b'u:'))
+
+    def test_qudt_unit_blocks_stay_with_their_declared_subject_and_reject_conflicting_prefix(self):
+        valid = (b'@prefix unit: <http://qudt.org/vocab/unit/> .\n'
+                 b'@prefix qudt: <http://qudt.org/schema/qudt/> .\n'
+                 b'unit:KiloGM qudt:conversionMultiplier 1 .\n'
+                 b'unit:GM qudt:conversionMultiplier 0.001 .\n')
+        rows = normalize('qudt-measurement-definitions', valid)
+        by_id = {row['id']: row for row in rows}
+        self.assertEqual(set(by_id), {
+            'qudt-measurement-definitions:unit-reference:GM',
+            'qudt-measurement-definitions:unit-reference:KiloGM',
+        })
+        self.assertTrue(by_id['qudt-measurement-definitions:unit-reference:GM']['data']['originalTurtleBlock'].startswith('unit:GM '))
+        self.assertTrue(by_id['qudt-measurement-definitions:unit-reference:KiloGM']['data']['originalTurtleBlock'].startswith('unit:KiloGM '))
+
+        swapped = copy.deepcopy(by_id['qudt-measurement-definitions:unit-reference:GM'])
+        swapped['data']['originalTurtleBlock'] = by_id['qudt-measurement-definitions:unit-reference:KiloGM']['data']['originalTurtleBlock']
+        self.assertIn('reference-unit-provenance-mismatch', a.reference_semantics(swapped))
+
+        conflicting_prefix = valid.replace(
+            b'@prefix qudt:',
+            b'@prefix unit: <https://example.invalid/not-qudt/> .\n@prefix qudt:')
+        with self.assertRaises(a.ReferenceFormatError):
+            normalize('qudt-measurement-definitions', conflicting_prefix)
+
+        for hidden in (
+            b'@prefix unit: <https://example.invalid/not-qudt/> . @prefix qudt: <http://qudt.org/schema/qudt/> .\n',
+            b'PREFIX unit: <https://example.invalid/not-qudt/>\n',
+            b'@prefix # split directive\nunit: <https://example.invalid/not-qudt/> .\n',
+            b'PREFIX # split directive\nunit: <https://example.invalid/not-qudt/>\n',
+        ):
+            with self.subTest(hidden=hidden), self.assertRaises(a.ReferenceFormatError):
+                normalize('qudt-measurement-definitions', valid + hidden)
 
     def test_overture_mixed_provider_licenses_preserved(self):
         original = place()

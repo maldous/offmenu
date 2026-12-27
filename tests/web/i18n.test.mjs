@@ -18,6 +18,18 @@ test('dynamic accessible text retains translated language and declares English f
   try {setLocalizedText(node,t('Breakfast'));assert.equal(node.textContent,'الفطور');assert.equal(node.lang,'ar');assert.equal(node.dir,'auto');setLocalizedText(node,'Untranslated dynamic message');assert.equal(node.lang,'en');}
   finally {setLanguage('en');}
 });
+test('missing privacy and sign-in labels retain explicit English fallback without enabling a draft locale',()=>{
+  const privacy={},signIn={};
+  setLanguage('ar');
+  try {
+    assert.equal(hasTranslation('Privacy'),false);
+    assert.equal(hasTranslation('Sign in first'),false);
+    setLocalizedText(privacy,'Privacy');
+    setLocalizedText(signIn,'Sign in first');
+    assert.deepEqual(privacy,{textContent:'Privacy',lang:'en',dir:'auto'});
+    assert.deepEqual(signIn,{textContent:'Sign in first',lang:'en',dir:'auto'});
+  } finally { setLanguage('en'); }
+});
 test('Arabic messages use six plural categories, formatted numbers and safe plain-text parameters',()=>{
   setLanguage('ar');
   try {
