@@ -73,3 +73,24 @@ test('caller cancellation remains immediate before revised budget; no fallback o
  await began;t.mock.timers.tick(5000);controller.abort();const response=await pending,value=await response.json();
  assert.equal(response.status,503);assert.equal(value.factsStatus,'index-unavailable');assert.equal(value.originalFacts,null);assert.equal(signal.aborted,true);assert.equal(calls,1);
 });
+test('observer receives only a frozen sanitized record for a synthetic runtime failure',async()=>{
+ const f=await fixture();let observed,calls=0;
+ const handler=originalR5({selection:f.selection,onDiagnostic:event=>{observed=event;},fetchImpl:async(url,options)=>{
+  calls++;assert.equal(url,f.selection.manifestUrl);assert.equal(options.credentials,'omit');
+  throw Error('synthetic detail must not cross the observer boundary');
+ }});
+ const response=await handler(request({})),value=await response.json();
+ assert.equal(response.status,503);assert.equal(value.status,'index-unavailable');assert.equal(calls,1);
+ assert.equal(Object.isFrozen(observed),true);
+ assert.deepEqual(observed,{schema:'offmenu-source-barcode-internal-diagnostic/1',stage:'manifest-fetch',code:'runtime-operation-failed',errorType:'Error'});
+});
+test('a throwing observer cannot alter a synthetic transport refusal',async()=>{
+ const f=await fixture();let observed,calls=0;
+ const handler=originalR5({selection:f.selection,onDiagnostic:event=>{observed=event;throw Error('synthetic observer failure');},fetchImpl:async(url,options)=>{
+  calls++;assert.equal(url,f.selection.manifestUrl);assert.equal(options.credentials,'omit');
+  return new Response('synthetic unavailable',{status:503});
+ }});
+ const response=await handler(request({})),value=await response.json();
+ assert.equal(response.status,503);assert.equal(value.status,'index-unavailable');assert.equal(calls,1);
+ assert.deepEqual(observed,{schema:'offmenu-source-barcode-internal-diagnostic/1',stage:'manifest-fetch',code:'http',errorType:'Error'});
+});
