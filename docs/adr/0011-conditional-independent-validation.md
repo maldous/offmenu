@@ -52,6 +52,16 @@ The owner and reviewer determine required coverage from the actual affected
 behavior. This schema does not convert a focused check into full acceptance.
 Cloud and Windmill receipts remain distinct; Windmill receipts retain job identity.
 
+The optional `foo-local` route is narrower than the cloud route: it accepts an
+unmodified `offmenu-local-validation/v1` receipt and its separately supplied
+`offmenu-local-request/v1` only for independently reviewed synthetic web scope.
+The receipt's nested identity, request fingerprint, complete source paths and
+two required commands (`npm ci --ignore-scripts --no-audit --no-fund`, then
+`npm test`) must bind exactly to the v4 candidate. Its scope review records the
+request fingerprint as independent evidence; a projection or relabelled cloud
+receipt is not accepted. This adds no executor, publisher, runtime, deployment
+or source-admission authority.
+
 The version 4 contract pins receipt, scope and policy-adoption objects with
 `fingerprint`, the controller's canonical JSON SHA-256. Its policy hash uses that
 same canonical representation, not a file's whitespace-dependent byte hash.
@@ -106,6 +116,17 @@ control state. A candidate's own head cannot be its policy-adoption source. A
 policy file merely present on a candidate branch, its `enabled` setting, or a
 successful synthetic test cannot self-activate this lane. Future policy changes
 continue to require verification under their previously accepted policy.
+
+The optional local synthetic-web mapping has a separate, narrow owner exception:
+only canonical policy digest `d357ec912efcd93b0d00a3e0f123e7aa3575d02abca71dc110c45b5ddc0d60c0`
+may supersede prior digest
+`642a8ae29791f7b538f542d389270569f800dee3d5f9d4317638ebb8a3b8fb56`.
+The adoption record pins the independently reviewed and validated policy-only
+source head `c74c8751147fce4f7d196b1919486accd5fc0da4` and tree
+`b5807ea098e7c384f78ab2ea815ae216fffa07ca`, plus separate review, source
+validation, and authenticated-owner-adoption evidence digests. It changes no
+prior route and is evidence for a future controller decision only; it is not
+activation, dispatch, publication, or deployment authority.
 Source integration, policy adoption, runtime installation, validation qualification
 and product acceptance remain separate facts.
 
