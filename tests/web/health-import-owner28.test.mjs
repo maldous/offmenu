@@ -16,3 +16,13 @@ test('synthetic account member revision and current consent fail closed',()=>{fo
 test('native sources and browser OAuth are not portable export authority',()=>{for(const kind of ['health-connect','healthkit','browser-oauth'])assert.equal(run({...envelope,source:{...envelope.source,kind}}).status,'blocked');});
 test('unknown records, units, null values, impossible dates and duplicates need review',()=>{for(const patch of [{type:'clinicalDiagnosis'},{unit:'lb'},{value:null},{observedAt:'2026-02-30T00:00:00Z'},{observedAt:'2027-01-01T00:00:00Z'}]){const r=run({...envelope,records:[{...envelope.records[0],...patch}]});assert.equal(r.status,'needs-review');assert.equal(r.records.length,0);assert.deepEqual(Object.keys(r.rejected[0]),['index','reason']);}assert.equal(run({...envelope,records:[envelope.records[0],envelope.records[0]]}).rejected.length,1);});
 test('bounded JSON strict fields and version; zero preserved as observed zero',()=>{assert.equal(validateHealthImport('x'.repeat(65537),ctx).status,'blocked');assert.equal(run({...envelope,schemaVersion:'unknown'}).status,'blocked');assert.equal(run({...envelope,token:'secret'}).status,'blocked');assert.equal(run({...envelope,records:[{...envelope.records[0],value:0}]}).records[0].value,0);});
+test('a malformed type is rejected without losing the adjacent invented record',()=>{
+  const valid=envelope.records[0];
+  const malformed={...valid,id:'bad',sourceRecordId:'native:bad',type:{toString:0}};
+  const preview=run({...envelope,records:[malformed,valid]});
+  assert.equal(preview.status,'needs-review');
+  assert.deepEqual(preview.rejected,[{index:0,reason:'Unsupported record type'}]);
+  assert.deepEqual(preview.records,run().records);
+  assert.equal(preview.records.length,1);
+  assert.equal(preview.writes,false);
+});
