@@ -352,6 +352,66 @@ class ConditionalValidationTests(unittest.TestCase):
         self.snapshot['review']['validation_receipt_sha256'] = self.binding['validation_contract']['receipt_sha256']
         self.assertFalse(controller.validation_qualified(self.snapshot))
 
+    def test_foo_local_refuses_skipped_required_commands_and_malformed_toolchain(self):
+        self.binding['validation_contract']['route'] = 'foo-local'
+        self.scoped_local_owner_exception()
+        self.scope.update(kind='foo-local-synthetic-web-scope-review-v1',
+                          classification='foo-local-synthetic-web')
+        identity = dict(repository=self.binding['repository'], issue_id=self.binding['issue_id'],
+                        branch=self.binding['head_branch'], head=self.binding['head'],
+                        base=self.binding['base'], tree=self.binding['tree'],
+                        paths=self.binding['validation_contract']['source_paths'],
+                        public_branch='fixture-public', run_id='fixture-run')
+        request = dict(version='offmenu-local-request/v1', identity=identity,
+                       operation_key=self.binding['validation_operation_key'], route='foo-local',
+                       executor_actor='fixture-validator', policy_sha256=self.binding['policy_sha256'],
+                       capacity_policy_sha256=self.binding['capacity_policy_sha256'],
+                       implementation_actors=self.binding['validation_contract']['implementation_actors'],
+                       authority_sha256='7'*64)
+        receipt = dict(version='offmenu-local-validation/v1', identity=identity,
+                       operation_key=self.binding['validation_operation_key'], status='succeeded',
+                       outputs=self.binding['outputs'], policy_sha256=self.binding['policy_sha256'],
+                       capacity_policy_sha256=self.binding['capacity_policy_sha256'], route='foo-local',
+                       child_tree_gone=True, reconcile_required=False, independent=True,
+                       executor_actor='fixture-validator', environment_sha256='3'*64,
+                       dependencies_sha256='4'*64, source_clone_after_clean=True,
+                       request_sha256=fingerprint(request),
+                       versions={'node': 'v24.22.3', 'npm': '11.19.1'}, checks=[
+                           dict(id='source-0', argv=['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund'],
+                                required=True, status='succeeded', exit_code=0, skipped=False, log_sha256='5'*64),
+                           dict(id='source-1', argv=['npm', 'test'], required=True,
+                                status='succeeded', exit_code=0, skipped=False, log_sha256='6'*64),
+                       ])
+        self.scope['request_sha256'] = receipt['request_sha256']
+
+        def snapshot_for(changed):
+            changed_receipt = copy.deepcopy(receipt)
+            changed(changed_receipt)
+            snapshot = copy.deepcopy(self.snapshot)
+            snapshot['validation'] = changed_receipt
+            snapshot['validation_request'] = request
+            snapshot['validation_complete'] = dict(
+                request_sha256=fingerprint(request), receipt_sha256=fingerprint(changed_receipt))
+            snapshot['review']['validation_receipt_sha256'] = fingerprint(changed_receipt)
+            snapshot['review']['scope_review_sha256'] = fingerprint(self.scope)
+            binding = copy.deepcopy(self.binding)
+            binding['validation_contract'].update(
+                receipt_sha256=fingerprint(changed_receipt), scope_review_sha256=fingerprint(self.scope),
+                policy_adoption_sha256=fingerprint(self.adoption))
+            return snapshot, binding
+
+        for index in (0, 1):
+            with self.subTest(skipped_required=index):
+                snapshot, binding = snapshot_for(lambda value, index=index: value['checks'][index].update(
+                    required=False, status='skipped', exit_code=None, skipped=True))
+                self.assertFalse(Controller(self.root/f'skipped-required-{index}', binding).validation_qualified(snapshot))
+        for index, version in enumerate(({}, [], {'node': '', 'npm': '11.19.1'}, {'node': 'v24.22.3'},
+                                         {'npm': '11.19.1'}, {'node': 'v20.0.0', 'npm': '11.19.1'},
+                                         {'node': 'v24.22.3', 'npm': '11.19.1', 'extra': 'value'})):
+            with self.subTest(versions=version):
+                snapshot, binding = snapshot_for(lambda value, version=version: value.update(versions=version))
+                self.assertFalse(Controller(self.root/f'bad-toolchain-{index}', binding).validation_qualified(snapshot))
+
     def test_cloud_cannot_be_relabelled_as_legacy_validation(self):
         for version in (1,2):
             b = {k:v for k,v in self.binding.items() if k != 'validation_contract'}

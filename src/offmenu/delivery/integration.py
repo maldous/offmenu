@@ -292,6 +292,7 @@ class Controller:
                 ('source-0', ['npm', 'ci', '--ignore-scripts', '--no-audit', '--no-fund']),
                 ('source-1', ['npm', 'test']),
             ]
+            expected_versions = {'node': 'v24.22.3', 'npm': '11.19.1'}
             return (isinstance(scope, dict) and fingerprint(scope) == c['scope_review_sha256']
                     and scope.get('kind') == 'foo-local-synthetic-web-scope-review-v1'
                     and scope.get('classification') == 'foo-local-synthetic-web'
@@ -311,7 +312,14 @@ class Controller:
                     and raw_request.get('policy_sha256') == raw_receipt.get('policy_sha256')
                     and raw_request.get('capacity_policy_sha256') == raw_receipt.get('capacity_policy_sha256')
                     and raw_request.get('implementation_actors') == c['implementation_actors']
-                    and [(x.get('id'), x.get('argv')) for x in checks] == expected_checks)
+                    # The only foo-local writer emits precisely these successful,
+                    # required commands and pinned toolchain values.  Do not let
+                    # the general optional-check rule weaken its wire contract.
+                    and [(x.get('id'), x.get('argv')) for x in checks] == expected_checks
+                    and all(x.get('required') is True and x.get('status') == 'succeeded'
+                            and type(x.get('exit_code')) is int and x['exit_code'] == 0
+                            and x.get('skipped') is False for x in checks)
+                    and v.get('versions') == expected_versions)
         return (isinstance(scope, dict) and fingerprint(scope) == c['scope_review_sha256']
                 and scope.get('kind') == 'foo-independence-review-v1'
                 and scope.get('classification') == 'foo-independent'
