@@ -32,6 +32,7 @@ MAX_BYTES = 524288
 MAX_ROWS = 128
 _HASH = re.compile(r"[a-f0-9]{64}\Z")
 _FIELD = re.compile(r"\{([a-z][a-z0-9_]*)\}")
+_SERVINGS_YIELD = re.compile(r"\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+|\d+/[1-9]\d*))\s+servings?\s*\Z", re.I)
 
 
 @dataclass(frozen=True)
@@ -291,8 +292,12 @@ def connect_recipe_actions(rules_artifact, semantic_review, *, native,
         servings = connections.get("source_servings")
         if requested_servings is not None:
             if not isinstance(servings, dict) or servings.get("unit") != "servings": raise ActionConnectionError("source_servings_unknown")
-            _evidence(servings.get("evidence"), source)
             original_servings, desired = _number(servings.get("value")), _number(requested_servings)
+            yield_text = source.get("yield") if isinstance(source, dict) else None
+            yield_match = _SERVINGS_YIELD.fullmatch(yield_text) if isinstance(yield_text, str) else None
+            if yield_match is None: raise ActionConnectionError("source_servings_yield_required")
+            if _number(yield_match.group(1)) != original_servings: raise ActionConnectionError("source_servings_value_mismatch")
+            _evidence(servings.get("evidence"), source, pointer="/yield")
             if original_servings <= 0 or desired <= 0: raise ActionConnectionError("servings_must_be_positive")
             factor = desired / original_servings
         out.update(data_class=connections["data_class"], native_source_pin=native.source_pin,
