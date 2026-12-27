@@ -1,9 +1,9 @@
 {
   "schema": "offmenu-ui-catalogue/1",
   "sourceLanguage": "en",
-  "messages": 4109,
+  "messages": 4111,
   "arabicTranslated": 772,
-  "arabicMissing": 3337,
+  "arabicMissing": 3339,
   "arabicComplete": false,
   "excludedTechnical": {
     "sql": 213,
@@ -22745,6 +22745,20 @@
     "Sources disagree": {
       "sources": [
         "apps/web/src/evidence-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Sparse target IDs": {
+      "sources": [
+        "apps/web/src/plan-template-model.js"
+      ],
+      "arabic": false,
+      "classification": "heuristic-candidate"
+    },
+    "Sparse template entries": {
+      "sources": [
+        "apps/web/src/plan-template-model.js"
       ],
       "arabic": false,
       "classification": "heuristic-candidate"
