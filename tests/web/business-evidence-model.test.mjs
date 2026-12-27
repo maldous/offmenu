@@ -88,6 +88,20 @@ test('time boundaries, withdrawal, quarantine and pending acquisition fail close
   assert.equal(path(model([row()]), {now: NaN}).status, 'unknown');
 });
 
+test('ownership excludes records retrieved after the requested snapshot', () => {
+  for (const [retrievedAt, expected] of [
+    ['2026-10-13T23:59:59Z', 'matched'], ['2026-10-14T00:00:00Z', 'matched'],
+    ['2026-10-14T00:00:01Z', 'unknown'], ['2027-01-01', 'unknown']
+  ]) {
+    const data = model([row({retrievedAt})]);
+    const before = structuredClone(data);
+    const result = path(data);
+    assert.equal(result.status, expected, retrievedAt);
+    if (expected === 'matched') assert.deepEqual(result.path, ['e:one']);
+    assert.deepEqual(data, before);
+  }
+});
+
 test('company, site, operating brand and origin stay separate from control', () => {
   const rows = [row({predicate: 'operating-brand', value: 'brand:one'}),
     row({id: 'site', subject: 'site:one', predicate: 'site-operator', value: 'company:parent'}),
