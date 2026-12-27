@@ -131,3 +131,44 @@ test('photo worker result reaches scanner callback with separate envelope and ex
  assert.deepEqual(accepted[0].metadata.originalCaptures,[{value:'01234558',symbology:'UPC-E'}]);
  scanner.stop();
 });
+
+test('late photo decode after pagehide closes its bitmap, cannot callback, and leaves the picker usable',async()=>{
+ const elements=new Map(),windowListeners=new Map();
+ class Element {
+  constructor(){this.hidden=false;this.disabled=false;this.value='';this.options=[];this.style={};this.classList={add(){},remove(){}};this.files=[];}
+  getContext(){return {drawImage(){},getImageData:()=>({data:new Uint8ClampedArray(4)})};}
+  add(option){this.options.push(option);} replaceChildren(...children){this.options=children;} setAttribute(){}
+ }
+ const $=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
+ globalThis.document={getElementById:$,createElement:()=>new Element(),addEventListener(){}};
+ globalThis.window={isSecureContext:true,addEventListener:(event,listener)=>windowListeners.set(event,listener)};
+ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{}});
+ globalThis.localStorage={getItem:()=>null,setItem(){}};
+ globalThis.Option=class{constructor(label,value){this.label=label;this.value=value;}};
+ let closed=0,releaseDecode,decoderStarted,firstDecode=true;
+ const decoding=new Promise(resolve=>{releaseDecode=resolve;});
+ const started=new Promise(resolve=>{decoderStarted=resolve;});
+ globalThis.createImageBitmap=async()=>({width:1,height:1,close(){closed++;}});
+ globalThis.Worker=class {
+  postMessage({id}){
+   if(firstDecode){firstDecode=false;decoderStarted();decoding.then(()=>this.onmessage({data:{id,results:[projectZXingResult(upce)]}}));return;}
+   queueMicrotask(()=>this.onmessage({data:{id,results:[projectZXingResult(upce)]}}));
+  }
+  terminate(){}
+ };
+ const accepted=[];
+ setupScanner({canScan:()=>true,onCode:(code,metadata)=>accepted.push({code,metadata}),onStream(){}});
+ $('scanner-photo').files=[{size:100}];
+ const late=$('scanner-photo').onchange();
+ await started;
+ windowListeners.get('pagehide')();
+ releaseDecode();
+ await late;
+ assert.equal(closed,1);
+ assert.equal(accepted.length,0);
+ assert.equal($('scanner-photo').disabled,false);
+ $('scanner-photo').files=[{size:100}];
+ await $('scanner-photo').onchange();
+ assert.equal(accepted.length,1);
+ assert.equal($('scanner-photo').disabled,false);
+});
