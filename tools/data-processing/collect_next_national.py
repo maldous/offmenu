@@ -33,7 +33,15 @@ def fineli(root):
     elif len(pending)>5:raise ValueError('Fineli bibliography field overflow')
   if pending is not None:raise ValueError('Truncated Fineli bibliography')
  tables['publication']=publications
- foods={r['FOODID']:r for r in tables['food']};defs={r['EUFDNAME']:r for r in tables['component']};labels={r['THSCODE']:r['DESCRIPT'] for r in tables['eufdname_EN']};names={lang:{r['FOODID']:r['FOODNAME'] for r in tables['foodname_'+lang]} for lang in ['EN','FI','SV']}
+ foods={r['FOODID']:r for r in tables['food']};defs={r['EUFDNAME']:r for r in tables['component']};labels={r['THSCODE']:r['DESCRIPT'] for r in tables['eufdname_EN']};names={}
+ for lang in ['EN','FI','SV']:
+  localized={}
+  for row in tables['foodname_'+lang]:
+   if row['LANG']!=lang:raise ValueError('Fineli language mismatch for '+lang)
+   if row['FOODID'] in localized:raise ValueError('Duplicate Fineli '+lang+' name')
+   localized[row['FOODID']]=row['FOODNAME']
+  if any(food_id not in localized for food_id in foods):raise ValueError('Missing Fineli '+lang+' name')
+  names[lang]=localized
  if len(foods)!=len(tables['food']):raise ValueError('Duplicate Fineli food ID')
  mapping={'ENERC':'energyKJ','FAT':'fat','PROT':'protein','CHOAVL':'carbohydrate','SUGAR':'sugars','FIBT':'fibre','FASAT':'saturatedFat','NA':'sodium','CA':'calcium','FE':'iron','K':'potassium','VITC':'vitaminC'}
  nutrients={k:{} for k in foods};seen=set()
