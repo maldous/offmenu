@@ -29,6 +29,9 @@ remain held. ADR 0014 records this instruction-distribution change.
 
 # OffMenu developer and agent entrypoint
 
+Use the [instruction and decision index](docs/agents/index.md) to find current
+scoped guides; the linked source contracts and existing holds remain authoritative.
+
 When the user requests an Impeccable critique, apply every proposed fix within
 the requested scope and verify the affected flows in the same task, unless the
 user explicitly asks for findings only. Include the changes and verification
