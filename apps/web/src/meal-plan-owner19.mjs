@@ -136,9 +136,9 @@ export function transitionMealPlan19({state, action, clock = () => new Date().to
     requireId(request.eventId); date(request.date);
     if (request.memberId && !entry.memberIds?.includes(request.memberId)) throw Error('Member is outside plan attendance');
     const priorLog = history.find(h => h.id === request.eventId);
-    if (priorLog && priorLog.batchId !== batch.id) throw Error('Serving identity already used');
+    if (priorLog && (priorLog.batchId !== batch.id || (Object.hasOwn(priorLog, 'kitchenId') && priorLog.kitchenId !== (profile.kitchenId ?? null)))) throw Error('Serving identity already used');
     if (priorLog && (priorLog.servedPortions !== request.portions || priorLog.completion !== (request.completion ?? null) || priorLog.date !== request.date || priorLog.slot !== entry.slot || priorLog.memberId !== (request.memberId ?? '') || priorLog.leftovers !== (request.remainder ?? 'unspecified'))) throw Error('Serving retry differs from recorded event');
-    const served = serveBatch({batch, inventory: next.inventory, portions: request.portions, completion: request.completion ?? null, remainder: request.remainder ?? 'unspecified', memberId: request.memberId ?? '', date: request.date, slot: entry.slot, eventId: request.eventId});
+    const served = serveBatch({batch, kitchenId: profile.kitchenId, inventory: next.inventory, portions: request.portions, completion: request.completion ?? null, remainder: request.remainder ?? 'unspecified', memberId: request.memberId ?? '', date: request.date, slot: entry.slot, eventId: request.eventId});
     if (served.duplicate) {
       if (!priorLog) throw Error('Serving history needs reconciliation');
       return {state: next, result: {type: 'serve', duplicate: true, batchId: batch.id}};

@@ -2,6 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {setupSharing} from '../../apps/web/src/sharing-ui.js';
 
+import {serveBatch} from '../../apps/web/src/cooking-model.js';
+import {createPantryBackup,restorePantryBackup} from '../../apps/web/src/pantry-backup.js';
+import {validateKitchen} from '../../apps/web/server/kitchens.mjs';
+
 const deferred=()=>{let resolve;const promise=new Promise(r=>{resolve=r;});return {promise,resolve};};
 const settle=async()=>{for(let i=0;i<12;i++)await new Promise(r=>setImmediate(r));};
 const kitchen=(id,role='viewer')=>({id:'synthetic-kitchen-'+id,name:'Synthetic '+id,role});
@@ -41,3 +45,82 @@ test('late poll membership revocation cannot close a newer kitchen',async t=>{co
 test('same-account resume applies saved viewer kitchen and preserves private preferences',async t=>{const f=fixture(t);f.storage.set('synthetic-alice-inventory-shared-session',JSON.stringify({selected:kitchen('a'),original:state('private')}));await f.sharing.resume();assert.equal(f.sharing.active(),true);assert.equal(f.sharing.canWrite(),false);assert.match(f.getState().inventory[0].id,/kitchen-a/);assert.equal(f.getState().profile.privatePreference,'retained');});
 test('late invitation body cannot expose a code after reset',async t=>{const f=fixture(t);f.setHandler(url=>url==='/api/kitchens'?{ok:true,json:async()=>({kitchens:[kitchen('a','owner')]})}:undefined);await f.sharing.render();f.click('Synthetic a');await settle();const d=f.delay('/invites');const pending=f.click('Create a private invitation code');await settle();f.sharing.reset();await f.sharing.render();d.resolve({token:'synthetic-code'});await pending;assert.equal(f.all().some(n=>n.tag==='textarea'),false);});
 test('old selection cannot overwrite a reset and same-kitchen resume generation',async t=>{const f=fixture(t);await f.sharing.render();const d=f.delay('/state');f.click('Synthetic a');await settle();f.sharing.reset();f.storage.set('synthetic-alice-inventory-shared-session',JSON.stringify({selected:kitchen('a'),original:state('private')}));f.setHandler(()=>undefined);await f.sharing.resume();const count=f.applied.length,writes=f.writes.length;d.resolve({state:state('stale-same-kitchen'),revision:1});await settle();assert.equal(f.applied.length,count);assert.equal(f.writes.length,writes);assert.notEqual(f.getState().inventory[0].id,'stale-same-kitchen');});
+
+test('opening two kitchens and returning home keeps the original private serving',async t=>{
+  const f=fixture(t);
+  const batch={id:'batch-a',recipeId:'recipe-a',title:'Dinner',servings:1,remaining:1,
+    undone:false,allocations:[],events:[],totals:{}};
+  const serving=serveBatch({batch,inventory:[{cookBatchId:batch.id,quantity:1}],
+    portions:1,completion:50,memberId:'private-diner',date:'2026-11-22',eventId:'serving-a'});
+  const home={inventory:[],recipes:[],products:{},profile:{servings:1,batches:[serving.batch],history:[serving.log]}};
+  const projected=validateKitchen(home);
+  assert.deepEqual(projected.profile.batches[0].events,[{id:'serving-a',type:'inventory-removal',
+    quantity:1,draw:1,date:'2026-11-22',reason:'serving'}]);
+  assert.ok(!Object.hasOwn(projected.profile,'history'));
+  const other=validateKitchen({...home,profile:{servings:1,batches:[]}});
+  f.setHandler(url=>url.endsWith('/state')?{ok:true,json:async()=>({
+    state:url.includes('kitchen-a')?projected:other,revision:1})}:undefined);
+  f.setState(home);
+  await f.sharing.render();
+  for(const [label,expected] of [['Synthetic a',projected],['Synthetic b',other],['Return to my private kitchen',home]]){
+    await f.click(label);
+    const current=f.getState();
+    assert.deepEqual(current.profile.batches,expected.profile.batches);
+    const restored=restorePantryBackup(createPantryBackup(current)).state;
+    assert.equal(restored.profile.history[0].memberId,'private-diner');
+    assert.equal(restored.profile.history[0].servings,.5);
+    assert.deepEqual(restored.profile.history[0].servingOccurrence,serving.log.servingOccurrence);
+  }
+});
+
+for(const legacy of [false,true])test('serving from a shared copy survives return to the untouched private batch, legacy='+legacy,async t=>{
+  const f=fixture(t),shared=kitchen('copy','owner');
+  const batch={id:'batch-a',recipeId:'recipe-a',title:'Dinner',servings:1,remaining:1,
+    undone:false,allocations:[],events:[],totals:{}};
+  const lot={id:'lot-a',barcode:'local:dinner',name:'Dinner',ingredient:'dinner',
+    unit:'count',cookBatchId:batch.id,quantity:1};
+  const home={inventory:[lot],recipes:[],products:{},profile:{servings:1,batches:[batch],history:[]}};
+  let remote;
+  f.setState(home);
+  f.setHandler((url,options)=>{
+    if(url==='/api/kitchens'&&options.method==='POST'){
+      remote=validateKitchen(JSON.parse(options.body).state);
+      return {ok:true,json:async()=>shared};
+    }
+    if(url.endsWith('/state'))return {ok:true,json:async()=>({state:remote,revision:1})};
+  });
+  await f.sharing.render();
+  await f.click('Create a shared kitchen from this inventory');
+  const current=f.getState();
+  const served=serveBatch({batch:current.profile.batches[0],inventory:current.inventory,
+    kitchenId:current.profile.kitchenId,portions:1,completion:50,date:'2026-11-22',eventId:'shared-serving'});
+  if(legacy){delete served.log.kitchenId;delete served.log.servingOccurrence.kitchenId;}
+  f.setState({...current,inventory:served.inventory,profile:{...current.profile,batches:[served.batch],history:[served.log]}});
+  // Resume from the acknowledged shared projection, as after a successful sync.
+  remote=validateKitchen(f.getState());
+  const selected=f.getState();
+  const savedSession=f.storage.get('synthetic-alice-inventory-shared-session');
+  f.sharing.reset();
+  f.storage.set('synthetic-alice-inventory-shared-session',savedSession);
+  f.setHandler(url=>({ok:true,json:async()=>url.endsWith('/state')?{state:remote,revision:2}:
+    url.endsWith('/members')?{members:[]}:{kitchens:[{...shared,role:'viewer'}]}}));
+  await f.sharing.resume();
+  await f.sharing.render();
+  await f.click('Return to my private kitchen');
+  assert.equal(f.sharing.active(),false);
+  const exported=createPantryBackup(f.getState());
+  const restored=restorePantryBackup(JSON.parse(JSON.stringify(exported))).state;
+  assert.equal(restored.inventory[0].quantity,1);
+  assert.equal(restored.profile.batches[0].remaining,1);
+  assert.deepEqual(restored.profile.batches[0].events,[]);
+  assert.equal(restored.profile.history[0].servedPortions,1);
+  assert.equal(restored.profile.history[0].servings,.5);
+  for(const change of [{completion:25,servings:.25},{slot:'Lunch'},{id:'other'},{kitchenId:'other'}]){
+    const altered=structuredClone(exported);
+    Object.assign(altered.profile.history[0],change);
+    assert.throws(()=>restorePantryBackup(altered),/Invalid serving event/);
+  }
+  const damaged=structuredClone(selected);
+  damaged.profile.batches[0].events=[];
+  assert.throws(()=>createPantryBackup(damaged),/Invalid serving event/);
+});
